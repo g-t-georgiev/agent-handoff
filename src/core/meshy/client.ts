@@ -72,11 +72,27 @@ export interface ListTasksOptions {
   limit?: number;
 }
 
-/** Read-only Meshy API calls. */
+/**
+ * Routes that create a task (POST) and read one (GET `<route>/<id>`), per
+ * docs.meshy.ai, Dec 2026. Image to 3D, remesh, retexture and rigging are v1
+ * routes, which Meshy says stop on 2027-03-15; move them to v2 before then.
+ */
+export const CREATE_ROUTES: readonly string[] = [
+  '/openapi/v2/text-to-3d',
+  '/openapi/v1/image-to-3d',
+  '/openapi/v1/remesh',
+  '/openapi/v1/retexture',
+  '/openapi/v1/rigging',
+];
+
+/** Meshy API calls. Only `createTask` spends credits. */
 export interface MeshyClient {
   balance(): Promise<number | undefined>;
-  getTask(id: string): Promise<MeshyTask>;
+  /** Reads a task, through `route` (one of {@link CREATE_ROUTES}) or the unified `/openapi/v2/tasks`. */
+  getTask(id: string, route?: string): Promise<MeshyTask>;
   listTasks(options?: ListTasksOptions): Promise<MeshyTask[]>;
+  /** POSTs to one of {@link CREATE_ROUTES} and returns the new task's id. Spends credits. */
+  createTask(route: string, body: Record<string, unknown>): Promise<string>;
 }
 
 const PAGE_SIZE = 100;
@@ -114,12 +130,18 @@ export function createMeshyClient(options: MeshyClientOptions): MeshyClient {
   const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const maxRetries = options.maxRetries ?? 3;
 
-  async function get<T>(pathAndQuery: string): Promise<T> {
+  async function get<T>(pathAndQuery: string, body?: unknown): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       let response: Response;
       try {
         response = await doFetch(`${base}${pathAndQuery}`, {
-          headers: { authorization: `Bearer ${options.apiKey.trim()}`, accept: 'application/json' },
+          headers: {
+            authorization: `Bearer ${options.apiKey.trim()}`,
+            accept: 'application/json',
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          },
+          // A 429 means the request was refused, so retrying a create cannot make two tasks.
+          ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
         });
       } catch (error) {
         throw new MeshyError(`Could not reach Meshy: ${(error as Error).message}`);
@@ -129,15 +151,15 @@ export function createMeshyClient(options: MeshyClientOptions): MeshyClient {
         await sleep((Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) : 5) * 1000);
         continue;
       }
-      let body: unknown;
+      let answer: unknown;
       try {
-        body = await response.json();
+        answer = await response.json();
       } catch {
-        body = undefined;
+        answer = undefined;
       }
       if (!response.ok) {
-        const code = (body as { code?: string } | undefined)?.code;
-        const detail = (body as { message?: string } | undefined)?.message;
+        const code = (answer as { code?: string } | undefined)?.code;
+        const detail = (answer as { message?: string } | undefined)?.message;
         const message =
           KNOWN_ERRORS[response.status] ??
           (response.status === 429
@@ -145,7 +167,7 @@ export function createMeshyClient(options: MeshyClientOptions): MeshyClient {
             : `Meshy answered ${response.status}${detail ? `: ${detail}` : ''}`);
         throw new MeshyError(message, response.status, code);
       }
-      return body as T;
+      return answer as T;
     }
   }
 
@@ -155,9 +177,22 @@ export function createMeshyClient(options: MeshyClientOptions): MeshyClient {
       return typeof body?.balance === 'number' ? body.balance : undefined;
     },
 
-    async getTask(id) {
+    async getTask(id, route) {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new MeshyError(`Not a Meshy task id: ${id}`);
-      return get<MeshyTask>(`/openapi/v2/tasks/${id}`);
+      if (route !== undefined && route !== '/openapi/v2/tasks' && !CREATE_ROUTES.includes(route))
+        throw new MeshyError(`Not a Meshy task route: ${route}`);
+      const task = await get<MeshyTask>(`${route ?? '/openapi/v2/tasks'}/${id}`);
+      return { ...task, id: typeof task?.id === 'string' ? task.id : id };
+    },
+
+    async createTask(route, body) {
+      if (!CREATE_ROUTES.includes(route)) throw new MeshyError(`Not a Meshy task route: ${route}`);
+      const answer = await get<{ result?: unknown; id?: unknown }>(route, body);
+      const id = typeof answer?.result === 'string' ? answer.result : answer?.id;
+      if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+        throw new MeshyError('Meshy accepted the request but returned no task id.');
+      }
+      return id;
     },
 
     async listTasks({ type, since, limit } = {}) {

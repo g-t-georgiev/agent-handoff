@@ -27,6 +27,29 @@ async function guard(run: () => Promise<ReturnType<typeof text>>) {
   }
 }
 
+/** Instructions for an agent that turns a handover into a Meshy spec. */
+export function meshyBriefPrompt(dir: string, specFile = 'meshy-requests.json'): string {
+  return [
+    `Plan the 3D assets for the project in the agent-handoff bundle ${dir}, as a Meshy spec the user can run.`,
+    '',
+    '1. Call read_handover with that folder. Read HANDOVER.md, and meshy/CATALOG.md if it exists (models made before).',
+    '2. Check the repository for the game or app specs and for models already made (.glb, .gltf, .fbx, .obj, .stl).',
+    `3. Write ${specFile} next to the bundle, in this format (JSON, paths relative to the spec file):`,
+    '',
+    '   { "version": 1, "tasks": [',
+    '     { "name": "...", "type": "text-to-3d", "prompt": "...", "texture": true, "options": { "ai_model": "latest" } },',
+    '     { "name": "...", "type": "image-to-3d", "image": "refs/x.png" },',
+    '     { "name": "...", "type": "remesh", "model": "models/x.glb", "options": { "target_polycount": 30000 } },',
+    '     { "name": "...", "type": "retexture", "model": "models/x.glb", "prompt": "texture description" },',
+    '     { "name": "...", "type": "rigging", "model": "models/character.glb" } ] }',
+    '',
+    '   Use remesh (5 credits) or retexture (10) to bring an existing model into Meshy; text-to-3d costs 20 to 35.',
+    '   Write prompts that follow the specs: size, style, polygon budget, materials. At most 50 tasks.',
+    `4. Do not run anything. Tell the user to preview it with \`agent-handoff meshy run ${specFile}\`, then run it with`,
+    '   `--apply --max-credits <n> --out <folder>`. Running spends their Meshy credits.',
+  ].join('\n');
+}
+
 /** Instructions for an agent that fills in a bundle's HANDOVER.md. */
 export function handoverPrompt(dir: string): string {
   return [
@@ -169,6 +192,20 @@ export function createHandoffMcpServer(env: Environment, version: string, cwd = 
       argsSchema: { dir: z.string().describe('Bundle folder') },
     },
     ({ dir }) => ({ messages: [{ role: 'user', content: { type: 'text', text: handoverPrompt(dir) } }] }),
+  );
+
+  server.registerPrompt(
+    'meshy_brief',
+    {
+      title: 'Plan Meshy models',
+      description:
+        "Instructions for turning a bundle's handover into a Meshy spec (meshy-requests.json) to preview and run.",
+      argsSchema: {
+        dir: z.string().describe('Bundle folder'),
+        spec: z.string().optional().describe('Spec file to write (default meshy-requests.json)'),
+      },
+    },
+    ({ dir, spec }) => ({ messages: [{ role: 'user', content: { type: 'text', text: meshyBriefPrompt(dir, spec) } }] }),
   );
 
   return server;

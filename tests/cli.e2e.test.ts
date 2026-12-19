@@ -185,6 +185,26 @@ describe('agent-handoff CLI', () => {
           tasks: 3,
         });
         expect(await fs.readFile(path.join(dir, 'START_HERE.md'), 'utf8')).toContain('Meshy assets');
+        const model = path.join(out, 'car.glb');
+        await fs.writeFile(model, 'glTF');
+        const preview = await run(MOCK_KEY, 'meshy', 'upload', model);
+        expect(JSON.parse(preview.stdout)).toMatchObject({ applied: false, estimatedCredits: 5 });
+        expect((await run(MOCK_KEY, 'meshy', 'upload', model, '--apply', '--out', path.join(out, 'up'))).status).toBe(
+          2,
+        );
+        const uploaded = await run(
+          MOCK_KEY,
+          'meshy',
+          'upload',
+          model,
+          '--apply',
+          '--max-credits',
+          '5',
+          '--out',
+          path.join(out, 'up'),
+        );
+        expect(uploaded.status).toBe(0);
+        expect(JSON.parse(uploaded.stdout)).toMatchObject({ applied: true, tasks: [{ status: 'SUCCEEDED' }] });
       } finally {
         await fs.rm(out, { recursive: true, force: true });
       }

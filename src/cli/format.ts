@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type { MeshyExportResult } from '../core/meshy/export.ts';
+import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
   AgentInfo,
   ExportResult,
@@ -226,4 +227,22 @@ export function formatMeshyExport(result: MeshyExportResult): string {
     ...result.problems.map((p) => `  not saved  ${p.id}: ${p.reason}`),
     'Open CATALOG.md there; catalog.json has each task’s full input.',
   ].join('\n');
+}
+
+/** Formats the `meshy run` / `meshy upload` result. */
+export function formatMeshyRun(result: MeshyRunResult): string {
+  const lines = result.tasks.map((t) => {
+    const run = t as Partial<RunTask>;
+    const state = result.applied
+      ? ` ${run.status}${run.creditsUsed !== undefined ? `, ${run.creditsUsed} credits` : ''}`
+      : '';
+    return `${t.name.padEnd(24)} ${t.type.padEnd(12)} ~${String(t.credits).padStart(3)} credits${state}  ${t.input}${run.error ? `\n  ${run.error}` : ''}`;
+  });
+  if (!result.applied) {
+    lines.push(`About ${result.estimatedCredits} credits in all (Meshy's price list). Nothing was sent.`);
+    lines.push(`Run it with --apply --max-credits ${result.estimatedCredits} --out <folder>.`);
+  } else if (result.saved) {
+    lines.push(`Results saved to ${result.saved.outDir} (${result.saved.downloaded} files). See CATALOG.md there.`);
+  }
+  return lines.join('\n');
 }
