@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react';
-import { addMcp, getMcp, type AgentInfo, type McpAddResult, type McpConfigState } from './api.ts';
+import { addMcp, getMcp, installSelfMcp, type AgentInfo, type McpAddResult, type McpConfigState } from './api.ts';
 
-const PRESETS = [{ label: 'Meshy (3D generation)', name: 'meshy', url: 'https://mcp.meshy.ai/mcp' }];
+const SELF = 'agent-handoff';
+const PRESETS = [
+  { label: 'agent-handoff (this tool: projects, sessions, handovers)', name: SELF, url: '' },
+  { label: 'Meshy (3D generation)', name: 'meshy', url: 'https://mcp.meshy.ai/mcp' },
+];
 
-/** Shows each agent's MCP servers and adds a remote server to chosen agents, preview first. */
+/**
+ * Shows each agent's MCP servers and adds a server to chosen agents, preview first:
+ * a remote one by URL, or agent-handoff's own local server.
+ */
 export function McpPanel({ agents }: { agents: AgentInfo[] }) {
   const clients = agents.filter((a) => a.installed && a.mcpClient);
   const [states, setStates] = useState<McpConfigState[]>();
@@ -14,6 +21,7 @@ export function McpPanel({ agents }: { agents: AgentInfo[] }) {
   const [done, setDone] = useState<McpAddResult>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const self = name === SELF && !url;
 
   const load = () => {
     getMcp().then(setStates, (e: Error) => setError(e.message));
@@ -31,7 +39,10 @@ export function McpPanel({ agents }: { agents: AgentInfo[] }) {
     setBusy(true);
     setError(undefined);
     try {
-      const result = await addMcp({ spec: { name, transport: 'http', url }, agents: [...chosen], apply });
+      const agentIds = [...chosen];
+      const result = self
+        ? await installSelfMcp({ agents: agentIds, apply })
+        : await addMcp({ spec: { name, transport: 'http', url }, agents: agentIds, apply });
       if (apply) {
         setDone(result);
         setPreview(undefined);
@@ -77,7 +88,7 @@ export function McpPanel({ agents }: { agents: AgentInfo[] }) {
         <p className="empty">Loading…</p>
       )}
 
-      <h2>Add a remote server</h2>
+      <h2>Add a server</h2>
       <div className="export">
         <label>
           Preset
@@ -114,6 +125,7 @@ export function McpPanel({ agents }: { agents: AgentInfo[] }) {
           URL
           <input
             value={url}
+            placeholder={self ? 'Runs locally, no URL needed' : 'https://…'}
             onChange={(e) => {
               setUrl(e.target.value);
               reset();
@@ -132,7 +144,11 @@ export function McpPanel({ agents }: { agents: AgentInfo[] }) {
         ))}
       </fieldset>
       <div className="export actions">
-        <button type="button" disabled={busy || !name || !url || chosen.size === 0} onClick={() => run(false)}>
+        <button
+          type="button"
+          disabled={busy || !name || (!url && !self) || chosen.size === 0}
+          onClick={() => run(false)}
+        >
           Preview changes
         </button>
         {writable ? (

@@ -1,7 +1,7 @@
 // Thin client for the local API. Every call maps to a CLI command, so the UI
 // can never do something the CLI cannot.
 
-import type { ExportInput, McpAddInput, McpAddResult } from '../cli/commands/index.ts';
+import type { ExportInput, McpAddInput, McpAddResult, McpInstallInput } from '../cli/commands/index.ts';
 import type { AgentInfo, ExportResult, McpConfigState, ProjectGroup, SessionDetail } from '../core/index.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -34,6 +34,14 @@ export const getMcp = () => request<McpConfigState[]>('/api/mcp');
 /** Same as `agent-handoff mcp add ... --json` (with `--apply` when `input.apply` is set). */
 export const addMcp = (input: McpAddInput) =>
   request<McpAddResult>('/api/mcp/add', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+
+/** Same as `agent-handoff mcp install --json` (with `--apply` when `input.apply` is set). */
+export const installSelfMcp = (input: McpInstallInput) =>
+  request<McpAddResult>('/api/mcp/install', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),

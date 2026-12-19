@@ -8,7 +8,7 @@ Repository files only tell part of the story. The findings, decisions, blockers 
 
 Early development. The roadmap:
 
-1. **Discover.** Find sessions for installed agents (Claude Code first, then Claude Desktop, IDE extensions and other agents) and group them by project.
+1. **Discover.** Find sessions for installed agents and group them by project. Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI and Gemini CLI work today; Claude Desktop chats, the claude.ai export and Copilot CLI are next.
 2. **Export.** Write a handover bundle: Markdown documents plus `manifest.json`.
 3. **Bridge.** Detect installed agents and wire them together over MCP so they can share context live.
 
@@ -19,6 +19,7 @@ src/
   core/   Runtime-agnostic logic: adapters, discovery, export. No UI, no CLI parsing.
   cli/    The headless interface. Every operation is a CLI command with --json output.
   server/ A thin HTTP layer over the same commands, used by the UI.
+  mcp/    agent-handoff as an MCP server (stdio), over the same commands.
   ui/     The web UI (Vite+ and React).
 ```
 
@@ -84,6 +85,28 @@ bun run cli -- mcp add meshy --url https://mcp.meshy.ai/mcp --apply  # write the
 ```
 
 Use `--agent <id>` to pick agents, and `--header "Authorization: Bearer ..."` for servers that take an API key instead of a sign-in. Every changed file is backed up next to itself first, and an existing entry is never replaced. Restart the agents afterwards. In the app, the same thing is on the **MCP servers** tab. Wrap keys with spaces in quotes.
+
+### Letting agents use agent-handoff over MCP
+
+agent-handoff is an MCP server too. Once it is added to an agent, that agent can list your projects and sessions, read a session, export a handover bundle, and read or fill in its `HANDOVER.md` without you copying files around.
+
+```sh
+bun run cli -- mcp install          # preview adding agent-handoff to every installed agent
+bun run cli -- mcp install --apply  # write it
+```
+
+Each agent then starts agent-handoff by itself (`bun <repo>/src/cli/main.ts mcp serve`), so keep the repo where it is, or run `mcp install` again after moving it. In the app, choose **agent-handoff** in the preset list on the **MCP servers** tab.
+
+| Tool              | What it does                                                                 |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `list_agents`     | Agents agent-handoff knows and whether they are installed                    |
+| `list_projects`   | Projects with their sessions, newest first (`query` filters by name or path) |
+| `read_session`    | One session as Markdown, with likely secrets redacted                        |
+| `export_handover` | Writes a bundle for one project and returns its folder                       |
+| `read_handover`   | A bundle's `START_HERE.md` and `HANDOVER.md`                                 |
+| `write_handover`  | Replaces `HANDOVER.md` (redacted; a filled-in earlier version is backed up)  |
+
+The `handover` prompt tells an agent how to fill in a bundle's `HANDOVER.md`. From a terminal, `handover read <dir>` and `handover write <dir> --file <md>` do the same as the last two tools.
 
 ## Developing
 

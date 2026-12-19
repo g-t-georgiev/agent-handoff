@@ -1,0 +1,174 @@
+// agent-handoff as an MCP server. Any agent that speaks MCP (Claude Code,
+// Claude Desktop, Codex, Gemini CLI, Cursor, ...) can list the projects and
+// sessions on this computer, export a handover bundle, and read or fill in
+// its HANDOVER.md. Every tool goes through the same commands as the CLI.
+
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import {
+  agentsCommand,
+  exportCommand,
+  handoverReadCommand,
+  handoverWriteCommand,
+  projectsCommand,
+  sessionCommand,
+} from '../cli/commands/index.ts';
+import { HANDOVER_SECTIONS, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
+
+const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
+const json = (value: unknown) => text(JSON.stringify(value, null, 2));
+
+/** Runs a tool body, turning thrown errors into MCP tool errors the agent can read. */
+async function guard(run: () => Promise<ReturnType<typeof text>>) {
+  try {
+    return await run();
+  } catch (error) {
+    return { ...text(error instanceof Error ? error.message : String(error)), isError: true };
+  }
+}
+
+/** Instructions for an agent that fills in a bundle's HANDOVER.md. */
+export function handoverPrompt(dir: string): string {
+  return [
+    `You are writing the handover for the agent-handoff bundle in ${dir}.`,
+    '',
+    '1. Call read_handover with that folder to read START_HERE.md and the current HANDOVER.md.',
+    '2. Read the session files and notes it lists, newest first, and check the repository itself: code may have moved on.',
+    '3. Write a complete HANDOVER.md with these sections, in this order:',
+    ...HANDOVER_SECTIONS.map((s) => `   - ${s}`),
+    '4. Say what you could not verify instead of guessing. Do not copy secrets, tokens or credentials.',
+    '5. Save it with write_handover. The previous version is kept as a backup.',
+  ].join('\n');
+}
+
+/** Builds the server. The caller connects it to a transport. */
+export function createHandoffMcpServer(env: Environment, version: string, cwd = process.cwd()): McpServer {
+  const server = new McpServer(
+    { name: 'agent-handoff', version },
+    {
+      instructions:
+        'agent-handoff finds AI agent sessions on this computer (Claude Code, Codex CLI, Gemini CLI), groups them by project, ' +
+        'and writes handover bundles. Start with list_projects, read sessions with read_session, then export_handover ' +
+        'and read_handover to pick up a project. Session text is redacted, but review it before sharing.',
+    },
+  );
+
+  server.registerTool(
+    'list_agents',
+    {
+      title: 'List agents',
+      description: 'Agents agent-handoff knows, whether each is installed, and whether their sessions can be read.',
+      annotations: { readOnlyHint: true },
+    },
+    () => guard(async () => json(await agentsCommand(env))),
+  );
+
+  server.registerTool(
+    'list_projects',
+    {
+      title: 'List projects',
+      description:
+        'Projects on this computer, each with its folder, the agents that worked in it and its sessions (id, title, dates), newest first.',
+      inputSchema: { query: z.string().optional().describe('Only projects whose name or path contains this text') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ query }) =>
+      guard(async () => {
+        const needle = query?.toLowerCase();
+        const projects = (await projectsCommand(env))
+          .filter((p) => !needle || `${p.name} ${p.path ?? ''}`.toLowerCase().includes(needle))
+          .map((p) => ({
+            key: p.key,
+            name: p.name,
+            path: p.path,
+            agents: p.agents,
+            updatedAt: p.updatedAt,
+            notes: p.notes.map((n) => n.name),
+            sessions: p.sessions.map((s) => ({
+              id: s.id,
+              agent: s.agent,
+              title: redact(s.title).text,
+              startedAt: s.startedAt,
+              updatedAt: s.updatedAt,
+              messageCount: s.messageCount,
+              gitBranch: s.gitBranch,
+            })),
+          }));
+        return json(projects);
+      }),
+  );
+
+  server.registerTool(
+    'read_session',
+    {
+      title: 'Read a session',
+      description: 'One session as Markdown, with likely secrets redacted. Ids come from list_projects.',
+      inputSchema: { id: z.string().describe('Session id, such as claude-code:1b7e2c90-...') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ id }) => guard(async () => text(renderSessionMarkdown(await sessionCommand(env, id)))),
+  );
+
+  server.registerTool(
+    'export_handover',
+    {
+      title: 'Export a handover bundle',
+      description:
+        'Writes a handover bundle (START_HERE.md, HANDOVER.md, sessions, notes, manifest.json) for one project and returns its folder.',
+      inputSchema: {
+        projectKey: z.string().describe('Project key from list_projects'),
+        sessionIds: z.array(z.string()).optional().describe('Only these sessions; all of them when omitted'),
+        outDir: z.string().optional().describe('Output folder; ./handoff-output when omitted'),
+      },
+    },
+    ({ projectKey, sessionIds, outDir }) =>
+      guard(async () => {
+        const result = await exportCommand(
+          env,
+          { projectKeys: [projectKey], ...(sessionIds ? { sessionIds } : {}), ...(outDir ? { outDir } : {}) },
+          cwd,
+        );
+        return json(
+          result.projects.map((p) => ({ name: p.name, dir: p.dir, files: p.files, redactions: p.redactions })),
+        );
+      }),
+  );
+
+  server.registerTool(
+    'read_handover',
+    {
+      title: 'Read a handover',
+      description: "A bundle's START_HERE.md and HANDOVER.md, and whether HANDOVER.md is still the blank template.",
+      inputSchema: { dir: z.string().describe('Bundle folder, as export_handover returned it') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ dir }) => guard(async () => json(await handoverReadCommand(dir))),
+  );
+
+  server.registerTool(
+    'write_handover',
+    {
+      title: 'Write a handover',
+      description:
+        "Replaces a bundle's HANDOVER.md with your Markdown, redacting likely secrets. A filled-in previous version is kept as a backup.",
+      inputSchema: {
+        dir: z.string().describe('Bundle folder, as export_handover returned it'),
+        markdown: z.string().describe('The complete HANDOVER.md'),
+      },
+      annotations: { destructiveHint: false },
+    },
+    ({ dir, markdown }) => guard(async () => json(await handoverWriteCommand(dir, markdown))),
+  );
+
+  server.registerPrompt(
+    'handover',
+    {
+      title: 'Write a handover',
+      description: "Instructions for filling in a bundle's HANDOVER.md from its sessions and the repository.",
+      argsSchema: { dir: z.string().describe('Bundle folder') },
+    },
+    ({ dir }) => ({ messages: [{ role: 'user', content: { type: 'text', text: handoverPrompt(dir) } }] }),
+  );
+
+  return server;
+}

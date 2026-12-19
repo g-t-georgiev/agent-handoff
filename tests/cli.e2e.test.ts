@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { describe, expect, it } from 'vite-plus/test';
 
 const HOME = path.resolve('tests/fixtures/home');
@@ -68,6 +70,36 @@ describe('agent-handoff CLI', () => {
       expect(list).toMatchObject([{ agent: 'cursor', servers: ['meshy'] }]);
     } finally {
       await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('installs its own MCP server as a dry run', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-install-'));
+    try {
+      await fs.mkdir(path.join(home, '.cursor'));
+      const run = spawnSync('bun', [MAIN, '--home', home, 'mcp', 'install', '--json'], { encoding: 'utf8' });
+      expect(run.status).toBe(0);
+      const plan = JSON.parse(run.stdout) as { applied: boolean; changes: Array<{ agent: string; after?: string }> };
+      expect(plan).toMatchObject({ applied: false, changes: [{ agent: 'cursor' }] });
+      const entry = JSON.parse(plan.changes[0]!.after!).mcpServers['agent-handoff'];
+      expect(entry.args).toEqual([MAIN, 'mcp', 'serve']);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('serves MCP over standard input/output', async () => {
+    const transport = new StdioClientTransport({ command: 'bun', args: [MAIN, '--home', HOME, 'mcp', 'serve'] });
+    const client = new Client({ name: 'e2e', version: '0' });
+    await client.connect(transport);
+    try {
+      const result = (await client.callTool({ name: 'list_projects', arguments: {} })) as {
+        content: Array<{ text: string }>;
+      };
+      const projects = JSON.parse(result.content[0]!.text) as Array<{ name: string }>;
+      expect(projects.map((p) => p.name)).toEqual(['racing-game', 'telemetry']);
+    } finally {
+      await client.close();
     }
   });
 
