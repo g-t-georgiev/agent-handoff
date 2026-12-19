@@ -1,0 +1,38 @@
+name: Sync dev
+
+# After `dev` is merged into `main` (a merge commit), fast-forward `dev` to
+# `main` so both branches point at the same commit. Fails loudly instead of
+# merging when `dev` has commits `main` does not.
+#
+# The `protect-dev` ruleset blocks direct pushes; it lists the GitHub Actions
+# app (integration 15368) as a bypass actor so this job's GITHUB_TOKEN can push.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-dev
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fast-forward dev to main
+        run: |
+          git fetch origin main dev
+          if [ "$(git rev-parse origin/dev)" = "$(git rev-parse origin/main)" ]; then
+            echo "dev already matches main."
+          elif git merge-base --is-ancestor origin/dev origin/main; then
+            git push origin origin/main:refs/heads/dev
+            echo "dev fast-forwarded to $(git rev-parse --short origin/main)."
+          else
+            echo "::error::dev has commits that are not on main. Merge dev into main first; dev was not changed."
+            exit 1
+          fi

@@ -61,6 +61,8 @@ gh api -X POST repos/g-t-georgiev/agent-handoff/rulesets --input .github/ruleset
 
 To update an existing ruleset, use `-X PUT repos/g-t-georgiev/agent-handoff/rulesets/<id>` with the same file. `gh api repos/g-t-georgiev/agent-handoff/rulesets` lists the ids.
 
+After `dev` is merged into `main`, the `Sync dev` workflow fast-forwards `dev` to `main`, so both point at the same commit. It pushes with the workflow's token, which `protect-dev` lets through by listing the GitHub Actions app (integration 15368) as a bypass actor. If `dev` gained commits in the meantime, the workflow fails and leaves `dev` alone.
+
 ## Review comments ([Conventional Comments](https://conventionalcomments.org/))
 
 Start every review comment with `<label> [(decorations)]: <subject>`, then optionally a blank line and the reasoning with a concrete fix.
