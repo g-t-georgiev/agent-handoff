@@ -1,0 +1,48 @@
+// Human-readable output for the terminal. `--json` bypasses all of this.
+
+import type { AgentInfo, ExportResult, ProjectGroup, SessionDetail } from '../core/index.ts';
+
+function date(iso?: string): string {
+  return iso ? iso.slice(0, 16).replace('T', ' ') : '-';
+}
+
+/** Formats the `agents` result. */
+export function formatAgents(agents: AgentInfo[]): string {
+  const width = Math.max(...agents.map((a) => a.name.length));
+  return agents
+    .map((a) => {
+      const mark = a.installed ? '✔' : '·';
+      const extras = [a.kind, a.sessionsSupported ? 'sessions' : '', a.mcpClient ? 'mcp' : ''].filter(Boolean);
+      const where = a.installed ? `  ${a.foundPaths[0]}` : '';
+      return `${mark} ${a.name.padEnd(width)}  [${extras.join(', ')}]${where}`;
+    })
+    .join('\n');
+}
+
+/** Formats the `projects` result. */
+export function formatProjects(projects: ProjectGroup[]): string {
+  if (projects.length === 0) return 'No sessions found.';
+  return projects
+    .map((p) => {
+      const head = `${p.name}  (${p.sessions.length} sessions, ${p.notes.length} notes, last ${date(p.updatedAt)})\n  key: ${p.key}`;
+      const rows = p.sessions.map((s) => `  - ${date(s.updatedAt)}  ${s.title}\n    ${s.id}`);
+      return [head, ...rows].join('\n');
+    })
+    .join('\n\n');
+}
+
+/** Formats the `session` result. */
+export function formatSession(session: SessionDetail): string {
+  const head = `${session.title}\n${session.id}  ${session.projectPath ?? ''}\n`;
+  const body = session.messages.map((m) => `[${m.role}] ${m.text || `(tools: ${m.toolCalls?.join(', ')})`}`);
+  return [head, ...body].join('\n\n');
+}
+
+/** Formats the `export` result. */
+export function formatExport(result: ExportResult): string {
+  const lines = result.projects.map((p) => {
+    const redacted = Object.values(p.redactions).reduce((a, b) => a + b, 0);
+    return `${p.name}: ${p.sessionCount} sessions → ${p.dir}${redacted ? ` (${redacted} secrets redacted)` : ''}`;
+  });
+  return lines.join('\n');
+}
