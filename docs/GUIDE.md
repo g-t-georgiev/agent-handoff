@@ -93,6 +93,14 @@ Export first (step 1), fill in the handover (step 3), then:
 
 Any agent can also connect to agent-handoff over MCP (step 5) and read the handover itself.
 
+## Other agents to Claude
+
+| Source                | How                                                                                                                                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ChatGPT               | Export your data in ChatGPT (Settings → Data controls), `import <zip>`, optionally `link chatgpt:<key> <folder>`, then `export` and `prepare --for claude-ai` or `--for claude-code`. Project names, instructions and memory are not in the export: copy them by hand into HANDOVER.md. |
+| Codex CLI, Gemini CLI | Read from their own folders automatically: `projects` lists them next to Claude Code.                                                                                                                                                                                                   |
+| Gemini app (web)      | No reader. Google Takeout's Gemini activity is a flat list of single turns with no conversation ids, in HTML, and changes without notice. Ask Gemini to summarise the conversation into a file and add it to the handover.                                                              |
+
 ## 5. Connect agents to each other and to Meshy
 
 - **agent-handoff for every agent:** `agent-handoff mcp install --apply` (or Connect on the app's **Agents** tab). Agents can then list projects, read sessions, export bundles and fill in handovers themselves.

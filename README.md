@@ -157,6 +157,18 @@ claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff 
 
 Everything from the export goes through the same redaction as other sessions.
 
+### ChatGPT conversations
+
+`import` also takes a ChatGPT data export (ChatGPT → Settings → Data controls → Export data; the zip arrives by email). It is recognised by its format and kept apart from claude.ai imports:
+
+```sh
+agent-handoff import ~/Downloads/chatgpt-export.zip
+agent-handoff projects     # ChatGPT project chats grouped as `chatgpt:g-p-...`, the rest under chatgpt:no-project
+agent-handoff link chatgpt:g-p-... C:\code\racing-game
+```
+
+Each conversation shows the branch you last saw (edits and regenerations are dropped) and notes tool calls by name. The export holds no project names, project instructions or files, and has no documented memory file, so those are not read.
+
 ### Meshy
 
 agent-handoff reads your Meshy account through Meshy's API. It needs an API key from [meshy.ai/developers/keys](https://www.meshy.ai/developers/keys) (a Pro plan or higher) in the `MESHY_API_KEY` environment variable. agent-handoff never stores, prints or writes the key anywhere.

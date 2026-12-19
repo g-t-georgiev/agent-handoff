@@ -70,7 +70,7 @@ export function LinkControls(props: { project: ProjectGroup; folders: ProjectGro
     }
   };
 
-  const isWebProject = project.key.startsWith('claude-ai:');
+  const isWebProject = project.key.startsWith('claude-ai:') || project.key.startsWith('chatgpt:');
   if (!isWebProject && !project.linked?.length) return null;
 
   return (
