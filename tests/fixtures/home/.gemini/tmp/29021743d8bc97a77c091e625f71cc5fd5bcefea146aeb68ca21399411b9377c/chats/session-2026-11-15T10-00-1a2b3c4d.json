@@ -1,0 +1,31 @@
+{
+  "sessionId": "1a2b3c4d-0000-4000-8000-000000000001",
+  "projectHash": "29021743d8bc97a77c091e625f71cc5fd5bcefea146aeb68ca21399411b9377c",
+  "startTime": "2026-11-15T10:00:00.000Z",
+  "lastUpdated": "2026-11-15T10:02:00.000Z",
+  "messages": [
+    {
+      "id": "a",
+      "timestamp": "2026-11-15T10:01:00.000Z",
+      "type": "user",
+      "content": [
+        {
+          "text": "Graph lap times per sector"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "timestamp": "2026-11-15T10:02:00.000Z",
+      "type": "gemini",
+      "content": [
+        {
+          "text": "Added "
+        },
+        {
+          "text": "sector chart."
+        }
+      ]
+    }
+  ]
+}

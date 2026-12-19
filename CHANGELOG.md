@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes, grouped by release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.2.0] - 2026-12-20
+
+The first release.
+
+### Sessions and projects
+
+- Discover sessions of Claude Code, Codex CLI and Gemini CLI on this computer, grouped by project (#1, #2, #6), and Claude Desktop Cowork sessions kept on the computer (#29).
+- Import claude.ai data exports and link a claude.ai Project to a local folder (#10). Import ChatGPT data exports too (#17), and the Gemini app's Google Takeout, best effort (#30).
+- Export handover bundles (START_HERE.md, HANDOVER.md, sessions, notes) with likely secrets redacted (#1). Optionally carry Claude Code transcripts, subagents, memory and configuration (#14), claude.ai account memory (#15), a Meshy catalog (#18), and a zip (#16).
+
+### Handing over to another agent
+
+- `prepare` for claude.ai, the Claude desktop app, Claude Code (resume old sessions with `--sessions`), Codex/Cursor/Copilot (AGENTS.md), Gemini CLI (GEMINI.md), ChatGPT projects and Gemini Gems (#13, #14, #15, #16). `prepare` and `handover` also accept `export`'s output folder when it holds one project, and GUIDE walks through Claude → Gemini and OpenAI step by step (#24).
+
+### Connecting agents
+
+- agent-handoff as an MCP server, with `handover` and `meshy_brief` prompts (#7, #19). A live link for claude.ai, ChatGPT and the Gemini app: `agent-handoff tunnel` (Tailscale Funnel, or Cloudflare) puts a message and file exchange online, with OAuth sign-in approved by a code in your terminal; `send`, `inbox` and `share` are your side of it. Remote agents reach only the exchange (#27).
+- Add MCP servers such as Meshy's to every installed agent, and connect or disconnect agent-handoff from the app (#5, #8).
+
+### Meshy
+
+- `meshy balance`, `meshy tasks` (#12), `meshy export` with downloads and `--zip` (#18, #25), `meshy run` / `meshy upload` with a credit cap (#19), `meshy import` into another account, keeping meshes or retexturing from the saved texture maps, with an id map and resumable runs (#20, #28). The key is read from `MESHY_API_KEY` only.
+
+### Distribution
+
+- Standalone binaries for Windows, macOS and Linux (#9). CI on Ubuntu and Windows; rulesets protect `dev` and `main` (#4); `dev` follows `main` after each release, pushed with a deploy key (#21, #26).
+
+### Fixes and docs
+
+- The UI dev server proxies only `/api/` paths (#3).
+- A step-by-step GUIDE replaces the data-locations doc (#11), with a matrix of which agents can reach which (#22). Version 0.2.0 (#23).
+
+[0.2.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0

@@ -1,0 +1,308 @@
+import path from 'node:path';
+// Human-readable output for the terminal. `--json` bypasses all of this.
+
+import type { LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
+import type { MeshyTaskSummary } from '../core/meshy/client.ts';
+import type { MeshyExportResult } from '../core/meshy/export.ts';
+import type { InboxResult } from './commands/exchange.ts';
+import type { TunnelChoice } from './commands/tunnel.ts';
+import type { MeshyImportResult } from './commands/meshy.ts';
+import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
+import type {
+  AgentInfo,
+  ExportResult,
+  HandoverContent,
+  HandoverWriteResult,
+  ImportResult,
+  McpConfigState,
+  McpConnection,
+  ProjectGroup,
+  SessionDetail,
+} from '../core/index.ts';
+
+function date(iso?: string): string {
+  return iso ? iso.slice(0, 16).replace('T', ' ') : '-';
+}
+
+/** Formats the `agents` result. */
+export function formatAgents(agents: AgentInfo[]): string {
+  const width = Math.max(...agents.map((a) => a.name.length));
+  return agents
+    .map((a) => {
+      const mark = a.installed ? '✔' : '·';
+      const extras = [
+        a.kind,
+        a.sessionsSupported ? 'sessions' : '',
+        a.mcpClient ? 'mcp client' : '',
+        a.mcpServerUrl ? 'mcp server' : '',
+      ].filter(Boolean);
+      const where = a.installed ? `  ${a.foundPaths[0]}` : '';
+      return `${mark} ${a.name.padEnd(width)}  [${extras.join(', ')}]${where}`;
+    })
+    .join('\n');
+}
+
+/** Formats the `projects` result. */
+export function formatProjects(projects: ProjectGroup[]): string {
+  if (projects.length === 0) return 'No sessions found.';
+  return projects
+    .map((p) => {
+      const linked = p.linked?.length ? `\n  linked: ${p.linked.map((l) => `${l.name} (${l.key})`).join(', ')}` : '';
+      const head = `${p.name}  (${p.sessions.length} sessions, ${p.notes.length} notes, last ${date(p.updatedAt)})\n  key: ${p.key}${linked}`;
+      const rows = p.sessions.map((s) => `  - ${date(s.updatedAt)}  ${s.title}\n    ${s.id}`);
+      return [head, ...rows].join('\n');
+    })
+    .join('\n\n');
+}
+
+/** Formats the `session` result. */
+export function formatSession(session: SessionDetail): string {
+  const head = `${session.title}\n${session.id}  ${session.projectPath ?? ''}\n`;
+  const body = session.messages.map((m) => `[${m.role}] ${m.text || `(tools: ${m.toolCalls?.join(', ')})`}`);
+  return [head, ...body].join('\n\n');
+}
+
+/** Formats the `export` result. */
+export function formatExport(result: ExportResult): string {
+  const lines = result.projects.map((p) => {
+    const redacted = Object.values(p.redactions).reduce((a, b) => a + b, 0);
+    return `${p.name}: ${p.sessionCount} sessions → ${p.dir}${redacted ? ` (${redacted} secrets redacted)` : ''}${p.zip ? `\n  zip: ${p.zip}` : ''}${p.meshy ? `\n  meshy: ${p.meshy.tasks} task(s), ${p.meshy.downloaded} file(s)${p.meshy.problems ? `, ${p.meshy.problems} not saved` : ''}` : ''}`;
+  });
+  return lines.join('\n');
+}
+
+/** Formats the `mcp list` result. */
+export function formatMcpList(states: McpConfigState[]): string {
+  if (states.length === 0) return 'No installed agent with an MCP config was found.';
+  return states
+    .map((s) => {
+      const what = s.error
+        ? `error: ${s.error}`
+        : s.servers.length
+          ? s.servers.join(', ')
+          : s.exists
+            ? '(none)'
+            : '(no file yet)';
+      return `${s.agentName}: ${what}
+  ${s.path}`;
+    })
+    .join('\n');
+}
+
+const STATE_LABEL: Record<McpConnection['state'], string> = {
+  connected: 'connected',
+  stale: 'stale',
+  'not-connected': 'not connected',
+  unsupported: 'unsupported',
+  error: 'error',
+};
+
+/** Formats the `mcp status` result. */
+export function formatMcpStatus(connections: McpConnection[]): string {
+  if (connections.length === 0) return 'No installed MCP client agent was found.';
+  const width = Math.max(...connections.map((c) => STATE_LABEL[c.state].length));
+  const rows = connections.map(
+    (c) =>
+      `${STATE_LABEL[c.state].padEnd(width)}  ${c.agentName}: ${c.message}${c.path ? `\n${' '.repeat(width + 2)}${c.path}` : ''}`,
+  );
+  const fixable = connections.filter((c) => c.state === 'stale' || c.state === 'not-connected').length;
+  return [
+    ...rows,
+    ...(fixable ? [`Run "agent-handoff mcp install" to preview connecting ${fixable} agent(s).`] : []),
+  ].join('\n');
+}
+
+/** Formats the result of `mcp add`, `mcp install`, `mcp remove` and `mcp uninstall`. */
+export function formatMcpAdd(result: McpAddResult): string {
+  const rows = result.changes.map(
+    (c) => `${c.status.padEnd(11)} ${c.agentName}: ${c.message}${c.path ? `\n            ${c.path}` : ''}`,
+  );
+  const backups = result.result?.written.filter((w) => w.backup).map((w) => `backup      ${w.backup}`) ?? [];
+  const footer = result.applied
+    ? `Wrote ${result.result?.written.length ?? 0} file(s). Restart the agents to pick up the change.`
+    : 'Dry run: nothing was written. Add --apply to make these changes.';
+  return [...rows, ...backups, footer].join('\n');
+}
+
+/** Formats the `handover read` result. */
+export function formatHandover(content: HandoverContent): string {
+  const state = content.isTemplate ? 'HANDOVER.md is still the blank template.' : 'HANDOVER.md is filled in.';
+  return [`Bundle: ${content.dir}`, state, '', content.startHere.trim(), '', '---', '', content.handover.trim()].join(
+    '\n',
+  );
+}
+
+/** Formats the `handover write` result. */
+export function formatHandoverWrite(result: HandoverWriteResult): string {
+  const redacted = Object.values(result.redactions).reduce((a, b) => a + b, 0);
+  return [
+    `Wrote ${result.file}`,
+    ...(result.backup ? [`Previous version kept as ${result.backup}`] : []),
+    ...(redacted ? [`Redacted ${redacted} likely secret(s).`] : []),
+  ].join('\n');
+}
+
+/** Formats the `import` result. */
+export function formatImport(result: ImportResult): string {
+  return [
+    result.source === 'chatgpt'
+      ? `Imported the ChatGPT export of ${result.exportDate}: ${result.conversations} conversations.`
+      : result.source === 'gemini-web'
+        ? `Imported the Gemini app's Takeout of ${result.exportDate}: about ${result.conversations} conversations (grouped by best effort).`
+        : `Imported the claude.ai export of ${result.exportDate}: ${result.conversations} conversations, ${result.projects} projects.`,
+    `Stored in ${result.dir}`,
+    ...(result.skipped.length ? [`Skipped ${result.skipped.length} nested file(s).`] : []),
+    'Run `projects` to see them, and `link <key> <folder>` to join a web project with its local folder.',
+  ].join('\n');
+}
+
+/** Formats the `link` list. */
+export function formatLinks(links: LinkInfo[]): string {
+  if (links.length === 0) return 'No links. Use `link <claude-ai key> <folder>` to add one.';
+  return links.map((l) => `${l.key}  →  ${l.folder}`).join('\n');
+}
+
+/** Formats the `meshy balance` result. */
+export function formatMeshyBalance(result: { balance?: number }): string {
+  return result.balance === undefined ? 'Meshy did not report a balance.' : `${result.balance} Meshy credits left.`;
+}
+
+/** Formats the `meshy tasks` result. */
+export function formatMeshyTasks(tasks: MeshyTaskSummary[]): string {
+  if (tasks.length === 0) return 'No Meshy tasks found for this key.';
+  const now = Date.now();
+  return tasks
+    .map((t) => {
+      const expiry = t.expiresAt
+        ? Date.parse(t.expiresAt) < now
+          ? '  files expired'
+          : `  files until ${date(t.expiresAt)}`
+        : '';
+      const head = `${date(t.createdAt)}  ${(t.type ?? '?').padEnd(17)} ${(t.status ?? '?').padEnd(11)} ${t.id}`;
+      const detail = [
+        t.prompt ? `"${t.prompt.length > 70 ? `${t.prompt.slice(0, 69)}…` : t.prompt}"` : '',
+        t.formats.length ? t.formats.join(', ') : '',
+        t.credits !== undefined ? `${t.credits} credits` : '',
+      ].filter(Boolean);
+      return `${head}${expiry}${detail.length ? `\n  ${detail.join('  ·  ')}` : ''}${t.error ? `\n  error: ${t.error}` : ''}`;
+    })
+    .join('\n');
+}
+
+/** Formats the `prepare` result. */
+export function formatPrepare(result: PrepareResult): string {
+  const warning = result.handoverIsTemplate
+    ? ['Note: HANDOVER.md is still the blank template. Fill it in first for the best start.']
+    : [];
+  if (result.kind === 'upload') {
+    return [
+      `Wrote ${result.files.length} files to ${result.outDir}`,
+      ...(result.zip ? [`Zipped to ${result.zip}`] : []),
+      'Open HOW_TO_IMPORT.md there and follow its steps.',
+      ...warning,
+    ].join('\n');
+  }
+  if (result.kind === 'instructions') {
+    return [
+      ...result.changes.map((c) => `${c.action.padEnd(9)} ${c.message}\n          ${c.path}`),
+      ...result.backups.map((b) => `backup    ${b}`),
+      result.applied
+        ? `Done. The agent reads ${path.basename(result.file)} in this folder and starts from the handover.`
+        : 'Dry run: nothing was written. Add --apply to make these changes.',
+      ...warning,
+    ].join('\n');
+  }
+  return [
+    ...result.changes.map((c) => `${c.action.padEnd(9)} ${c.message}\n          ${c.path}`),
+    ...result.backups.map((b) => `backup    ${b}`),
+    ...(result.unredactedTranscripts
+      ? ['Warning: these transcripts were exported with --no-redact and hold everything verbatim, secrets included.']
+      : []),
+    result.applied
+      ? 'Done. New Claude Code sessions in this folder start from the handover.'
+      : 'Dry run: nothing was written. Add --apply to make these changes.',
+    ...warning,
+  ].join('\n');
+}
+
+/** Formats the `meshy export` result. */
+export function formatMeshyExport(result: MeshyExportResult & { zip?: string }): string {
+  return [
+    `Saved ${result.tasks} task(s) to ${result.outDir}: ${result.downloaded} file(s), ${(result.bytes / 1024 / 1024).toFixed(1)} MB.`,
+    ...(result.zip ? [`Zipped to ${result.zip}`] : []),
+    ...result.problems.map((p) => `  not saved  ${p.id}: ${p.reason}`),
+    'Open CATALOG.md there; catalog.json has each task’s full input.',
+  ].join('\n');
+}
+
+/** Formats the `meshy run` / `meshy upload` result. */
+export function formatMeshyRun(result: MeshyRunResult): string {
+  const lines = result.tasks.map((t) => {
+    const run = t as Partial<RunTask>;
+    const state = result.applied
+      ? ` ${run.status}${run.creditsUsed !== undefined ? `, ${run.creditsUsed} credits` : ''}`
+      : '';
+    return `${t.name.padEnd(24)} ${t.type.padEnd(12)} ~${String(t.credits).padStart(3)} credits${state}  ${t.input}${run.error ? `\n  ${run.error}` : ''}`;
+  });
+  if (!result.applied) {
+    lines.push(`About ${result.estimatedCredits} credits in all (Meshy's price list). Nothing was sent.`);
+    lines.push(`Run it with --apply --max-credits ${result.estimatedCredits} --out <folder>.`);
+  } else if (result.saved) {
+    lines.push(`Results saved to ${result.saved.outDir} (${result.saved.downloaded} files). See CATALOG.md there.`);
+  }
+  return lines.join('\n');
+}
+
+/** Formats the `meshy import` result. */
+export function formatMeshyImport(result: MeshyImportResult): string {
+  return [
+    `Mode: ${result.mode}`,
+    ...result.done.map((d) => `moved    ${d.id} → ${d.newTaskIds.join(', ')}`),
+    ...result.resumed.map((r) => `resumed  ${r.id}: ${r.status}`),
+    ...(result.tasks.length
+      ? [formatMeshyRun(result)]
+      : [result.done.length ? 'Nothing left to bring over.' : 'Nothing to bring over.']),
+    ...result.skipped.map((s) => `skipped  ${s.id}: ${s.reason}`),
+    ...(result.map ? [`Id map: ${result.map}`] : []),
+  ].join('\n');
+}
+
+/** Formats `agent-handoff tunnel list`. */
+export function formatTunnelChoices(choices: Array<TunnelChoice & { installed: boolean }>): string {
+  const lines: string[] = [];
+  for (const c of choices) {
+    lines.push(
+      `${c.installed ? '✓' : '·'} ${c.tool}${c.recommended ? ' (recommended)' : ''}${c.installed ? '' : ' (not installed)'}`,
+    );
+    lines.push(`    ${c.encryption}`, `    ${c.account}`, `    Address: ${c.url}`);
+    if (!c.installed)
+      lines.push(
+        `    Install: ${c.install[process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux']}`,
+      );
+    lines.push('');
+  }
+  lines.push(
+    'Start with: agent-handoff tunnel' +
+      (choices.find((c) => c.recommended && !c.installed) ? '   (or --via cloudflared)' : ''),
+  );
+  return lines.join('\n');
+}
+
+/** Formats `agent-handoff inbox`. */
+export function formatInbox(result: InboxResult): string {
+  if (result.channels) {
+    if (!result.channels.length) return 'The exchange is empty. Post with: agent-handoff send <channel> "<message>"';
+    return result.channels
+      .map((c) => `${c.channel.padEnd(30)} ${c.messages} message(s), ${c.files} file(s)`)
+      .join('\n');
+  }
+  const lines = (result.messages ?? []).map(
+    (m) =>
+      `#${m.id} ${m.time.slice(0, 16).replace('T', ' ')} ${m.from}${m.replyTo ? ` (re #${m.replyTo})` : ''}${m.ackedBy ? ` [acked by ${m.ackedBy.join(', ')}]` : ''}\n  ${m.text.replace(/\n/g, '\n  ')}`,
+  );
+  if (!lines.length) lines.push('No messages.');
+  if (result.files?.length) {
+    lines.push('', 'Files:', ...result.files.map((f) => `  ${f.name} (${(f.bytes / 1024).toFixed(1)} KB)`));
+  }
+  return lines.join('\n');
+}

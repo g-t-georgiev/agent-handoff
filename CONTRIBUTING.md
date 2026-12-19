@@ -13,12 +13,12 @@ Never commit directly to `dev` or `main`.
 
 Name work branches `<type>/<description>`:
 
-| Type                    | For                                                    | Base   |
-| ----------------------- | ------------------------------------------------------ | ------ |
-| `feat/` or `feature/`   | New features                                           | `dev`  |
-| `fix/` or `bugfix/`     | Bug fixes                                              | `dev`  |
-| `chore/`                | Maintenance, dependencies, docs, tooling, refactoring  | `dev`  |
-| `hotfix/`               | Urgent fixes to a release                              | `main` |
+| Type                  | For                                                   | Base   |
+| --------------------- | ----------------------------------------------------- | ------ |
+| `feat/` or `feature/` | New features                                          | `dev`  |
+| `fix/` or `bugfix/`   | Bug fixes                                             | `dev`  |
+| `chore/`              | Maintenance, dependencies, docs, tooling, refactoring | `dev`  |
+| `hotfix/`             | Urgent fixes to a release                             | `main` |
 
 - The description uses lowercase letters, numbers and hyphens only, 3 to 5 words, with an issue number right after the slash when there is one: `fix/42-null-session-title`.
 - Do not use `release/` or agent prefixes such as `claude/`. Rename such a branch before its first push.
@@ -42,13 +42,35 @@ Name work branches `<type>/<description>`:
 
 ## Pull requests
 
-- **Work PRs** target `dev` and are **squash-merged**. Title the PR exactly like a commit header; it becomes the one commit on `dev`. Leave the squash commit body **blank**: `feat:`/`fix:` lines in a body would become duplicate changelog entries once release tooling is added.
+- **Work PRs** target `dev` and are **squash-merged**. Title the PR exactly like a commit header; GitHub appends ` (#<id>)` and it becomes the one commit on `dev`. Leave the squash commit body **blank**: `feat:`/`fix:` lines in a body would become duplicate changelog entries once release tooling is added.
 - Pick the type for what users get. A PR that mixes a feature and a fix takes the larger type, or is split.
 - **Release PRs** go from `dev` into `main`, are titled `chore: merge dev into main`, and use a **merge commit** with a blank body.
 - **Hotfixes** branch from `main`, merge into `main` with a merge commit titled `chore: merge <branch> into main`, and are then merged back into `dev`.
 - The PR description says what changed, why, and how it was verified.
 - `bun run check` and `bun run test` must pass before review.
 - Prefer small PRs.
+
+## Branch protection
+
+`.github/rulesets/` holds the GitHub rulesets for `dev` and `main`. Both block deletion and force pushes and require a pull request with resolved review threads. `dev` allows only squash merges and `main` only merge commits. To apply or update them:
+
+```sh
+gh api -X POST repos/g-t-georgiev/agent-handoff/rulesets --input .github/rulesets/dev.json
+gh api -X POST repos/g-t-georgiev/agent-handoff/rulesets --input .github/rulesets/main.json
+```
+
+To update an existing ruleset, use `-X PUT repos/g-t-georgiev/agent-handoff/rulesets/<id>` with the same file. `gh api repos/g-t-georgiev/agent-handoff/rulesets` lists the ids.
+
+After `dev` is merged into `main`, the `Sync dev` workflow fast-forwards `dev` to `main`, so both point at the same commit. If `dev` gained commits in the meantime, it fails and leaves `dev` alone. `protect-dev` lets only deploy keys push directly (a repository owned by a personal account cannot let the GitHub Actions app bypass a ruleset), so the workflow pushes with a deploy key. To set it up once (the private key goes straight into the secret and is then deleted):
+
+```sh
+ssh-keygen -t ed25519 -N "" -C "sync-dev" -f sync-dev-key
+gh repo deploy-key add sync-dev-key.pub --allow-write --title "sync-dev workflow"
+gh secret set DEV_SYNC_DEPLOY_KEY < sync-dev-key
+rm sync-dev-key sync-dev-key.pub
+```
+
+Run it by hand with `gh workflow run sync-dev.yml`.
 
 ## Review comments ([Conventional Comments](https://conventionalcomments.org/))
 
@@ -72,3 +94,9 @@ Example: `issue (blocking, security): session text reaches the export without go
 
 - Unit tests sit next to the code as `*.test.ts`.
 - End-to-end tests in `tests/` drive the real CLI against `tests/fixtures/`, never a real home directory.
+- Tests never call a live third-party API. Use a local mock (see `tests/meshy-mock.ts`).
+
+## Secrets
+
+- API keys (Meshy's and any other service's) are read only from environment variables at run time, for example `MESHY_API_KEY`. Never store, log or print them, and never write them into configs, bundles or error messages.
+- Anything that lands in an export goes through the redactor. Files that exist to hold secrets (`.env`, `settings.local.json`, credential files) are never exported.

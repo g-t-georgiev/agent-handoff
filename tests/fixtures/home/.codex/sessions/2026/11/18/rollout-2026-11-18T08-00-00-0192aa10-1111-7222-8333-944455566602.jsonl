@@ -1,0 +1,4 @@
+{"id":"0192aa10-1111-7222-8333-944455566602","timestamp":"2026-11-18T08:00:00.000Z","instructions":null}
+{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n  <cwd>/home/dev/tools/telemetry</cwd>\n</environment_context>"}]}
+{"type":"message","role":"user","content":[{"type":"input_text","text":"Why does the telemetry parser drop the last packet?"}]}
+{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The loop stops one packet early."}]}

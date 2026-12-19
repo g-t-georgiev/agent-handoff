@@ -1,0 +1,51 @@
+name: Sync dev
+
+# After `dev` is merged into `main` (a merge commit), fast-forward `dev` to
+# `main` so both branches point at the same commit. Fails without changing
+# `dev` when `dev` has commits `main` does not.
+#
+# The `protect-dev` ruleset blocks direct pushes except from deploy keys
+# (repositories owned by a personal account cannot let the GitHub Actions app
+# bypass a ruleset). So this job pushes with a deploy key that has write
+# access, whose private half is the DEV_SYNC_DEPLOY_KEY secret. See
+# CONTRIBUTING.md for how to create it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-dev
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the deploy key
+        env:
+          KEY: ${{ secrets.DEV_SYNC_DEPLOY_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::The DEV_SYNC_DEPLOY_KEY secret is missing, so dev cannot be fast-forwarded. See CONTRIBUTING.md (Sync dev)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.DEV_SYNC_DEPLOY_KEY }}
+      - name: Fast-forward dev to main
+        run: |
+          git fetch origin main dev
+          if [ "$(git rev-parse origin/dev)" = "$(git rev-parse origin/main)" ]; then
+            echo "dev already matches main."
+          elif git merge-base --is-ancestor origin/dev origin/main; then
+            git push origin origin/main:refs/heads/dev
+            echo "dev fast-forwarded to $(git rev-parse --short origin/main)."
+          else
+            echo "::error::dev has commits that are not on main. Merge dev into main first; dev was not changed."
+            exit 1
+          fi

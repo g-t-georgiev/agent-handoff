@@ -1,0 +1,630 @@
+#!/usr/bin/env bun
+// agent-handoff CLI. The headless way to run every operation; the UI and the
+// end-to-end tests use the same commands.
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { resolveEnvironment, type McpServerSpec } from '../core/index.ts';
+import {
+  agentsCommand,
+  BIN_ENV,
+  exportCommand,
+  handoverReadCommand,
+  handoverWriteCommand,
+  importCommand,
+  linkCommand,
+  linksCommand,
+  mcpAddCommand,
+  mcpInstallCommand,
+  mcpListCommand,
+  mcpRemoveCommand,
+  mcpStatusCommand,
+  mcpUninstallCommand,
+  meshyBalanceCommand,
+  meshyExportCommand,
+  meshyImportCommand,
+  meshyRunCommand,
+  meshyTasksCommand,
+  MESHY_KEY_ENV,
+  NotFoundError,
+  prepareCommand,
+  projectsCommand,
+  readExportParts,
+  sessionCommand,
+  unlinkCommand,
+  UsageError,
+} from './commands/index.ts';
+import {
+  formatAgents,
+  formatExport,
+  formatHandover,
+  formatHandoverWrite,
+  formatImport,
+  formatLinks,
+  formatMcpAdd,
+  formatMcpList,
+  formatMcpStatus,
+  formatMeshyBalance,
+  formatMeshyExport,
+  formatMeshyImport,
+  formatMeshyRun,
+  formatMeshyTasks,
+  formatPrepare,
+  formatProjects,
+  formatSession,
+  formatInbox,
+  formatTunnelChoices,
+} from './format.ts';
+import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
+import { tunnelChoices } from './commands/tunnel.ts';
+
+const VERSION = '0.2.0';
+const DEFAULT_PORT = 4317;
+const DEFAULT_MCP_HTTP_PORT = 8765;
+/** Optional static bearer token for `mcp serve --http`; read here only, never stored. */
+const MCP_TOKEN_ENV = 'AGENT_HANDOFF_MCP_TOKEN';
+
+function staticTokenFromEnv(): string | undefined {
+  const token = process.env[MCP_TOKEN_ENV]?.trim();
+  if (token === undefined || token === '') return undefined;
+  if (token.length < 32) throw new UsageError(`${MCP_TOKEN_ENV} must be at least 32 characters.`);
+  return token;
+}
+
+const HELP = `agent-handoff ${VERSION}
+Find AI agent sessions and export them as handover bundles.
+
+Usage:
+  agent-handoff <command> [options]
+
+Commands:
+  agents                 List known agents and whether they are installed
+  projects               List sessions grouped by project
+  session <id>           Show one session
+  export                 Write handover bundles
+      --project <key>      Project key to export (repeatable)
+      --session <id>       Session id to export (repeatable)
+      --out <dir>          Output directory (default: ./handoff-output)
+      --no-redact          Keep likely secrets instead of redacting them
+      --raw                Also carry Claude Code transcripts (JSONL), subagents and memory files
+      --config             Also carry the project's CLAUDE.md, .claude/ and .mcp.json
+      --user-config        Also carry ~/.claude's CLAUDE.md, rules, skills, agents and commands
+      --account-memory     Also add the claude.ai account memory (from an imported export)
+      --zip                Also write each bundle as <bundle>.zip
+      --meshy              Also save your Meshy tasks and their files in meshy/ (needs ${MESHY_KEY_ENV};
+                           --since <date>, --links-only to skip downloads)
+  prepare <bundle>       Turn an exported bundle into another agent's starting point
+      --for claude-ai      claude.ai Project: instructions to paste, knowledge to upload
+      --for claude-desktop The same for the desktop app's Projects
+      --for chatgpt        ChatGPT project (or custom GPT): instructions and up to 5 files
+      --for gemini-web     Gemini Gem (or NotebookLM): instructions and up to 10 files
+                           (these four: --out <new folder>, --zip for one file to move)
+      --for claude-code    Copy into <folder>/.handover/ and import it from CLAUDE.md;
+                           add --sessions (resume old sessions), --memory, --config, --user-config
+      --for codex          Same with an AGENTS.md block (also read by Cursor and Copilot;
+                           aliases: agents-md, cursor, copilot)
+      --for gemini-cli     Same with a GEMINI.md block that imports the handover
+                           (these three: --out <project folder>; a dry run unless --apply;
+                           existing files are backed up or kept)
+  import <zip>...        Import a claude.ai data export (Settings > Privacy > Export data)
+  link [<key> <folder>]  Join a claude.ai Project with a local folder's project; no arguments lists links
+  unlink <key>           Undo a link
+  handover read <dir>    Show a bundle's START_HERE.md and HANDOVER.md
+  handover write <dir>   Replace a bundle's HANDOVER.md (old one backed up)
+      --file <path>        Markdown to write; standard input when omitted
+  mcp list               Show the MCP servers each installed agent uses
+  mcp add <name>         Add an MCP server to agents (a dry run unless --apply)
+      --url <url>          Remote server URL (Streamable HTTP)
+      --header <K: V>      HTTP header for the remote server (repeatable)
+      --command <cmd>      Local (stdio) server command, instead of --url
+      --arg <arg>          Argument for --command (repeatable)
+      --agent <id>         Only this agent (repeatable; default: every installed MCP client)
+      --apply              Write the changes; each changed file is backed up first
+  mcp remove <name>      Remove an MCP server from agents (a dry run unless --apply)
+      --agent <id>         Only this agent (repeatable; default: every installed MCP client)
+      --apply              Write the changes; each changed file is backed up first
+  mcp status             Show which agents can start agent-handoff's own MCP server
+  mcp install            Connect agents to agent-handoff's own MCP server, repairing
+                         entries that point at an old location (a dry run unless --apply)
+      --agent <id>         Only this agent (repeatable)
+      --apply              Write the changes
+  mcp uninstall          Disconnect agents from agent-handoff (a dry run unless --apply)
+      --agent <id>         Only this agent (repeatable)
+      --apply              Write the changes
+  mcp serve              Run agent-handoff as an MCP server on standard input/output
+  mcp serve --http       Serve the exchange (messages and files only) over HTTP on 127.0.0.1, with
+                         OAuth sign-in approved by a code shown here
+      --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
+      --public-url <url>   The https address of a tunnel you run yourself
+      --allow-redirect-host <host>  Trust another sign-in redirect host (repeatable)
+                           AGENT_HANDOFF_MCP_TOKEN (32+ characters) is also accepted as a bearer token
+  mcp revoke             Sign out every connector of mcp serve --http
+  tunnel                 Put the exchange online for claude.ai, ChatGPT and the Gemini app, and stop it
+                         with Ctrl+C. Uses Tailscale Funnel (encrypted to this computer, stable address)
+      --via cloudflared    Cloudflare quick tunnel instead (no account; new address each run)
+      --port <n>           Local port (default: ${DEFAULT_MCP_HTTP_PORT})
+  send <channel> <text>  Post a message to an exchange channel
+      --reply-to <id>      As a reply to that message
+  inbox [channel]        List channels, or a channel's messages and files
+      --since <id>         Only newer messages
+  share <file or bundle> --channel <name>
+                         Publish a file (text redacted) or a handover bundle (as a zip) to the exchange
+  meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
+  meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
+      --type <type>        text-to-3d, image-to-3d, remesh, retexture, rig ...
+      --since <date>       Only tasks created since then
+      --limit <n>          At most n tasks
+  meshy export           Save tasks as a catalog with their files before Meshy's links expire (free)
+      --out <dir>          New or empty folder (default: ./meshy-export)
+      --formats <list>     glb,fbx,usdz (default), any others, or all
+      --links-only         Keep Meshy's links only (they expire 3 days after a task)
+      --zip                Also write the catalog as <dir>.zip
+  meshy run <spec.json>  Create Meshy models from a spec (see the meshy_brief MCP prompt). SPENDS CREDITS:
+                           a preview with the credit estimate unless --apply --max-credits <n> --out <dir>;
+                           waits for each task and saves the results like meshy export
+  meshy create --from <spec.json>   The same
+  meshy upload <model>   Bring a local model (.glb, .fbx, .obj, .stl, .gltf; up to 100 MB) into Meshy
+      --as remesh          5 credits, keeps the model as it is (default)
+      --as retexture       10 credits, new textures from --prompt <text>
+      --as rigging         5 credits, a rigged character (.glb only)
+                           (a preview unless --apply --max-credits <n> --out <dir>)
+  meshy import <catalog> Bring a meshy export into the account whose key is in MESHY_TARGET_API_KEY
+      --mode rehost        Remesh each saved GLB, 5 credits each (default)
+      --mode recreate      Run each saved prompt again, 20 to 35 credits each, a new result
+      --textures           With rehost: retexture from the saved texture maps (10 credits each)
+                           Keeps import-map.json (old → new ids) in --out; run again to resume
+                           (a preview unless --apply --max-credits <n> --out <dir>)
+      --type <type>        Only this task type (text-to-3d, image-to-3d, remesh, rig, ...)
+      --since <date>       Only tasks created since this date
+      --limit <n>          At most n tasks
+  serve                  Start the API and web UI on localhost
+      --port <n>           Port (default: ${DEFAULT_PORT})
+
+Global options:
+  --json                 Print machine-readable JSON
+  --home <dir>           Treat <dir> as the home directory (for tests and backups)
+  --claude-dir <dir>     Claude Code config directory (default: ~/.claude)
+  --bin <command>        How agents should start agent-handoff, for mcp install and status
+                         (default: this binary, or bun on this repo; env ${BIN_ENV})
+  -h, --help             Show this help
+  -v, --version          Show the version
+
+Exit codes: 0 ok, 1 unexpected error, 2 bad usage, 3 not found.
+`;
+
+/** Turns `mcp add` flags into a server spec. */
+function buildSpec(
+  name: string | undefined,
+  values: { url?: string; header?: string[]; command?: string; arg?: string[] },
+): McpServerSpec {
+  if (!name)
+    throw new UsageError('mcp add needs a server name, for example: mcp add meshy --url https://mcp.meshy.ai/mcp');
+  if (values.url && values.command) throw new UsageError('Use either --url or --command, not both.');
+  if (values.url) {
+    const headers: Record<string, string> = {};
+    for (const raw of values.header ?? []) {
+      const sep = raw.indexOf(':');
+      if (sep < 1) throw new UsageError(`Headers look like "Name: value", got: ${raw}`);
+      headers[raw.slice(0, sep).trim()] = raw.slice(sep + 1).trim();
+    }
+    return { name, transport: 'http', url: values.url, ...(values.header?.length ? { headers } : {}) };
+  }
+  if (values.command) return { name, transport: 'stdio', command: values.command, args: values.arg ?? [] };
+  throw new UsageError('mcp add needs --url for a remote server or --command for a local one.');
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array));
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function main(argv: string[]): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      allowNegative: true,
+      options: {
+        json: { type: 'boolean', default: false },
+        home: { type: 'string' },
+        'claude-dir': { type: 'string' },
+        bin: { type: 'string' },
+        type: { type: 'string' },
+        for: { type: 'string' },
+        since: { type: 'string' },
+        limit: { type: 'string' },
+        project: { type: 'string', multiple: true },
+        session: { type: 'string', multiple: true },
+        out: { type: 'string' },
+        redact: { type: 'boolean', default: true },
+        raw: { type: 'boolean', default: false },
+        config: { type: 'boolean', default: false },
+        'user-config': { type: 'boolean', default: false },
+        'account-memory': { type: 'boolean', default: false },
+        zip: { type: 'boolean', default: false },
+        meshy: { type: 'boolean', default: false },
+        'links-only': { type: 'boolean', default: false },
+        formats: { type: 'string' },
+        'max-credits': { type: 'string' },
+        as: { type: 'string' },
+        prompt: { type: 'string' },
+        from: { type: 'string' },
+        mode: { type: 'string' },
+        textures: { type: 'boolean', default: false },
+        sessions: { type: 'boolean', default: false },
+        memory: { type: 'boolean', default: false },
+        port: { type: 'string' },
+        http: { type: 'boolean', default: false },
+        'public-url': { type: 'string' },
+        via: { type: 'string' },
+        channel: { type: 'string' },
+        'reply-to': { type: 'string' },
+        'allow-redirect-host': { type: 'string', multiple: true },
+        url: { type: 'string' },
+        header: { type: 'string', multiple: true },
+        command: { type: 'string' },
+        arg: { type: 'string', multiple: true },
+        agent: { type: 'string', multiple: true },
+        file: { type: 'string' },
+        apply: { type: 'boolean', default: false },
+        help: { type: 'boolean', short: 'h', default: false },
+        version: { type: 'boolean', short: 'v', default: false },
+      },
+    });
+  } catch (error) {
+    process.stderr.write(`${(error as Error).message}\n\n${HELP}`);
+    return 2;
+  }
+
+  const { values, positionals } = parsed;
+  const [command, ...rest] = positionals;
+  if (values.version) {
+    process.stdout.write(`${VERSION}\n`);
+    return 0;
+  }
+  if (values.help || !command) {
+    process.stdout.write(HELP);
+    return values.help ? 0 : 2;
+  }
+
+  // Read by selfServerSpec(), so the CLI, the app and `mcp serve` all agree.
+  if (values.bin) process.env[BIN_ENV] = values.bin;
+
+  const env = resolveEnvironment({
+    ...(values.home ? { homeDir: values.home } : {}),
+    ...(values['claude-dir'] ? { claudeDir: values['claude-dir'] } : {}),
+  });
+
+  const print = <T>(data: T, human: (d: T) => string): void => {
+    process.stdout.write(values.json ? `${JSON.stringify(data, null, 2)}\n` : `${human(data)}\n`);
+  };
+
+  try {
+    switch (command) {
+      case 'agents':
+        print(await agentsCommand(env), formatAgents);
+        return 0;
+      case 'projects':
+        print(await projectsCommand(env), formatProjects);
+        return 0;
+      case 'session':
+        print(await sessionCommand(env, rest[0]), formatSession);
+        return 0;
+      case 'export':
+        print(
+          await exportCommand(env, {
+            ...(values.project ? { projectKeys: values.project } : {}),
+            ...(values.session ? { sessionIds: values.session } : {}),
+            ...(values.out ? { outDir: values.out } : {}),
+            redact: values.redact,
+            raw: values.raw,
+            config: values.config,
+            userConfig: values['user-config'],
+            accountMemory: values['account-memory'],
+            zip: values.zip,
+            meshy: values.meshy,
+            meshyLinksOnly: values['links-only'],
+            ...(values.since ? { meshySince: values.since } : {}),
+          }),
+          formatExport,
+        );
+        return 0;
+      case 'prepare':
+        print(
+          await prepareCommand(env, {
+            ...(rest[0] ? { bundle: rest[0] } : {}),
+            ...(values.for ? { target: values.for } : {}),
+            ...(values.out ? { out: values.out } : {}),
+            apply: values.apply,
+            sessions: values.sessions,
+            memory: values.memory,
+            config: values.config,
+            userConfig: values['user-config'],
+            zip: values.zip,
+          }),
+          formatPrepare,
+        );
+        return 0;
+      case 'import':
+        print(await importCommand(env, { parts: await readExportParts(rest) }), formatImport);
+        return 0;
+      case 'link': {
+        if (rest.length === 0) {
+          print(await linksCommand(env), formatLinks);
+          return 0;
+        }
+        print(await linkCommand(env, { key: rest[0], folder: rest[1] }), (l) => `Linked ${l.key} to ${l.folder}`);
+        return 0;
+      }
+      case 'unlink':
+        print(await unlinkCommand(env, rest[0]), (r) => `Unlinked ${r.key}`);
+        return 0;
+      case 'handover': {
+        const [sub, dir] = rest;
+        if (sub === 'read') {
+          print(await handoverReadCommand(dir), formatHandover);
+          return 0;
+        }
+        if (sub !== 'write') throw new UsageError('Use "handover read <dir>" or "handover write <dir>".');
+        const markdown = values.file ? await fs.readFile(values.file, 'utf8') : await readStdin();
+        print(await handoverWriteCommand(dir, markdown), formatHandoverWrite);
+        return 0;
+      }
+      case 'mcp': {
+        const [sub, name] = rest;
+        if (sub === 'list') {
+          print(await mcpListCommand(env), formatMcpList);
+          return 0;
+        }
+        if (sub === 'revoke') {
+          const { createHttpMcpHandler } = await import('../mcp/http.ts');
+          const handler = createHttpMcpHandler({ env, version: VERSION, port: 0, onApprovalRequest: () => {} });
+          await handler.oauth.revokeAll();
+          print({ revoked: true }, () => 'Every connector signed out; each must sign in again.');
+          return 0;
+        }
+        if (sub === 'serve' && values.http) {
+          const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+          const staticToken = staticTokenFromEnv();
+          const { startHttpMcpServer } = await import('../mcp/serve-http.ts');
+          let started: ReturnType<typeof startHttpMcpServer>;
+          try {
+            started = startHttpMcpServer({
+              env,
+              version: VERSION,
+              port,
+              ...(values['public-url'] ? { publicUrl: values['public-url'] } : {}),
+              ...(staticToken ? { staticToken } : {}),
+              ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
+              onApprovalRequest: (r) =>
+                process.stderr.write(
+                  `\nSign-in request from "${r.clientName}" (returns to ${r.redirectHost}).\n` +
+                    `If you started it, type this code on the approval page: ${r.code}\n` +
+                    'If you did not, ignore it: nothing is granted without the code.\n\n',
+                ),
+            });
+          } catch (error) {
+            throw new UsageError((error as Error).message);
+          }
+          process.stderr.write(
+            [
+              `agent-handoff exchange over HTTP on ${started.local}/mcp (127.0.0.1 only)`,
+              `Connector URL: ${started.resource}`,
+              values['public-url']
+                ? 'Add that URL as a custom connector in claude.ai or ChatGPT.'
+                : 'Reachable from this computer only. `agent-handoff tunnel` puts it online for claude.ai and ChatGPT.',
+              `Requests are logged to ${path.join(env.dataDir, 'mcp-http', 'requests.log')}. Stop with Ctrl+C.`,
+              '',
+            ].join('\n'),
+          );
+          return await new Promise<number>(() => {});
+        }
+        if (sub === 'serve') {
+          // Standard output carries the protocol, so nothing else may print to it.
+          const { serveStdio } = await import('../mcp/stdio.ts');
+          await serveStdio(env, VERSION);
+          return await new Promise<number>(() => {});
+        }
+        if (sub === 'status') {
+          print(await mcpStatusCommand(env), formatMcpStatus);
+          return 0;
+        }
+        const target = { ...(values.agent ? { agents: values.agent } : {}), apply: values.apply };
+        if (sub === 'install') {
+          print(await mcpInstallCommand(env, target), formatMcpAdd);
+          return 0;
+        }
+        if (sub === 'uninstall') {
+          print(await mcpUninstallCommand(env, target), formatMcpAdd);
+          return 0;
+        }
+        if (sub === 'remove') {
+          print(await mcpRemoveCommand(env, { ...target, ...(name ? { name } : {}) }), formatMcpAdd);
+          return 0;
+        }
+        if (sub !== 'add') {
+          throw new UsageError(
+            'Use "mcp list", "mcp add <name>", "mcp remove <name>", "mcp status", "mcp install", "mcp uninstall" or "mcp serve".',
+          );
+        }
+        print(
+          await mcpAddCommand(env, {
+            spec: buildSpec(name, values),
+            ...(values.agent ? { agents: values.agent } : {}),
+            apply: values.apply,
+          }),
+          formatMcpAdd,
+        );
+        return 0;
+      }
+      case 'meshy': {
+        const [sub] = rest;
+        if (sub === 'balance') {
+          print(await meshyBalanceCommand(), formatMeshyBalance);
+          return 0;
+        }
+        const filters = {
+          ...(values.type ? { type: values.type } : {}),
+          ...(values.since ? { since: values.since } : {}),
+          ...(values.limit ? { limit: Number(values.limit) } : {}),
+        };
+        if (sub === 'export') {
+          print(
+            await meshyExportCommand({
+              ...filters,
+              ...(values.out ? { out: values.out } : {}),
+              ...(values.formats ? { formats: values.formats } : {}),
+              linksOnly: values['links-only'],
+              zip: values.zip,
+            }),
+            formatMeshyExport,
+          );
+          return 0;
+        }
+        if (sub === 'run' || sub === 'create' || sub === 'upload') {
+          const target = sub === 'create' ? values.from : rest[1];
+          if (values['max-credits'] !== undefined && !/^\d+$/.test(values['max-credits'])) {
+            throw new UsageError('--max-credits must be a whole number.');
+          }
+          print(
+            await meshyRunCommand(
+              {
+                ...(sub === 'upload' ? (target ? { model: target } : {}) : target ? { spec: target } : {}),
+                ...(values.as ? { as: values.as } : {}),
+                ...(values.prompt ? { prompt: values.prompt } : {}),
+                apply: values.apply,
+                ...(values['max-credits'] !== undefined ? { maxCredits: Number(values['max-credits']) } : {}),
+                ...(values.out ? { out: values.out } : {}),
+                linksOnly: values['links-only'],
+              },
+              undefined,
+              undefined,
+              (message) => process.stderr.write(`${message}\n`),
+            ),
+            formatMeshyRun,
+          );
+          return 0;
+        }
+        if (sub === 'import') {
+          if (values['max-credits'] !== undefined && !/^\d+$/.test(values['max-credits'])) {
+            throw new UsageError('--max-credits must be a whole number.');
+          }
+          print(
+            await meshyImportCommand(
+              {
+                ...(rest[1] ? { catalog: rest[1] } : {}),
+                ...(values.mode ? { mode: values.mode } : {}),
+                textures: values.textures,
+                apply: values.apply,
+                ...(values['max-credits'] !== undefined ? { maxCredits: Number(values['max-credits']) } : {}),
+                ...(values.out ? { out: values.out } : {}),
+                linksOnly: values['links-only'],
+              },
+              undefined,
+              undefined,
+              (message) => process.stderr.write(`${message}\n`),
+            ),
+            formatMeshyImport,
+          );
+          return 0;
+        }
+        if (sub !== 'tasks') {
+          throw new UsageError('Use "meshy balance", "tasks", "export", "run", "create", "upload" or "import".');
+        }
+        print(
+          await meshyTasksCommand({
+            ...(values.type ? { type: values.type } : {}),
+            ...(values.since ? { since: values.since } : {}),
+            ...(values.limit ? { limit: Number(values.limit) } : {}),
+          }),
+          formatMeshyTasks,
+        );
+        return 0;
+      }
+      case 'tunnel': {
+        const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+        const via = values.via ?? 'tailscale';
+        if (via !== 'tailscale' && via !== 'cloudflared')
+          throw new UsageError('--via must be tailscale or cloudflared.');
+        if (rest[0] === 'list') {
+          print(tunnelChoices(), formatTunnelChoices);
+          return 0;
+        }
+        const { runTunnel } = await import('./tunnel-run.ts');
+        const staticToken = staticTokenFromEnv();
+        return await runTunnel({
+          env,
+          version: VERSION,
+          port,
+          tool: via,
+          ...(staticToken ? { staticToken } : {}),
+          ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
+        });
+      }
+      case 'send': {
+        const replyTo = values['reply-to'] ? Number(values['reply-to']) : undefined;
+        if (replyTo !== undefined && !Number.isInteger(replyTo))
+          throw new UsageError('--reply-to must be a message id.');
+        print(
+          await sendCommand(env, {
+            ...(rest[0] ? { channel: rest[0] } : {}),
+            ...(rest.length > 1 ? { text: rest.slice(1).join(' ') } : {}),
+            ...(replyTo !== undefined ? { replyTo } : {}),
+          }),
+          (m) => `Posted message ${m.id} to ${rest[0]}.`,
+        );
+        return 0;
+      }
+      case 'inbox': {
+        const since = values.since ? Number(values.since) : undefined;
+        if (since !== undefined && !Number.isInteger(since)) throw new UsageError('--since must be a message id.');
+        print(
+          await inboxCommand(env, {
+            ...(rest[0] ? { channel: rest[0] } : {}),
+            ...(since !== undefined ? { since } : {}),
+          }),
+          formatInbox,
+        );
+        return 0;
+      }
+      case 'share': {
+        print(
+          await shareCommand(env, {
+            ...(rest[0] ? { path: rest[0] } : {}),
+            ...(values.channel ? { channel: values.channel } : {}),
+          }),
+          (r) =>
+            `Shared ${r.name} (${(r.bytes / 1024).toFixed(1)} KB) to ${r.channel}` +
+            (r.redacted ? `, ${r.redacted} likely secret(s) redacted` : '') +
+            (r.note ? `. ${r.note}` : '.'),
+        );
+        return 0;
+      }
+      case 'serve': {
+        const port = values.port ? Number(values.port) : DEFAULT_PORT;
+        if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+        // Imported lazily: the server needs Bun, every other command runs anywhere.
+        const { startServer } = await import('../server/serve.ts');
+        const url = startServer(env, { port });
+        process.stdout.write(values.json ? `${JSON.stringify({ url })}\n` : `agent-handoff listening on ${url}\n`);
+        return await new Promise<number>(() => {});
+      }
+      default:
+        throw new UsageError(`Unknown command: ${command}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (values.json) process.stdout.write(`${JSON.stringify({ error: message })}\n`);
+    else process.stderr.write(`${message}\n`);
+    if (error instanceof UsageError) return 2;
+    if (error instanceof NotFoundError) return 3;
+    return 1;
+  }
+}
+
+process.exitCode = await main(process.argv.slice(2));

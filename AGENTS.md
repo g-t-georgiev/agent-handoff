@@ -20,6 +20,7 @@ Conventional Commits. Scopes in use: `core`, `adapters`, `export`, `cli`, `serve
 - Every new operation starts as a command in `src/cli/commands/` that returns plain data. The CLI prints it and the server exposes it to the UI. Do not put logic in the server or UI that the CLI cannot reach.
 - Never read or write a real home directory in tests. Use `tests/fixtures/`.
 - Session data can contain secrets. Anything that lands in an export goes through the redactor.
+- API keys (Meshy's and any other service's) are read only from environment variables at run time. Never store, log or print them, and never write them into configs, bundles or error messages.
 
 ## Commands
 

@@ -8,7 +8,7 @@ Repository files only tell part of the story. The findings, decisions, blockers 
 
 Early development. The roadmap:
 
-1. **Discover.** Find sessions for installed agents (Claude Code first, then Claude Desktop, IDE extensions and other agents) and group them by project.
+1. **Discover.** Find sessions for installed agents and group them by project. Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI, Gemini CLI, claude.ai (from its data export) and Claude Desktop Cowork sessions kept on the computer work today; Copilot CLI is next.
 2. **Export.** Write a handover bundle: Markdown documents plus `manifest.json`.
 3. **Bridge.** Detect installed agents and wire them together over MCP so they can share context live.
 
@@ -19,12 +19,15 @@ src/
   core/   Runtime-agnostic logic: adapters, discovery, export. No UI, no CLI parsing.
   cli/    The headless interface. Every operation is a CLI command with --json output.
   server/ A thin HTTP layer over the same commands, used by the UI.
+  mcp/    agent-handoff as an MCP server (stdio), over the same commands.
   ui/     The web UI (Vite+ and React).
 ```
 
 The CLI is the source of truth. The UI and the tests call the same command functions the CLI runs, so anything the UI can do can be scripted.
 
 ## Requirements
+
+To use the standalone binary, nothing. To run from the repo or build it:
 
 - [Bun](https://bun.sh) 1.3 or later
 - [Vite+](https://viteplus.dev) (installed as a dev dependency; the global `vp` CLI is optional)
@@ -33,11 +36,275 @@ The CLI is the source of truth. The UI and the tests call the same command funct
 
 ```sh
 bun install
-bun run cli -- --help        # the headless CLI
-bun run dev                   # API server and UI together
-bun run test                  # tests
-bun run check                 # format, lint and type check
 ```
+
+Run this once after cloning, and again after pulling changes that touch `package.json`.
+
+### The standalone binary
+
+agent-handoff also comes as one executable with the app built in, so it runs without Bun or the repo. Download it from the [Releases](https://github.com/g-t-georgiev/agent-handoff/releases) page (`agent-handoff-windows-x64.exe`, `-linux-x64`, `-darwin-arm64`, `-darwin-x64`; check it against `SHA256SUMS`), or build it yourself:
+
+```sh
+bun run compile        # this platform: dist/bin/agent-handoff[.exe]
+bun run compile:all    # every platform: dist/bin/agent-handoff-<platform>[.exe]
+```
+
+Rename it to `agent-handoff` (`agent-handoff.exe` on Windows) and put it somewhere permanent, for example `%LOCALAPPDATA%\Programs\agent-handoff\` on Windows or `~/.local/bin/` on macOS and Linux. Then use it in place of `bun run cli --` in every example below, and `agent-handoff serve` in place of `bun run start`.
+
+The binary matters for connecting agents: `mcp install` run from the binary writes the binary's own path into each agent's config (`agent-handoff mcp serve`), instead of a Bun path plus this repo's path. That entry keeps working when the repo moves or Bun is updated. If you move the binary, run `agent-handoff mcp install` again to repair the entries. When the binary is on your PATH and every agent sees that PATH, `--bin agent-handoff` (or the `AGENT_HANDOFF_BIN` variable) writes just the command name.
+
+## Using it
+
+There are two ways to use agent-handoff. Both read the same data on your computer and write the same bundles.
+
+### The app (browser UI)
+
+```sh
+bun run start
+```
+
+This builds the UI and starts the app at **http://127.0.0.1:4317**. Open that address in your browser. Press `Ctrl+C` in the terminal to stop it.
+
+In the app:
+
+1. The bar at the top shows which agents were found on this computer. Hover over one to see where it was found.
+2. The left column lists your projects. Each one is a folder that agent sessions ran in, newest first. Sessions from Claude Code, Codex CLI and Gemini CLI in the same folder are grouped together.
+3. Pick a project to see its sessions. Click a session to read its transcript.
+4. Tick the sessions you want, or none for all of them. Choose an output folder and press **Export**.
+
+The **Agents** tab lists every installed agent that can use MCP servers, and whether it is connected to agent-handoff (see [Letting agents use agent-handoff over MCP](#letting-agents-use-agent-handoff-over-mcp)). **Connect**, **Repair** and **Disconnect** first show the exact entry and file they would change; nothing is written until you press **Confirm**. On first start the app offers to connect the agents it found; **Not now** hides that offer for good.
+
+The export folder gets one subfolder per project. Open its `START_HERE.md` first. To pass the project on, give the folder to the next agent and ask it to read `START_HERE.md` and fill in `HANDOVER.md`.
+
+### The command line
+
+The CLI does everything the app does, and it is what scripts and other agents should use. Add `--json` to any command for machine-readable output.
+
+```sh
+bun run cli -- agents                          # which agents are installed
+bun run cli -- projects                        # projects and their sessions, with keys and ids
+bun run cli -- session <session id>            # read one session
+bun run cli -- export --project <key> --out ./handoff-output
+bun run cli -- export --session <id> --session <id>
+bun run cli -- --help                          # every option
+```
+
+A project key or session id comes from the `projects` output.
+
+### Starting a new Claude from a bundle
+
+Neither claude.ai nor Claude Code can import a bundle directly, so `prepare` turns one into what each needs:
+
+```sh
+# A new claude.ai Project (in another account, for example)
+agent-handoff prepare handoff-output/racing-game --for claude-ai
+# -> handoff-output/racing-game-claude-ai/: PROJECT_INSTRUCTIONS.md to paste,
+#    knowledge/ to upload, HOW_TO_IMPORT.md with the steps
+
+# Claude Code on another machine or in another clone
+agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game          # preview
+agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game --apply  # write
+# -> copies the bundle into .handover/ and adds a block to CLAUDE.md that imports .handover/HANDOVER.md
+
+# Everything, so the new machine can `claude --resume` the old sessions
+agent-handoff export --project <key> --raw --config --user-config
+agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game --sessions --memory --config --user-config --apply
+```
+
+`--raw` adds Claude Code's transcripts (JSONL, every string redacted), subagent transcripts and memory files; `--config` the project's `CLAUDE.md`, `.claude/` (settings, rules, skills, agents, commands) and `.mcp.json`; `--user-config` the same from `~/.claude`. `CLAUDE.local.md`, `settings.local.json`, `.env` and credential files are never included, and values of secret-looking JSON keys are blanked. On the other side, `prepare` places the transcripts under the new folder's `~/.claude/projects/` entry (paths rewritten to the new folder) and never replaces a file that exists.
+
+`--for claude-desktop` writes the same as `claude-ai`, with steps for the desktop app (its Projects are claude.ai Projects). `export --account-memory` adds claude.ai's account memory from an imported export. Every route is in [docs/GUIDE.md](docs/GUIDE.md#claude-to-claude-every-route).
+
+Fill in `HANDOVER.md` first: it is what the new Claude reads first. In the app, **Prepare for a new claude.ai Project** appears after an export. The Claude Code variant backs up `CLAUDE.md` and keeps an older `.handover/` aside; consider adding `.handover/` to the project's `.gitignore`.
+
+### Handing a project to Gemini, OpenAI and other agents
+
+The same `prepare` writes what each agent reads:
+
+| `--for`                                    | Output                                                                           | You then                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `chatgpt`                                  | `INSTRUCTIONS.md`, `files/` (at most 5, the Free plan limit), `HOW_TO_IMPORT.md` | Paste the instructions into a ChatGPT project (or a custom GPT) and upload the files |
+| `gemini-web`                               | `INSTRUCTIONS.md`, `knowledge/` (at most 10, a Gem's limit), `HOW_TO_IMPORT.md`  | Create a Gem (or a NotebookLM notebook) with them                                    |
+| `codex` (`agents-md`, `cursor`, `copilot`) | `.handover/` and a block in `AGENTS.md` telling the agent to read it             | Nothing: Codex, Cursor and GitHub Copilot read AGENTS.md                             |
+| `gemini-cli`                               | `.handover/` and a block in `GEMINI.md` that imports `@.handover/HANDOVER.md`    | Nothing: Gemini CLI loads GEMINI.md                                                  |
+
+Folder targets take `--out <project folder>` and preview until `--apply`. Upload targets take `--zip` for a single file; `export --zip` does the same for bundles.
+
+### claude.ai Projects
+
+claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff reads them from the account's data export:
+
+1. In claude.ai (web or Claude Desktop), open **Settings → Privacy → Export data**. The download link arrives by email.
+2. Import the zip. If the export came as several zips, import them together.
+
+   ```sh
+   bun run cli -- import ~/Downloads/data-2026-12-19.zip
+   ```
+
+   In the app, use **Import claude.ai export**. The zip is checked (size, entry count, no paths outside the target folder), and its JSON files are copied to `~/.agent-handoff/claude-ai/<date>/`. Importing a newer export later replaces what you see.
+
+3. Each Project shows up as a project with its custom instructions and knowledge documents as notes. Chats show up as sessions. Most exports do not say which Project a chat was in, so those chats are listed under **claude.ai chats (no project)**.
+4. Link a Project to the local folder where you work on it, so one handover holds the web chats, the Project's instructions and documents, and the folder's Claude Code, Codex and Gemini sessions:
+
+   ```sh
+   bun run cli -- projects                                   # find the claude-ai:<uuid> key
+   bun run cli -- link claude-ai:<uuid> C:\Users\you\racing-game
+   bun run cli -- link                                       # list links
+   bun run cli -- unlink claude-ai:<uuid>
+   ```
+
+   In the app, select the Project and use **Link** (or **Unlink** on the folder's project). Exporting either key writes the same merged bundle; `START_HERE.md` lists the Project's instructions and documents and marks which sessions came from claude.ai. Agents connected over MCP see the merged project too.
+
+Everything from the export goes through the same redaction as other sessions.
+
+### ChatGPT conversations
+
+`import` also takes a ChatGPT data export (ChatGPT → Settings → Data controls → Export data; the zip arrives by email). It is recognised by its format and kept apart from claude.ai imports:
+
+```sh
+agent-handoff import ~/Downloads/chatgpt-export.zip
+agent-handoff projects     # ChatGPT project chats grouped as `chatgpt:g-p-...`, the rest under chatgpt:no-project
+agent-handoff link chatgpt:g-p-... C:\code\racing-game
+```
+
+Each conversation shows the branch you last saw (edits and regenerations are dropped) and notes tool calls by name. The export holds no project names, project instructions or files, and has no documented memory file, so those are not read.
+
+### Gemini app conversations (best effort)
+
+`import` also takes a Google Takeout of the Gemini app: at takeout.google.com choose **My Activity**, click "All activity data included" and keep only **Gemini Apps** (JSON keeps more than the default HTML; both are read). Add the **Gemini** product too if you want your Gems.
+
+```sh
+agent-handoff import ~/Downloads/takeout-20261220.zip
+agent-handoff projects     # everything under gemini-web:app, Gems as its notes
+```
+
+Takeout is an activity log, not a list of chats, so conversations are rebuilt: entries that link to the same `gemini.google.com/app/<id>` are one conversation, entries without a link join the previous one when they are at most 30 minutes apart, and "Prompted" is removed in several languages. Prompts, responses (as text) and attachment names are kept, attachments stay in the snapshot. Google does not document the format, so check the result.
+
+### Meshy
+
+agent-handoff reads your Meshy account through Meshy's API. It needs an API key from [meshy.ai/developers/keys](https://www.meshy.ai/developers/keys) (a Pro plan or higher) in the `MESHY_API_KEY` environment variable. agent-handoff never stores, prints or writes the key anywhere.
+
+```powershell
+$env:MESHY_API_KEY = "msy_..."     # this terminal only
+agent-handoff meshy balance        # credits left
+agent-handoff meshy tasks --type text-to-3d --since 2026-12-01 --limit 20
+```
+
+Both are read-only and cost no credits. Files from API tasks are kept by Meshy for 3 days after the task finishes, so save them soon:
+
+```powershell
+agent-handoff meshy export --out meshy-export               # catalog + GLB/FBX/USDZ + thumbnails
+agent-handoff meshy export --links-only --since 2026-12-01  # catalog with Meshy's links only
+agent-handoff meshy export --zip                            # also meshy-export.zip, one file to upload or hand over
+agent-handoff export --project <key> --meshy                # put the catalog into a handover bundle's meshy/
+```
+
+**Claude → Meshy** (spends credits; always a preview first):
+
+```powershell
+agent-handoff meshy upload models\car.glb                       # preview: ~5 credits (remesh keeps the model as is)
+agent-handoff meshy upload models\car.glb --apply --max-credits 5 --out meshy-results
+agent-handoff meshy upload models\car.glb --as retexture --prompt "matte red paint, carbon hood"
+agent-handoff meshy run meshy-requests.json                     # several tasks from a spec
+agent-handoff meshy run meshy-requests.json --apply --max-credits 120 --out meshy-results
+```
+
+An agent connected to agent-handoff writes `meshy-requests.json` from a project's handover with the `meshy_brief` MCP prompt (text-to-3d, image-to-3d, remesh, retexture, rigging). `--apply` needs `--max-credits`; the run stops before spending when the estimate is over the cap or the balance, or when an input file is missing. It waits for each task and saves the results like `meshy export`. Local models (GLB, glTF, FBX, OBJ, STL up to 100 MB; rigging GLB only) are sent as data URIs: Meshy has no other upload for its API.
+
+**Meshy → Meshy** (another account; spends that account's credits):
+
+```powershell
+$env:MESHY_TARGET_API_KEY = "msy_..."                            # the account to bring models into
+agent-handoff meshy import meshy-export                          # preview: keep each saved GLB as it is, 5 credits each
+agent-handoff meshy import meshy-export --textures               # or retexture from its own texture maps, 10 each
+agent-handoff meshy import meshy-export --mode recreate          # or run each prompt again, 20 to 35 each
+agent-handoff meshy import meshy-export --apply --max-credits 50 --out meshy-moved
+```
+
+`meshy export` saves each model's texture maps next to it, so `--textures` can use the original base color map as the style image (with the original UVs). `--out` gets `import-map.json`: old id → new ids, name, prompt and settings, written after every task. Run the same command again to resume: moved models are skipped and models still running are finished, never paid for twice. Meshy has no transfer between accounts, so a moved model is re-processed or re-generated, never a byte-for-byte copy; history, likes and credits stay behind.
+
+The catalog (`CATALOG.md` for people and agents, `catalog.json` with every task's full input) is what other agents read and what `meshy import` uses to bring models into another account. The app's **Meshy** tab shows credits and tasks and exports the catalog. Downloads go to Meshy's signed links without the key.
+
+### Connecting agents to MCP servers
+
+agent-handoff can add one MCP server to every installed agent at once, each in its own config format. For example, to give all your agents Meshy's 3D tools:
+
+```sh
+bun run cli -- mcp list                                              # what each agent has now
+bun run cli -- mcp add meshy --url https://mcp.meshy.ai/mcp          # preview the changes
+bun run cli -- mcp add meshy --url https://mcp.meshy.ai/mcp --apply  # write them
+bun run cli -- mcp remove meshy                                      # preview taking it out again
+bun run cli -- mcp remove meshy --apply                              # remove it
+```
+
+Use `--agent <id>` to pick agents, and `--header "Authorization: Bearer ..."` for servers that take an API key instead of a sign-in. Every changed file is backed up next to itself first. `mcp add` never replaces an existing entry, and `mcp remove` takes out only the named entry and leaves the rest of the file alone. Restart the agents afterwards. In the app, the same thing is on the **MCP servers** tab. Wrap keys with spaces in quotes.
+
+### Letting agents use agent-handoff over MCP
+
+agent-handoff is an MCP server too. Once it is added to an agent, that agent can list your projects and sessions, read a session, export a handover bundle, and read or fill in its `HANDOVER.md` without you copying files around.
+
+```sh
+bun run cli -- mcp status             # which agents are connected
+bun run cli -- mcp install            # preview connecting every installed agent
+bun run cli -- mcp install --apply    # write it
+bun run cli -- mcp uninstall          # preview disconnecting them
+bun run cli -- mcp uninstall --apply  # remove the entries
+```
+
+`mcp status` shows each agent as **connected**, **stale** (an `agent-handoff` entry exists but starts it from somewhere else, for example after the repo moved), **not connected**, **unsupported**, or **error** (a config file that could not be parsed; it is never rewritten). Each agent starts agent-handoff by itself: `<binary> mcp serve` when you ran `mcp install` from the [standalone binary](#the-standalone-binary), otherwise `bun <repo>/src/cli/main.ts mcp serve`. After moving either one, run `mcp install` again: it repairs stale entries. In the app, use the **Agents** tab.
+
+agent-handoff never edits an agent's config on its own. Every change comes from a command with `--apply` or a confirmed button in the app, and the changed file is backed up first.
+
+| Tool              | What it does                                                                 |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `list_agents`     | Agents agent-handoff knows and whether they are installed                    |
+| `list_projects`   | Projects with their sessions, newest first (`query` filters by name or path) |
+| `read_session`    | One session as Markdown, with likely secrets redacted                        |
+| `export_handover` | Writes a bundle for one project and returns its folder                       |
+| `read_handover`   | A bundle's `START_HERE.md` and `HANDOVER.md`                                 |
+| `write_handover`  | Replaces `HANDOVER.md` (redacted; a filled-in earlier version is backed up)  |
+| `list_channels`   | Exchange channels, with message and file counts                              |
+| `read_messages`   | A channel's messages (redacted), with who read them                          |
+| `post_message`    | Posts a message to a channel (redacted)                                      |
+| `ack_message`     | Marks a message as read by this agent                                        |
+| `list_files`      | Files shared in a channel                                                    |
+| `get_file`        | One shared file (text redacted)                                              |
+| `put_file`        | Adds a file to a channel; never overwrites                                   |
+
+Over the live link (`tunnel`), remote agents get only the seven exchange tools.
+
+The `handover` prompt tells an agent how to fill in a bundle's `HANDOVER.md`. From a terminal, `handover read <dir>` and `handover write <dir> --file <md>` do the same as the last two tools.
+
+### Live link: an exchange for claude.ai, ChatGPT and the Gemini app
+
+```powershell
+winget install --id Tailscale.Tailscale                          # once; open it and sign in
+agent-handoff tunnel                                             # prints https://<computer>.<tailnet>.ts.net/mcp
+agent-handoff send racing-game "Model the drift car from specs.md"
+agent-handoff share docs\specs.md --channel racing-game          # text redacted; bundles go in as a zip
+agent-handoff inbox racing-game                                  # replies and files from the agents
+```
+
+Add the printed URL as a custom connector in claude.ai or ChatGPT, and type the code the terminal shows on the sign-in page. Remote agents get only the exchange: messages and the files you share. They can't read sessions or any other file. See the guide's "Live link" section.
+
+## Developing
+
+```sh
+bun run dev       # API on :4317 and the UI with hot reload on http://localhost:5173
+bun run test      # unit and end-to-end tests
+bun run check     # format, lint and type check
+bun run build     # production build of the UI into dist/ui
+bun run compile   # standalone binary into dist/bin (see above)
+bun run smoke:binary dist/bin/agent-handoff.exe   # check a built binary
+```
+
+Pushing a `v*` tag runs the release workflow, which builds every platform's binary and attaches them to a GitHub Release.
+
+During development, use http://localhost:5173, not :4317. The page reloads when you edit the UI, and the API restarts when you edit the CLI or core.
+
+## Docs
+
+- [Guide: hand a project over to another account or agent](docs/GUIDE.md)
 
 ## Contributing
 
