@@ -9,7 +9,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': `http://localhost:${API_PORT}`,
+      // Match `/api/...` only. A bare '/api' prefix would also catch the UI's
+      // own module `/api.ts` and send it to the API server.
+      '^/api/': `http://localhost:${API_PORT}`,
     },
   },
   build: {
