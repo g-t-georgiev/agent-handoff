@@ -113,6 +113,8 @@ agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code
 
 `--raw` adds Claude Code's transcripts (JSONL, every string redacted), subagent transcripts and memory files; `--config` the project's `CLAUDE.md`, `.claude/` (settings, rules, skills, agents, commands) and `.mcp.json`; `--user-config` the same from `~/.claude`. `CLAUDE.local.md`, `settings.local.json`, `.env` and credential files are never included, and values of secret-looking JSON keys are blanked. On the other side, `prepare` places the transcripts under the new folder's `~/.claude/projects/` entry (paths rewritten to the new folder) and never replaces a file that exists.
 
+`--for claude-desktop` writes the same as `claude-ai`, with steps for the desktop app (its Projects are claude.ai Projects). `export --account-memory` adds claude.ai's account memory from an imported export. Every route is in [docs/GUIDE.md](docs/GUIDE.md#claude-to-claude-every-route).
+
 Fill in `HANDOVER.md` first: it is what the new Claude reads first. In the app, **Prepare for a new claude.ai Project** appears after an export. The Claude Code variant backs up `CLAUDE.md` and keeps an older `.handover/` aside; consider adding `.handover/` to the project's `.gitignore`.
 
 ### claude.ai Projects

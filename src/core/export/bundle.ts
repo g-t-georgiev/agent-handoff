@@ -9,6 +9,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { readClaudeAiAccountMemory } from '../adapters/claude-ai.ts';
 import { findProject, listProjects, readSession } from '../discovery.ts';
 import type { Environment } from '../env.ts';
 import { redact } from '../redact.ts';
@@ -38,6 +39,8 @@ export interface ExportOptions {
   includeProjectConfig?: boolean;
   /** Also carry `~/.claude` configuration (CLAUDE.md, rules, skills, agents, commands) under `config/user/`. */
   includeUserConfig?: boolean;
+  /** Also add the claude.ai account memory (from an imported export) as a note. Off by default: it covers every project. */
+  includeAccountMemory?: boolean;
   /** Fixed timestamp for reproducible output in tests. */
   now?: Date;
 }
@@ -285,6 +288,15 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
         noteFiles.push(file);
         written.push(file);
       }
+    }
+
+    const accountMemory = options.includeAccountMemory ? await readClaudeAiAccountMemory(env) : undefined;
+    if (accountMemory) {
+      await fs.mkdir(path.join(projectDir, 'notes'), { recursive: true });
+      const file = 'notes/claude-ai-account-memory.md';
+      await fs.writeFile(path.join(projectDir, file), scrub(accountMemory), 'utf8');
+      noteFiles.push(file);
+      written.push(file);
     }
 
     const raw = options.includeRaw

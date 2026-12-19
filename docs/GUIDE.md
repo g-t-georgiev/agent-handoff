@@ -66,6 +66,20 @@ To carry everything, so `claude --resume` on the new machine lists the old sessi
 
 Never copy login files (`~/.claude/.credentials.json`, `~/.codex/auth.json` and the like) to another account. Two personal accounts cannot share a Project; only members of one Team or Enterprise organization can.
 
+## Claude to Claude: every route
+
+| From → to                                           | Steps                                                                                                                                                                                                                                              |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Same account, another device                        | Nothing to move for claude.ai and the desktop app's Chat tab: Projects and chats follow the account. For Claude Code, use the "new machine" route.                                                                                                 |
+| Claude Code → Claude Code on a new machine or clone | `export --project <key> --raw --config --user-config`, copy the bundle over, then `prepare <bundle> --for claude-code --out <folder> --sessions --memory --config --user-config --apply`. `claude --resume` in that folder lists the old sessions. |
+| claude.ai → claude.ai in another account            | Export data on claude.ai (Settings → Privacy), `import <zip>`, `export --project claude-ai:<uuid> [--account-memory]`, then `prepare <bundle> --for claude-ai` and follow its HOW_TO_IMPORT.md while signed in to the other account.               |
+| claude.ai (web or desktop Chat) → Claude Code       | `import <zip>`, `link claude-ai:<uuid> <folder>` so the Project joins the folder's sessions, `export`, then `prepare --for claude-code`.                                                                                                           |
+| Claude Code → claude.ai or the desktop app          | `export --project <folder key>`, fill in HANDOVER.md, then `prepare --for claude-ai` (or `--for claude-desktop`) and upload.                                                                                                                       |
+| Desktop app's Code tab                              | It runs Claude Code, so it uses the Claude Code routes.                                                                                                                                                                                            |
+| Desktop app's Cowork                                | Not possible yet: Cowork sessions run remotely and have no local files or export format. Ask Cowork to write a summary into a file in its folder and add that to the handover.                                                                     |
+
+Account memory (claude.ai's memory of you) covers every project, so it is added only with `export --account-memory`. Project memory is always included.
+
 ## 5. Connect agents to each other and to Meshy
 
 - **agent-handoff for every agent:** `agent-handoff mcp install --apply` (or Connect on the app's **Agents** tab). Agents can then list projects, read sessions, export bundles and fill in handovers themselves.

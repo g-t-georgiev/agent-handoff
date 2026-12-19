@@ -96,3 +96,39 @@ describe('prepareForClaudeCode', () => {
     await expect(prepareForClaudeCode(bundle, path.join(home, 'missing'))).rejects.toThrow(/Not a folder/);
   });
 });
+
+describe('claude.ai memories and the desktop app', () => {
+  it('adds Project memory from memories.json, and account memory only when asked', async () => {
+    const { strToU8 } = await import('fflate');
+    const memories = [
+      {
+        conversations_memory: 'Georgi prefers short answers.',
+        project_memories: { [PROJECT_UUID]: 'Drift demo first.' },
+      },
+    ];
+    await importClaudeExport(env, [
+      { name: 'data.zip', data: sampleZip({ 'memories.json': strToU8(JSON.stringify(memories)) }) },
+    ]);
+    const plain = await exportBundle(env, {
+      projectKeys: [`claude-ai:${PROJECT_UUID}`],
+      outDir: path.join(home, 'plain'),
+    });
+    const dir = plain.projects[0]!.dir;
+    expect(await read(dir, 'notes', 'claude-ai-memory.md')).toContain('Drift demo first.');
+    expect(plain.projects[0]!.files).not.toContain('notes/claude-ai-account-memory.md');
+    const withAccount = await exportBundle(env, {
+      projectKeys: [`claude-ai:${PROJECT_UUID}`],
+      outDir: path.join(home, 'with-account'),
+      includeAccountMemory: true,
+    });
+    expect(await read(withAccount.projects[0]!.dir, 'notes', 'claude-ai-account-memory.md')).toContain('short answers');
+  });
+
+  it('writes desktop app steps that point the Code tab at the claude-code target', async () => {
+    const out = path.join(home, 'desktop');
+    await prepareForClaudeAi(bundle, out, 'claude-desktop');
+    const howTo = await read(out, 'HOW_TO_IMPORT.md');
+    expect(howTo).toContain('the Claude desktop app');
+    expect(howTo).toContain('--for claude-code');
+  });
+});

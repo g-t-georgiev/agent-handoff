@@ -69,8 +69,10 @@ Commands:
       --raw                Also carry Claude Code transcripts (JSONL), subagents and memory files
       --config             Also carry the project's CLAUDE.md, .claude/ and .mcp.json
       --user-config        Also carry ~/.claude's CLAUDE.md, rules, skills, agents and commands
+      --account-memory     Also add the claude.ai account memory (from an imported export)
   prepare <bundle>       Turn an exported bundle into a new Claude's starting point
       --for claude-ai      Instructions to paste and knowledge files to upload (--out: new folder)
+      --for claude-desktop The same for a Project in the desktop app (its Code tab: --for claude-code)
       --for claude-code    Copy into <folder>/.handover/ and import it from CLAUDE.md
                            (--out <folder>; a dry run unless --apply). Add what the bundle carries:
                            --sessions (resume old sessions), --memory, --config, --user-config.
@@ -171,6 +173,7 @@ async function main(argv: string[]): Promise<number> {
         raw: { type: 'boolean', default: false },
         config: { type: 'boolean', default: false },
         'user-config': { type: 'boolean', default: false },
+        'account-memory': { type: 'boolean', default: false },
         sessions: { type: 'boolean', default: false },
         memory: { type: 'boolean', default: false },
         port: { type: 'string' },
@@ -234,6 +237,7 @@ async function main(argv: string[]): Promise<number> {
             raw: values.raw,
             config: values.config,
             userConfig: values['user-config'],
+            accountMemory: values['account-memory'],
           }),
           formatExport,
         );

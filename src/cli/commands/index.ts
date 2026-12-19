@@ -80,6 +80,8 @@ export interface ExportInput {
   config?: boolean;
   /** Also carry ~/.claude configuration (CLAUDE.md, rules, skills, agents, commands). */
   userConfig?: boolean;
+  /** Also add the claude.ai account memory from an imported export. */
+  accountMemory?: boolean;
 }
 
 /** `export`: write handover bundles. Sessions given without a project export their own projects. */
@@ -103,6 +105,7 @@ export async function exportCommand(env: Environment, input: ExportInput, cwd = 
     includeRaw: input.raw === true,
     includeProjectConfig: input.config === true,
     includeUserConfig: input.userConfig === true,
+    includeAccountMemory: input.accountMemory === true,
   });
   if (result.missing.length) throw new NotFoundError(`Unknown project: ${result.missing.join(', ')}`);
   return result;
@@ -370,9 +373,9 @@ export async function prepareCommand(
     throw new UsageError('Give the bundle folder, for example: prepare handoff-output/racing-game --for claude-ai');
   const bundle = path.resolve(cwd, input.bundle);
   try {
-    if (input.target === 'claude-ai') {
-      const out = path.resolve(cwd, input.out ?? `${bundle}-claude-ai`);
-      return { target: 'claude-ai', ...(await prepareForClaudeAi(bundle, out)) };
+    if (input.target === 'claude-ai' || input.target === 'claude-desktop') {
+      const out = path.resolve(cwd, input.out ?? `${bundle}-${input.target}`);
+      return { target: 'claude-ai', ...(await prepareForClaudeAi(bundle, out, input.target)) };
     }
     if (input.target === 'claude-code') {
       if (!input.out)
@@ -394,5 +397,5 @@ export async function prepareCommand(
     if (error instanceof PrepareConflictError) throw new UsageError(error.message);
     throw error;
   }
-  throw new UsageError('Use --for claude-ai or --for claude-code.');
+  throw new UsageError('Use --for claude-ai, claude-desktop or claude-code.');
 }
