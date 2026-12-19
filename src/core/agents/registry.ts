@@ -149,6 +149,16 @@ export const AGENTS: readonly AgentDefinition[] = [
     sessionStore: (env) => path.join(env.dataDir, 'chatgpt'),
   },
   {
+    id: 'gemini-web',
+    name: 'Gemini app (imported Takeout)',
+    kind: 'web',
+    // The Gemini app reaches MCP servers only as remote connectors; there is no local config to write.
+    mcpClient: false,
+    // Present once a Google Takeout of "My Activity → Gemini Apps" has been imported with `agent-handoff import`.
+    probes: (env) => [v(path.join(env.dataDir, 'gemini-web'))],
+    sessionStore: (env) => path.join(env.dataDir, 'gemini-web'),
+  },
+  {
     id: 'meshy',
     name: 'Meshy',
     kind: 'desktop',

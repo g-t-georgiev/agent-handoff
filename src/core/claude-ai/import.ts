@@ -16,6 +16,14 @@
 // declared size before it is inflated. Node's zlib inflates but cannot read the
 // zip container.
 
+import {
+  groupConversations,
+  isGeminiActivityHtml,
+  isGeminiActivityJson,
+  parseActivityHtml,
+  parseActivityJson,
+  type GeminiEntry,
+} from '../gemini-web/takeout.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { unzipSync, type UnzipFileInfo } from 'fflate';
@@ -58,9 +66,18 @@ export interface ImportResult {
 export const claudeAiDir = (env: Environment) => path.join(env.dataDir, 'claude-ai');
 /** Where imported ChatGPT exports are kept: `~/.agent-handoff/chatgpt/<date>/`. */
 export const chatGptDir = (env: Environment) => path.join(env.dataDir, 'chatgpt');
+/** Where imported Google Takeout exports of the Gemini app are kept: `~/.agent-handoff/gemini-web/<date>/`. */
+export const geminiWebDir = (env: Environment) => path.join(env.dataDir, 'gemini-web');
+
+/** Files of a Takeout's Gemini folders ("My Activity/Gemini Apps", "Gemini"): localized names still say Gemini. */
+export const inGeminiFolder = (relPath: string) =>
+  relPath
+    .split('/')
+    .slice(0, -1)
+    .some((d) => /gemini/i.test(d));
 
 /** Which app an export zip came from. ChatGPT conversations hold a `mapping` tree; claude.ai ones `chat_messages`. */
-export type ExportSource = 'claude-ai' | 'chatgpt';
+export type ExportSource = 'claude-ai' | 'chatgpt' | 'gemini-web';
 
 /**
  * Checks an entry name and returns it as a safe relative path, or undefined if
@@ -88,7 +105,8 @@ function unzipChecked(part: ExportPart, budget: Budget): Record<string, Uint8Arr
     if (file.originalSize > IMPORT_LIMITS.maxEntryBytes) {
       throw new InvalidExportError(`${part.name}: ${file.name} is too large to import.`);
     }
-    const wanted = /\.(json|zip)$/i.test(file.name);
+    // JSON and zips; from a Takeout's Gemini folders also the HTML activity file and attached files.
+    const wanted = /\.(json|zip)$/i.test(file.name) || inGeminiFolder(file.name.replace(/\\/g, '/'));
     if (wanted) {
       budget.bytes += file.originalSize;
       if (budget.bytes > IMPORT_LIMITS.maxTotalBytes) {
@@ -159,6 +177,8 @@ export async function importClaudeExport(
   // Set inside take(); typed wide so the check below is not narrowed away.
   let exportSource = 'claude-ai' as ExportSource;
   const dated: unknown[] = [];
+  const geminiEntries: GeminiEntry[] = [];
+  const geminiFiles = new Set<string>();
 
   const take = (prefix: string, entries: Record<string, Uint8Array>, depth: number, source: string) => {
     for (const [name, data] of Object.entries(entries)) {
@@ -174,6 +194,20 @@ export async function importClaudeExport(
         continue;
       }
       const kind = exportFileKind(rel);
+      if (/\.html?$/i.test(rel) && isGeminiActivityHtml(new TextDecoder().decode(data))) {
+        geminiEntries.push(...parseActivityHtml(new TextDecoder().decode(data)));
+        geminiFiles.add(`${prefix}${rel}`);
+      } else if (kind === 'other' && /\.json$/i.test(rel)) {
+        try {
+          const parsed = JSON.parse(new TextDecoder().decode(data)) as unknown;
+          if (isGeminiActivityJson(parsed)) {
+            geminiEntries.push(...parseActivityJson(parsed));
+            geminiFiles.add(`${prefix}${rel}`);
+          }
+        } catch {
+          // Not JSON: kept as it is, like any other file.
+        }
+      }
       if (kind === 'conversations' || kind === 'projects') {
         let parsed: unknown;
         try {
@@ -195,14 +229,24 @@ export async function importClaudeExport(
   };
 
   parts.forEach((part, index) => take(`part-${index + 1}/`, unzipChecked(part, budget), 0, part.name));
+  if (geminiEntries.length && conversations === 0 && projects === 0) {
+    // A Google Takeout: keep the Gemini folders and the activity files, nothing of other products.
+    exportSource = 'gemini-web';
+    for (const rel of files.keys()) {
+      if (!geminiFiles.has(rel) && !inGeminiFolder(rel)) files.delete(rel);
+    }
+    conversations = groupConversations(geminiEntries).length;
+    dated.push(...geminiEntries.map((e) => ({ created_at: e.time })));
+  }
   if (conversations === 0 && projects === 0 && ![...files.keys()].some((f) => exportFileKind(f) !== 'other')) {
     throw new InvalidExportError(
-      'No conversations.json or projects were found. Use the zip from claude.ai (Settings → Privacy → Export data) or ChatGPT (Settings → Data controls → Export data).',
+      'No conversations.json, projects or Gemini activity were found. Use the zip from claude.ai (Settings → Privacy → Export data), ChatGPT (Settings → Data controls → Export data) or Google Takeout (My Activity with Gemini Apps).',
     );
   }
 
   const exportDate = newestDate(dated) ?? now.toISOString().slice(0, 10);
-  const root = exportSource === 'chatgpt' ? chatGptDir(env) : claudeAiDir(env);
+  const root =
+    exportSource === 'chatgpt' ? chatGptDir(env) : exportSource === 'gemini-web' ? geminiWebDir(env) : claudeAiDir(env);
   const dir = path.join(root, exportDate);
   // Write next to the target first, so a failed import never leaves half a snapshot.
   const staging = path.join(root, `.import-${now.getTime()}`);

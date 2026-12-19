@@ -5,6 +5,7 @@ import { claudeCodeAdapter } from './claude-code.ts';
 import { claudeDesktopAdapter } from './claude-desktop.ts';
 import { codexAdapter } from './codex.ts';
 import { geminiAdapter } from './gemini.ts';
+import { geminiWebAdapter } from './gemini-web.ts';
 
 export type { ProjectInfo, SessionAdapter } from './adapter.ts';
 
@@ -16,6 +17,7 @@ export const ADAPTERS: readonly SessionAdapter[] = [
   geminiAdapter,
   claudeAiAdapter,
   chatGptAdapter,
+  geminiWebAdapter,
 ];
 
 /** Finds the adapter for an agent id. */
