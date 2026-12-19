@@ -66,7 +66,8 @@ export const AGENTS: readonly AgentDefinition[] = [
     kind: 'desktop',
     mcpClient: true,
     // Code tab sessions are Claude Code sessions (transcripts in ~/.claude/projects).
-    // Chat and Cowork sessions live in <appData>/Claude/local-agent-mode-sessions/.
+    // Cowork sessions kept locally live in <appData>/Claude(-3p)/local-agent-mode-sessions/
+    // (or the MSIX Claude-Data folder); Chat lives on claude.ai. See adapters/claude-desktop.ts.
     probes: (env) => [v(path.join(env.appDataDir, 'Claude'))],
     sessionStore: (env) => path.join(env.appDataDir, 'Claude', 'local-agent-mode-sessions'),
     mcpConfigs: (env) => [
