@@ -3,6 +3,7 @@
 // end-to-end tests use the same commands.
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { resolveEnvironment, type McpServerSpec } from '../core/index.ts';
 import {
@@ -52,10 +53,15 @@ import {
   formatPrepare,
   formatProjects,
   formatSession,
+  formatTunnel,
 } from './format.ts';
+import { tunnelCommand } from './commands/tunnel.ts';
 
 const VERSION = '0.2.0';
 const DEFAULT_PORT = 4317;
+const DEFAULT_MCP_HTTP_PORT = 8765;
+/** Optional static bearer token for `mcp serve --http`; read here only, never stored. */
+const MCP_TOKEN_ENV = 'AGENT_HANDOFF_MCP_TOKEN';
 
 const HELP = `agent-handoff ${VERSION}
 Find AI agent sessions and export them as handover bundles.
@@ -118,6 +124,17 @@ Commands:
       --agent <id>         Only this agent (repeatable)
       --apply              Write the changes
   mcp serve              Run agent-handoff as an MCP server on standard input/output
+  mcp serve --http       Serve MCP over HTTP for claude.ai and ChatGPT connectors (OAuth sign-in,
+                         approved with a code shown here; read-only tools unless --allow-write)
+      --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
+      --public-url <url>   The tunnel's https URL, so connectors can sign in through it
+      --allow-write        Also offer export_handover and write_handover
+      --allow-redirect-host <host>  Trust another sign-in redirect host (repeatable)
+      --host <addr>        Listen address (default 127.0.0.1)
+                           AGENT_HANDOFF_MCP_TOKEN (32+ characters) is also accepted as a bearer token
+  mcp revoke             Sign out every connector of mcp serve --http
+  tunnel                 Show how to expose mcp serve --http with cloudflared, Tailscale Funnel or ngrok
+      --port <n>           Local port (default: ${DEFAULT_MCP_HTTP_PORT})
   meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
   meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
       --type <type>        text-to-3d, image-to-3d, remesh, retexture, rig ...
@@ -222,6 +239,11 @@ async function main(argv: string[]): Promise<number> {
         sessions: { type: 'boolean', default: false },
         memory: { type: 'boolean', default: false },
         port: { type: 'string' },
+        http: { type: 'boolean', default: false },
+        host: { type: 'string' },
+        'public-url': { type: 'string' },
+        'allow-write': { type: 'boolean', default: false },
+        'allow-redirect-host': { type: 'string', multiple: true },
         url: { type: 'string' },
         header: { type: 'string', multiple: true },
         command: { type: 'string' },
@@ -337,6 +359,61 @@ async function main(argv: string[]): Promise<number> {
         if (sub === 'list') {
           print(await mcpListCommand(env), formatMcpList);
           return 0;
+        }
+        if (sub === 'revoke') {
+          const { createHttpMcpHandler } = await import('../mcp/http.ts');
+          const handler = createHttpMcpHandler({ env, version: VERSION, port: 0, onApprovalRequest: () => {} });
+          await handler.oauth.revokeAll();
+          print({ revoked: true }, () => 'Every connector signed out; each must sign in again.');
+          return 0;
+        }
+        if (sub === 'serve' && values.http) {
+          const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+          const host = values.host ?? '127.0.0.1';
+          if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
+            process.stderr.write(
+              `Warning: listening on ${host} lets other devices on your network reach the endpoint directly.\n`,
+            );
+          }
+          const staticToken = process.env[MCP_TOKEN_ENV]?.trim();
+          if (staticToken !== undefined && staticToken.length < 32) {
+            throw new UsageError(`${MCP_TOKEN_ENV} must be at least 32 characters.`);
+          }
+          const { startHttpMcpServer } = await import('../mcp/serve-http.ts');
+          let started: ReturnType<typeof startHttpMcpServer>;
+          try {
+            started = startHttpMcpServer({
+              env,
+              version: VERSION,
+              port,
+              host,
+              ...(values['public-url'] ? { publicUrl: values['public-url'] } : {}),
+              allowWrite: values['allow-write'],
+              ...(staticToken ? { staticToken } : {}),
+              ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
+              onApprovalRequest: (r) =>
+                process.stderr.write(
+                  `\nSign-in request from "${r.clientName}" (returns to ${r.redirectHost}).\n` +
+                    `If you started it, type this code on the approval page: ${r.code}\n` +
+                    'If you did not, ignore it: nothing is granted without the code.\n\n',
+                ),
+            });
+          } catch (error) {
+            throw new UsageError((error as Error).message);
+          }
+          process.stderr.write(
+            [
+              `agent-handoff MCP over HTTP on ${started.local}/mcp (${values['allow-write'] ? 'read and write' : 'read-only'} tools)`,
+              `Connector URL: ${started.resource}`,
+              values['public-url']
+                ? 'Add that URL as a custom connector in claude.ai (Settings → Connectors) or ChatGPT (Apps → Add custom MCP server).'
+                : 'Reachable from this computer only. For claude.ai or ChatGPT, run a tunnel (agent-handoff tunnel) and restart with --public-url <its https URL>.',
+              `Requests are logged to ${path.join(env.dataDir, 'mcp-http', 'requests.log')}. Stop with Ctrl+C.`,
+              '',
+            ].join('\n'),
+          );
+          return await new Promise<number>(() => {});
         }
         if (sub === 'serve') {
           // Standard output carries the protocol, so nothing else may print to it.
@@ -457,6 +534,12 @@ async function main(argv: string[]): Promise<number> {
           }),
           formatMeshyTasks,
         );
+        return 0;
+      }
+      case 'tunnel': {
+        const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+        print(tunnelCommand(port), formatTunnel);
         return 0;
       }
       case 'serve': {

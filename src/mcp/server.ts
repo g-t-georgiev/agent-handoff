@@ -16,7 +16,6 @@ import {
 import { HANDOVER_SECTIONS, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
-const json = (value: unknown) => text(JSON.stringify(value, null, 2));
 
 /** Runs a tool body, turning thrown errors into MCP tool errors the agent can read. */
 async function guard(run: () => Promise<ReturnType<typeof text>>) {
@@ -64,8 +63,28 @@ export function handoverPrompt(dir: string): string {
   ].join('\n');
 }
 
+/** Options of {@link createHandoffMcpServer}. */
+export interface HandoffServerOptions {
+  /**
+   * Remote mode (`mcp serve --http`): every tool result is redacted again, and
+   * tools that write files exist only with `allowWrite`.
+   */
+  remote?: boolean;
+  allowWrite?: boolean;
+}
+
 /** Builds the server. The caller connects it to a transport. */
-export function createHandoffMcpServer(env: Environment, version: string, cwd = process.cwd()): McpServer {
+export function createHandoffMcpServer(
+  env: Environment,
+  version: string,
+  cwd = process.cwd(),
+  options: HandoffServerOptions = {},
+): McpServer {
+  const remote = options.remote === true;
+  const writable = !remote || options.allowWrite === true;
+  // In remote mode, redact every result once more, whatever the tool.
+  const text = (value: string) => ({ content: [{ type: 'text' as const, text: remote ? redact(value).text : value }] });
+  const json = (value: unknown) => text(JSON.stringify(value, null, 2));
   const server = new McpServer(
     { name: 'agent-handoff', version },
     {
@@ -134,31 +153,6 @@ export function createHandoffMcpServer(env: Environment, version: string, cwd = 
   );
 
   server.registerTool(
-    'export_handover',
-    {
-      title: 'Export a handover bundle',
-      description:
-        'Writes a handover bundle (START_HERE.md, HANDOVER.md, sessions, notes, manifest.json) for one project and returns its folder.',
-      inputSchema: {
-        projectKey: z.string().describe('Project key from list_projects'),
-        sessionIds: z.array(z.string()).optional().describe('Only these sessions; all of them when omitted'),
-        outDir: z.string().optional().describe('Output folder; ./handoff-output when omitted'),
-      },
-    },
-    ({ projectKey, sessionIds, outDir }) =>
-      guard(async () => {
-        const result = await exportCommand(
-          env,
-          { projectKeys: [projectKey], ...(sessionIds ? { sessionIds } : {}), ...(outDir ? { outDir } : {}) },
-          cwd,
-        );
-        return json(
-          result.projects.map((p) => ({ name: p.name, dir: p.dir, files: p.files, redactions: p.redactions })),
-        );
-      }),
-  );
-
-  server.registerTool(
     'read_handover',
     {
       title: 'Read a handover',
@@ -169,20 +163,49 @@ export function createHandoffMcpServer(env: Environment, version: string, cwd = 
     ({ dir }) => guard(async () => json(await handoverReadCommand(dir))),
   );
 
-  server.registerTool(
-    'write_handover',
-    {
-      title: 'Write a handover',
-      description:
-        "Replaces a bundle's HANDOVER.md with your Markdown, redacting likely secrets. A filled-in previous version is kept as a backup.",
-      inputSchema: {
-        dir: z.string().describe('Bundle folder, as export_handover returned it'),
-        markdown: z.string().describe('The complete HANDOVER.md'),
+  if (writable) registerWriteTools();
+
+  function registerWriteTools() {
+    server.registerTool(
+      'export_handover',
+      {
+        title: 'Export a handover bundle',
+        description:
+          'Writes a handover bundle (START_HERE.md, HANDOVER.md, sessions, notes, manifest.json) for one project and returns its folder.',
+        inputSchema: {
+          projectKey: z.string().describe('Project key from list_projects'),
+          sessionIds: z.array(z.string()).optional().describe('Only these sessions; all of them when omitted'),
+          outDir: z.string().optional().describe('Output folder; ./handoff-output when omitted'),
+        },
       },
-      annotations: { destructiveHint: false },
-    },
-    ({ dir, markdown }) => guard(async () => json(await handoverWriteCommand(dir, markdown))),
-  );
+      ({ projectKey, sessionIds, outDir }) =>
+        guard(async () => {
+          const result = await exportCommand(
+            env,
+            { projectKeys: [projectKey], ...(sessionIds ? { sessionIds } : {}), ...(outDir ? { outDir } : {}) },
+            cwd,
+          );
+          return json(
+            result.projects.map((p) => ({ name: p.name, dir: p.dir, files: p.files, redactions: p.redactions })),
+          );
+        }),
+    );
+
+    server.registerTool(
+      'write_handover',
+      {
+        title: 'Write a handover',
+        description:
+          "Replaces a bundle's HANDOVER.md with your Markdown, redacting likely secrets. A filled-in previous version is kept as a backup.",
+        inputSchema: {
+          dir: z.string().describe('Bundle folder, as export_handover returned it'),
+          markdown: z.string().describe('The complete HANDOVER.md'),
+        },
+        annotations: { destructiveHint: false },
+      },
+      ({ dir, markdown }) => guard(async () => json(await handoverWriteCommand(dir, markdown))),
+    );
+  }
 
   server.registerPrompt(
     'handover',

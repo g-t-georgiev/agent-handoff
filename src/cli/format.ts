@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type { MeshyExportResult } from '../core/meshy/export.ts';
+import type { TunnelResult } from './commands/tunnel.ts';
 import type { ImportSkip } from '../core/meshy/import.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -256,4 +257,26 @@ export function formatMeshyImport(result: MeshyRunResult & { mode: string; skipp
     ...(result.tasks.length ? [formatMeshyRun(result)] : ['Nothing to bring over.']),
     ...result.skipped.map((s) => `skipped  ${s.id}: ${s.reason}`),
   ].join('\n');
+}
+
+/** Formats `agent-handoff tunnel`. */
+export function formatTunnel(result: TunnelResult): string {
+  const lines = [
+    `To let claude.ai or ChatGPT reach agent-handoff, run one of these next to \`agent-handoff mcp serve --http --port ${result.port}\`:`,
+    '',
+  ];
+  for (const o of result.options) {
+    lines.push(`${o.installed ? '✓' : '·'} ${o.tool}${o.installed ? '' : ' (not installed)'}`);
+    lines.push(`    ${o.command}`);
+    lines.push(`    URL: ${o.url}`);
+    for (const note of o.notes) lines.push(`    ${note}`);
+    lines.push('');
+  }
+  lines.push(
+    'Then restart the server with that URL, and add <URL>/mcp as a custom connector:',
+    `    agent-handoff mcp serve --http --port ${result.port} --public-url <URL>`,
+    '',
+    `Warning: ${result.warning}`,
+  );
+  return lines.join('\n');
 }
