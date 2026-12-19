@@ -49,7 +49,10 @@ import {
   type SessionDetail,
 } from '../../core/index.ts';
 
+import type { MeshyClient } from '../../core/meshy/client.ts';
+import { exportMeshyCatalog } from '../../core/meshy/export.ts';
 import { NotFoundError, UsageError } from './errors.ts';
+import { meshyFromEnv, taskFilters } from './meshy.ts';
 
 export { NotFoundError, UsageError } from './errors.ts';
 export * from './meshy.ts';
@@ -88,10 +91,25 @@ export interface ExportInput {
   accountMemory?: boolean;
   /** Also write each bundle as `<bundle>.zip`. */
   zip?: boolean;
+  /** Also save the Meshy account's tasks (and files) into each bundle's `meshy/` folder. Needs MESHY_API_KEY. */
+  meshy?: boolean;
+  /** With `meshy`: keep links only. */
+  meshyLinksOnly?: boolean;
+  /** With `meshy`: only tasks created since this date. */
+  meshySince?: string;
 }
 
 /** `export`: write handover bundles. Sessions given without a project export their own projects. */
-export async function exportCommand(env: Environment, input: ExportInput, cwd = process.cwd()): Promise<ExportResult> {
+export async function exportCommand(
+  env: Environment,
+  input: ExportInput,
+  cwd = process.cwd(),
+  meshyClient: () => MeshyClient = meshyFromEnv,
+): Promise<ExportResult> {
+  // Check Meshy settings before writing anything.
+  const meshy = input.meshy
+    ? { client: meshyClient(), filters: taskFilters(input.meshySince ? { since: input.meshySince } : {}) }
+    : undefined;
   const projectKeys = new Set(input.projectKeys ?? []);
   if (input.sessionIds?.length) {
     const projects = await listProjects(env);
@@ -114,8 +132,37 @@ export async function exportCommand(env: Environment, input: ExportInput, cwd = 
     includeAccountMemory: input.accountMemory === true,
   });
   if (result.missing.length) throw new NotFoundError(`Unknown project: ${result.missing.join(', ')}`);
+  if (meshy) {
+    for (const project of result.projects) {
+      const dir = path.join(project.dir, 'meshy');
+      await fs.rm(dir, { recursive: true, force: true });
+      const saved = await exportMeshyCatalog(meshy.client, {
+        ...meshy.filters,
+        outDir: dir,
+        linksOnly: input.meshyLinksOnly === true,
+      });
+      await addToBundle(project.dir, 'meshy/catalog.json', saved.tasks);
+      project.files.push('meshy/CATALOG.md', 'meshy/catalog.json');
+      project.meshy = { tasks: saved.tasks, downloaded: saved.downloaded, problems: saved.problems.length };
+    }
+  }
   if (input.zip) for (const project of result.projects) project.zip = await zipFolder(project.dir);
   return result;
+}
+
+/** Records a Meshy catalog in a bundle's manifest and START_HERE.md. */
+async function addToBundle(dir: string, catalog: string, tasks: number): Promise<void> {
+  const manifestFile = path.join(dir, 'manifest.json');
+  const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8')) as Record<string, unknown>;
+  manifest.meshy = { catalog, tasks };
+  await fs.writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  const startHere = path.join(dir, 'START_HERE.md');
+  const text = await fs.readFile(startHere, 'utf8');
+  await fs.writeFile(
+    startHere,
+    `${text.replace(/\s*$/, '')}\n\n## Meshy assets\n\n${tasks} Meshy task(s) are listed in meshy/CATALOG.md, with their files in meshy/models/ and full inputs in meshy/catalog.json.\n`,
+    'utf8',
+  );
 }
 
 /** `mcp list`: the MCP servers each installed agent is configured with. */

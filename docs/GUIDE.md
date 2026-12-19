@@ -105,3 +105,9 @@ Any agent can also connect to agent-handoff over MCP (step 5) and read the hando
 
 - **agent-handoff for every agent:** `agent-handoff mcp install --apply` (or Connect on the app's **Agents** tab). Agents can then list projects, read sessions, export bundles and fill in handovers themselves.
 - **Meshy for every agent:** `agent-handoff mcp add meshy --url https://mcp.meshy.ai/mcp --apply`, then restart each agent and sign in to Meshy when it asks. In Claude Code, run `/mcp`, choose `meshy` and Authenticate. In Claude Desktop you can instead add `https://mcp.meshy.ai/mcp` under Customize → Connectors → Add custom connector. Meshy Desktop itself has no MCP server; the hosted one is what agents use.
+
+## 6. Meshy and Claude
+
+Set `MESHY_API_KEY` in the terminal first (from meshy.ai/developers/keys; Pro plan or higher). agent-handoff reads it at run time and never saves it.
+
+- **Meshy → Claude (or any agent):** `agent-handoff meshy export --out meshy-export` saves every task's prompt, settings and credits with its GLB, FBX and USDZ files before Meshy's 3-day links expire. Or add `--meshy` to `export` to put it in the project's handover bundle; agents read `meshy/CATALOG.md` there.

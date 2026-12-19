@@ -66,3 +66,11 @@ export {
   type PrepareChange,
 } from './export/prepare.ts';
 export { zipFolder } from './export/zip.ts';
+export {
+  DEFAULT_FORMATS,
+  exportMeshyCatalog,
+  readMeshyCatalog,
+  type CatalogTask,
+  type MeshyCatalog,
+  type MeshyExportResult,
+} from './meshy/export.ts';

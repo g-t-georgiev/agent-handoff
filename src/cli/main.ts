@@ -21,6 +21,7 @@ import {
   mcpStatusCommand,
   mcpUninstallCommand,
   meshyBalanceCommand,
+  meshyExportCommand,
   meshyTasksCommand,
   MESHY_KEY_ENV,
   NotFoundError,
@@ -42,6 +43,7 @@ import {
   formatMcpList,
   formatMcpStatus,
   formatMeshyBalance,
+  formatMeshyExport,
   formatMeshyTasks,
   formatPrepare,
   formatProjects,
@@ -71,6 +73,8 @@ Commands:
       --user-config        Also carry ~/.claude's CLAUDE.md, rules, skills, agents and commands
       --account-memory     Also add the claude.ai account memory (from an imported export)
       --zip                Also write each bundle as <bundle>.zip
+      --meshy              Also save your Meshy tasks and their files in meshy/ (needs ${MESHY_KEY_ENV};
+                           --since <date>, --links-only to skip downloads)
   prepare <bundle>       Turn an exported bundle into another agent's starting point
       --for claude-ai      claude.ai Project: instructions to paste, knowledge to upload
       --for claude-desktop The same for the desktop app's Projects
@@ -112,6 +116,13 @@ Commands:
   mcp serve              Run agent-handoff as an MCP server on standard input/output
   meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
   meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
+      --type <type>        text-to-3d, image-to-3d, remesh, retexture, rig ...
+      --since <date>       Only tasks created since then
+      --limit <n>          At most n tasks
+  meshy export           Save tasks as a catalog with their files before Meshy's links expire (free)
+      --out <dir>          New or empty folder (default: ./meshy-export)
+      --formats <list>     glb,fbx,usdz (default), any others, or all
+      --links-only         Keep Meshy's links only (they expire 3 days after a task)
       --type <type>        Only this task type (text-to-3d, image-to-3d, remesh, rig, ...)
       --since <date>       Only tasks created since this date
       --limit <n>          At most n tasks
@@ -182,6 +193,9 @@ async function main(argv: string[]): Promise<number> {
         'user-config': { type: 'boolean', default: false },
         'account-memory': { type: 'boolean', default: false },
         zip: { type: 'boolean', default: false },
+        meshy: { type: 'boolean', default: false },
+        'links-only': { type: 'boolean', default: false },
+        formats: { type: 'string' },
         sessions: { type: 'boolean', default: false },
         memory: { type: 'boolean', default: false },
         port: { type: 'string' },
@@ -247,6 +261,9 @@ async function main(argv: string[]): Promise<number> {
             userConfig: values['user-config'],
             accountMemory: values['account-memory'],
             zip: values.zip,
+            meshy: values.meshy,
+            meshyLinksOnly: values['links-only'],
+            ...(values.since ? { meshySince: values.since } : {}),
           }),
           formatExport,
         );
@@ -342,7 +359,24 @@ async function main(argv: string[]): Promise<number> {
           print(await meshyBalanceCommand(), formatMeshyBalance);
           return 0;
         }
-        if (sub !== 'tasks') throw new UsageError('Use "meshy balance" or "meshy tasks".');
+        const filters = {
+          ...(values.type ? { type: values.type } : {}),
+          ...(values.since ? { since: values.since } : {}),
+          ...(values.limit ? { limit: Number(values.limit) } : {}),
+        };
+        if (sub === 'export') {
+          print(
+            await meshyExportCommand({
+              ...filters,
+              ...(values.out ? { out: values.out } : {}),
+              ...(values.formats ? { formats: values.formats } : {}),
+              linksOnly: values['links-only'],
+            }),
+            formatMeshyExport,
+          );
+          return 0;
+        }
+        if (sub !== 'tasks') throw new UsageError('Use "meshy balance", "meshy tasks" or "meshy export".');
         print(
           await meshyTasksCommand({
             ...(values.type ? { type: values.type } : {}),

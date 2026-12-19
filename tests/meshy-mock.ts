@@ -11,7 +11,7 @@ const day = 24 * 60 * 60 * 1000;
 const t0 = Date.UTC(2026, 11, 18, 12);
 
 /** `count` synthetic tasks, newest first, one hour apart. */
-export function mockTasks(count: number): MeshyTask[] {
+export function mockTasks(count: number, assets = 'https://assets.example'): MeshyTask[] {
   return Array.from({ length: count }, (_, i) => ({
     id: `task-${String(i).padStart(3, '0')}`,
     type: i % 2 ? 'image-to-3d' : 'text-to-3d',
@@ -26,8 +26,12 @@ export function mockTasks(count: number): MeshyTask[] {
         ? { image_url: 'https://example.com/car.png', ai_model: 'meshy-7.5' }
         : { prompt: `race car ${i}`, ai_model: 'latest' },
     output: {
-      model_urls: { glb: `https://assets.example/task-${i}.glb`, fbx: `https://assets.example/task-${i}.fbx` },
-      thumbnail_url: `https://assets.example/task-${i}.png`,
+      model_urls: {
+        glb: `${assets}/task-${i}.glb`,
+        fbx: `${assets}/task-${i}.fbx`,
+        obj: `${assets}/task-${i}.obj`,
+      },
+      thumbnail_url: `${assets}/task-${i}.png`,
     },
   }));
 }
@@ -42,11 +46,19 @@ export interface MockOptions {
 
 /** Starts the mock on a free localhost port. Records each request's path and auth header. */
 export async function startMeshyMock(options: MockOptions = {}) {
-  const tasks = options.tasks ?? mockTasks(3);
+  // Built once the port is known, so the default tasks link to this server's /assets/.
+  let tasks: MeshyTask[] = options.tasks ?? [];
   let limited = options.rateLimitFirst ?? 0;
   const requests: Array<{ path: string; auth?: string }> = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname.startsWith('/assets/')) {
+      // Asset links are signed URLs on Meshy's CDN: no key is sent, and none is needed.
+      requests.push({ path: url.pathname, ...(req.headers.authorization ? { auth: req.headers.authorization } : {}) });
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      res.end(`fake ${url.pathname.slice(8)}`);
+      return;
+    }
     requests.push({
       path: `${url.pathname}${url.search}`,
       ...(req.headers.authorization ? { auth: req.headers.authorization } : {}),
@@ -78,6 +90,9 @@ export async function startMeshyMock(options: MockOptions = {}) {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
+  if (!options.tasks) {
+    tasks = mockTasks(3, `http://127.0.0.1:${port}/assets`).map((t) => ({ ...t, expires_at: Date.now() + 3 * day }));
+  }
   return {
     url: `http://127.0.0.1:${port}`,
     requests,

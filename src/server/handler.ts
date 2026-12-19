@@ -13,6 +13,7 @@
 //   POST /api/unlink        body: { key }
 //   GET  /api/meshy/balance
 //   GET  /api/meshy/tasks   ?type=&since=&limit=
+//   POST /api/meshy/export  body: MeshyExportInput
 //   GET  /api/mcp
 //   POST /api/mcp/add       body: McpAddInput
 //   POST /api/mcp/remove    body: McpRemoveInput
@@ -37,6 +38,7 @@ import {
   mcpStatusCommand,
   mcpUninstallCommand,
   meshyBalanceCommand,
+  meshyExportCommand,
   meshyTasksCommand,
   NotFoundError,
   projectsCommand,
@@ -44,6 +46,7 @@ import {
   UsageError,
   type ExportInput,
   type LinkInput,
+  type MeshyExportInput,
   type PrepareInput,
   type McpAddInput,
   type McpInstallInput,
@@ -153,6 +156,9 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
             ...(q.get('limit') ? { limit: Number(q.get('limit')) } : {}),
           }),
         );
+      }
+      if (request.method === 'POST' && route === 'meshy/export') {
+        return json(await meshyExportCommand(await readJson<MeshyExportInput>(request)));
       }
       if (request.method === 'GET' && route === 'mcp') return json(await mcpListCommand(env));
       if (request.method === 'POST' && route === 'mcp/add') {

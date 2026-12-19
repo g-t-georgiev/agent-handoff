@@ -83,7 +83,7 @@ describe('summarizeTask', () => {
       finishedAt: '2026-12-18T12:01:00.000Z',
       expiresAt: '2026-12-21T12:00:00.000Z',
       credits: 30,
-      formats: ['fbx', 'glb'],
+      formats: ['fbx', 'glb', 'obj'],
       thumbnailUrl: 'https://assets.example/task-0.png',
     });
     expect(summarizeTask({ id: 'bare' })).toEqual({ id: 'bare', formats: [] });

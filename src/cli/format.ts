@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import type { LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
+import type { MeshyExportResult } from '../core/meshy/export.ts';
 import type {
   AgentInfo,
   ExportResult,
@@ -61,7 +62,7 @@ export function formatSession(session: SessionDetail): string {
 export function formatExport(result: ExportResult): string {
   const lines = result.projects.map((p) => {
     const redacted = Object.values(p.redactions).reduce((a, b) => a + b, 0);
-    return `${p.name}: ${p.sessionCount} sessions → ${p.dir}${redacted ? ` (${redacted} secrets redacted)` : ''}${p.zip ? `\n  zip: ${p.zip}` : ''}`;
+    return `${p.name}: ${p.sessionCount} sessions → ${p.dir}${redacted ? ` (${redacted} secrets redacted)` : ''}${p.zip ? `\n  zip: ${p.zip}` : ''}${p.meshy ? `\n  meshy: ${p.meshy.tasks} task(s), ${p.meshy.downloaded} file(s)${p.meshy.problems ? `, ${p.meshy.problems} not saved` : ''}` : ''}`;
   });
   return lines.join('\n');
 }
@@ -215,5 +216,14 @@ export function formatPrepare(result: PrepareResult): string {
       ? 'Done. New Claude Code sessions in this folder start from the handover.'
       : 'Dry run: nothing was written. Add --apply to make these changes.',
     ...warning,
+  ].join('\n');
+}
+
+/** Formats the `meshy export` result. */
+export function formatMeshyExport(result: MeshyExportResult): string {
+  return [
+    `Saved ${result.tasks} task(s) to ${result.outDir}: ${result.downloaded} file(s), ${(result.bytes / 1024 / 1024).toFixed(1)} MB.`,
+    ...result.problems.map((p) => `  not saved  ${p.id}: ${p.reason}`),
+    'Open CATALOG.md there; catalog.json has each task’s full input.',
   ].join('\n');
 }
