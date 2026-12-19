@@ -58,7 +58,9 @@ agent-handoff prepare <bundle folder> --for claude-code --out <project folder>  
 agent-handoff prepare <bundle folder> --for claude-code --out <project folder> --apply
 ```
 
-That copies the bundle into `.handover/` and makes `CLAUDE.md` import `.handover/HANDOVER.md`, so every new session starts from it. Also copy `.claude/` (skills, rules, agents) and `AGENTS.md` if the repository does not carry them.
+That copies the bundle into `.handover/` and makes `CLAUDE.md` import `.handover/HANDOVER.md`, so every new session starts from it.
+
+To carry everything, so `claude --resume` on the new machine lists the old sessions with their memory, skills and settings, export with `--raw --config --user-config` and prepare with `--sessions --memory --config --user-config`. Nothing that exists on the new side is replaced. Transcripts are redacted on export; with `--no-redact` they hold everything verbatim, so keep such a bundle private.
 
 **Any other agent:** give it the bundle folder and ask it to read `START_HERE.md`, then `HANDOVER.md`, and to check the repository before trusting either.
 

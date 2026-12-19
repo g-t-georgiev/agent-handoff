@@ -66,10 +66,15 @@ Commands:
       --session <id>       Session id to export (repeatable)
       --out <dir>          Output directory (default: ./handoff-output)
       --no-redact          Keep likely secrets instead of redacting them
+      --raw                Also carry Claude Code transcripts (JSONL), subagents and memory files
+      --config             Also carry the project's CLAUDE.md, .claude/ and .mcp.json
+      --user-config        Also carry ~/.claude's CLAUDE.md, rules, skills, agents and commands
   prepare <bundle>       Turn an exported bundle into a new Claude's starting point
       --for claude-ai      Instructions to paste and knowledge files to upload (--out: new folder)
       --for claude-code    Copy into <folder>/.handover/ and import it from CLAUDE.md
-                           (--out <folder>; a dry run unless --apply)
+                           (--out <folder>; a dry run unless --apply). Add what the bundle carries:
+                           --sessions (resume old sessions), --memory, --config, --user-config.
+                           Existing files are never replaced.
   import <zip>...        Import a claude.ai data export (Settings > Privacy > Export data)
   link [<key> <folder>]  Join a claude.ai Project with a local folder's project; no arguments lists links
   unlink <key>           Undo a link
@@ -163,6 +168,11 @@ async function main(argv: string[]): Promise<number> {
         session: { type: 'string', multiple: true },
         out: { type: 'string' },
         redact: { type: 'boolean', default: true },
+        raw: { type: 'boolean', default: false },
+        config: { type: 'boolean', default: false },
+        'user-config': { type: 'boolean', default: false },
+        sessions: { type: 'boolean', default: false },
+        memory: { type: 'boolean', default: false },
         port: { type: 'string' },
         url: { type: 'string' },
         header: { type: 'string', multiple: true },
@@ -221,17 +231,24 @@ async function main(argv: string[]): Promise<number> {
             ...(values.session ? { sessionIds: values.session } : {}),
             ...(values.out ? { outDir: values.out } : {}),
             redact: values.redact,
+            raw: values.raw,
+            config: values.config,
+            userConfig: values['user-config'],
           }),
           formatExport,
         );
         return 0;
       case 'prepare':
         print(
-          await prepareCommand({
+          await prepareCommand(env, {
             ...(rest[0] ? { bundle: rest[0] } : {}),
             ...(values.for ? { target: values.for } : {}),
             ...(values.out ? { out: values.out } : {}),
             apply: values.apply,
+            sessions: values.sessions,
+            memory: values.memory,
+            config: values.config,
+            userConfig: values['user-config'],
           }),
           formatPrepare,
         );

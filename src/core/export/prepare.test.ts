@@ -77,7 +77,7 @@ describe('prepareForClaudeCode', () => {
     expect(plan.changes.map((c) => c.action)).toEqual(['create', 'update']);
     await expect(fs.access(path.join(project, '.handover'))).rejects.toThrow();
 
-    const done = await prepareForClaudeCode(bundle, project, true, new Date('2026-12-20T00:00:00Z'));
+    const done = await prepareForClaudeCode(bundle, project, { apply: true, now: new Date('2026-12-20T00:00:00Z') });
     expect(done.backups).toHaveLength(1);
     const claudeMd = await read(project, 'CLAUDE.md');
     expect(claudeMd.startsWith('# Rules\n\nUse tabs.\n\n')).toBe(true);
@@ -86,7 +86,7 @@ describe('prepareForClaudeCode', () => {
     expect(await read(done.backups[0]!)).toBe('# Rules\n\nUse tabs.\n');
 
     // Running again replaces .handover/ (old one kept aside) and leaves CLAUDE.md alone.
-    const again = await prepareForClaudeCode(bundle, project, true, new Date('2026-12-21T00:00:00Z'));
+    const again = await prepareForClaudeCode(bundle, project, { apply: true, now: new Date('2026-12-21T00:00:00Z') });
     expect(again.changes.map((c) => c.action)).toEqual(['replace', 'unchanged']);
     expect((await read(project, 'CLAUDE.md')).split(CLAUDE_MD_START)).toHaveLength(2);
     expect((await fs.readdir(project)).filter((n) => n.startsWith('.handover.'))).toHaveLength(1);
