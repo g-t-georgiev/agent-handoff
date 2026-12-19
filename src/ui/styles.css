@@ -1,0 +1,285 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fbfbfa;
+  --panel: #ffffff;
+  --text: #1d1d1b;
+  --muted: #6b6b66;
+  --line: #e4e4df;
+  --accent: #2f5fd0;
+  --accent-soft: #e8eefb;
+  --danger: #b3261e;
+  --ok: #1e7a3a;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  background: var(--bg);
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615;
+    --panel: #1f1f1d;
+    --text: #ececea;
+    --muted: #9a9a94;
+    --line: #33332f;
+    --accent: #7aa2f7;
+    --accent-soft: #23304d;
+    --danger: #f2b8b5;
+    --ok: #7fd49a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.app {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 16px 24px 48px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.top button,
+.export button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+
+.export button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.export button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 20px;
+}
+
+.agent {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.agent.installed {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.badge {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 24px;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.project,
+.sessions button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+.project:hover,
+.sessions button:hover {
+  background: var(--accent-soft);
+}
+
+.project.selected,
+.sessions li.selected button {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent);
+}
+
+.name {
+  font-weight: 600;
+}
+
+.meta,
+.path {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.path {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.detail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.export label {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--muted);
+  gap: 4px;
+}
+
+.export label.check {
+  flex-direction: row;
+  align-items: center;
+}
+
+.export input:not([type='checkbox']) {
+  font: inherit;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  min-width: 260px;
+}
+
+.export .done,
+.export .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.sessions li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sessions input {
+  margin-top: 11px;
+}
+
+.transcript {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.transcript h3 {
+  margin: 0;
+}
+
+.message {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--line);
+}
+
+.message.user {
+  border-left-color: var(--accent);
+}
+
+.message header {
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.message p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+
+.tools {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.error {
+  color: var(--danger);
+}
+
+.done {
+  color: var(--ok);
+}
+
+.empty {
+  color: var(--muted);
+}
+
+code {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+
+@media (max-width: 800px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
