@@ -1,6 +1,7 @@
 // Human-readable output for the terminal. `--json` bypasses all of this.
 
 import type { LinkInfo, McpAddResult } from './commands/index.ts';
+import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type {
   AgentInfo,
   ExportResult,
@@ -149,4 +150,31 @@ export function formatImport(result: ImportResult): string {
 export function formatLinks(links: LinkInfo[]): string {
   if (links.length === 0) return 'No links. Use `link <claude-ai key> <folder>` to add one.';
   return links.map((l) => `${l.key}  →  ${l.folder}`).join('\n');
+}
+
+/** Formats the `meshy balance` result. */
+export function formatMeshyBalance(result: { balance?: number }): string {
+  return result.balance === undefined ? 'Meshy did not report a balance.' : `${result.balance} Meshy credits left.`;
+}
+
+/** Formats the `meshy tasks` result. */
+export function formatMeshyTasks(tasks: MeshyTaskSummary[]): string {
+  if (tasks.length === 0) return 'No Meshy tasks found for this key.';
+  const now = Date.now();
+  return tasks
+    .map((t) => {
+      const expiry = t.expiresAt
+        ? Date.parse(t.expiresAt) < now
+          ? '  files expired'
+          : `  files until ${date(t.expiresAt)}`
+        : '';
+      const head = `${date(t.createdAt)}  ${(t.type ?? '?').padEnd(17)} ${(t.status ?? '?').padEnd(11)} ${t.id}`;
+      const detail = [
+        t.prompt ? `"${t.prompt.length > 70 ? `${t.prompt.slice(0, 69)}…` : t.prompt}"` : '',
+        t.formats.length ? t.formats.join(', ') : '',
+        t.credits !== undefined ? `${t.credits} credits` : '',
+      ].filter(Boolean);
+      return `${head}${expiry}${detail.length ? `\n  ${detail.join('  ·  ')}` : ''}${t.error ? `\n  error: ${t.error}` : ''}`;
+    })
+    .join('\n');
 }

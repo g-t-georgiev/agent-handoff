@@ -1,5 +1,5 @@
 // Drives the real CLI binary, the same way the UI server and scripts use it.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { describe, expect, it } from 'vite-plus/test';
 import { PROJECT_UUID, sampleZip, writeClaudeCodeSession } from './claude-ai-export.ts';
+import { MOCK_KEY, startMeshyMock } from './meshy-mock.ts';
 
 const HOME = path.resolve('tests/fixtures/home');
 const MAIN = path.resolve('src/cli/main.ts');
@@ -136,6 +137,32 @@ describe('agent-handoff CLI', () => {
       expect(run('link')).toEqual([]);
     } finally {
       await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('lists Meshy tasks and the balance from a mock API', async () => {
+    const mock = await startMeshyMock();
+    try {
+      // Async: spawnSync would block the event loop that serves the in-process mock.
+      const run = (key: string, ...args: string[]) =>
+        new Promise<{ status: number | null; stdout: string }>((resolve) => {
+          const child = spawn('bun', [MAIN, ...args, '--json'], {
+            env: { ...process.env, MESHY_API_KEY: key, MESHY_API_BASE: mock.url },
+          });
+          let stdout = '';
+          child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+          child.on('close', (status) => resolve({ status, stdout }));
+        });
+      const tasks = await run(MOCK_KEY, 'meshy', 'tasks', '--type', 'text-to-3d');
+      expect(tasks.status).toBe(0);
+      expect(JSON.parse(tasks.stdout)).toMatchObject([{ id: 'task-000', prompt: 'race car 0' }, { id: 'task-002' }]);
+      expect(JSON.parse((await run(MOCK_KEY, 'meshy', 'balance')).stdout)).toEqual({ balance: 1234 });
+      const refused = await run('msy_bad', 'meshy', 'balance');
+      expect(refused.status).toBe(1);
+      expect(refused.stdout).not.toContain('msy_bad');
+      expect((await run('', 'meshy', 'balance')).status).toBe(2);
+    } finally {
+      await mock.close();
     }
   });
 

@@ -118,6 +118,18 @@ claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff 
 
 Everything from the export goes through the same redaction as other sessions.
 
+### Meshy
+
+agent-handoff reads your Meshy account through Meshy's API. It needs an API key from [meshy.ai/developers/keys](https://www.meshy.ai/developers/keys) (a Pro plan or higher) in the `MESHY_API_KEY` environment variable. agent-handoff never stores, prints or writes the key anywhere.
+
+```powershell
+$env:MESHY_API_KEY = "msy_..."     # this terminal only
+agent-handoff meshy balance        # credits left
+agent-handoff meshy tasks --type text-to-3d --since 2026-12-01 --limit 20
+```
+
+Both are read-only and cost no credits. Files from API tasks are kept by Meshy for 3 days after the task finishes, so list or export them soon.
+
 ### Connecting agents to MCP servers
 
 agent-handoff can add one MCP server to every installed agent at once, each in its own config format. For example, to give all your agents Meshy's 3D tools:

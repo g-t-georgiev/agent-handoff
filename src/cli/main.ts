@@ -20,6 +20,9 @@ import {
   mcpRemoveCommand,
   mcpStatusCommand,
   mcpUninstallCommand,
+  meshyBalanceCommand,
+  meshyTasksCommand,
+  MESHY_KEY_ENV,
   NotFoundError,
   projectsCommand,
   readExportParts,
@@ -37,6 +40,8 @@ import {
   formatMcpAdd,
   formatMcpList,
   formatMcpStatus,
+  formatMeshyBalance,
+  formatMeshyTasks,
   formatProjects,
   formatSession,
 } from './format.ts';
@@ -85,6 +90,11 @@ Commands:
       --agent <id>         Only this agent (repeatable)
       --apply              Write the changes
   mcp serve              Run agent-handoff as an MCP server on standard input/output
+  meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
+  meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
+      --type <type>        Only this task type (text-to-3d, image-to-3d, remesh, rig, ...)
+      --since <date>       Only tasks created since this date
+      --limit <n>          At most n tasks
   serve                  Start the API and web UI on localhost
       --port <n>           Port (default: ${DEFAULT_PORT})
 
@@ -139,6 +149,9 @@ async function main(argv: string[]): Promise<number> {
         home: { type: 'string' },
         'claude-dir': { type: 'string' },
         bin: { type: 'string' },
+        type: { type: 'string' },
+        since: { type: 'string' },
+        limit: { type: 'string' },
         project: { type: 'string', multiple: true },
         session: { type: 'string', multiple: true },
         out: { type: 'string' },
@@ -271,6 +284,23 @@ async function main(argv: string[]): Promise<number> {
             apply: values.apply,
           }),
           formatMcpAdd,
+        );
+        return 0;
+      }
+      case 'meshy': {
+        const [sub] = rest;
+        if (sub === 'balance') {
+          print(await meshyBalanceCommand(), formatMeshyBalance);
+          return 0;
+        }
+        if (sub !== 'tasks') throw new UsageError('Use "meshy balance" or "meshy tasks".');
+        print(
+          await meshyTasksCommand({
+            ...(values.type ? { type: values.type } : {}),
+            ...(values.since ? { since: values.since } : {}),
+            ...(values.limit ? { limit: Number(values.limit) } : {}),
+          }),
+          formatMeshyTasks,
         );
         return 0;
       }

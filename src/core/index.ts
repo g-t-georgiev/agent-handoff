@@ -44,3 +44,11 @@ export {
 } from './export/handover.ts';
 export { redact } from './redact.ts';
 export type * from './types.ts';
+export {
+  createMeshyClient,
+  MeshyError,
+  summarizeTask,
+  type MeshyClient,
+  type MeshyTask,
+  type MeshyTaskSummary,
+} from './meshy/client.ts';

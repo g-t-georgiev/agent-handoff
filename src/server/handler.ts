@@ -10,6 +10,8 @@
 //   GET  /api/links
 //   POST /api/link          body: LinkInput
 //   POST /api/unlink        body: { key }
+//   GET  /api/meshy/balance
+//   GET  /api/meshy/tasks   ?type=&since=&limit=
 //   GET  /api/mcp
 //   POST /api/mcp/add       body: McpAddInput
 //   POST /api/mcp/remove    body: McpRemoveInput
@@ -32,6 +34,8 @@ import {
   mcpRemoveCommand,
   mcpStatusCommand,
   mcpUninstallCommand,
+  meshyBalanceCommand,
+  meshyTasksCommand,
   NotFoundError,
   projectsCommand,
   sessionCommand,
@@ -43,6 +47,7 @@ import {
   type McpRemoveInput,
 } from '../cli/commands/index.ts';
 import type { Environment } from '../core/index.ts';
+import { MeshyError } from '../core/meshy/client.ts';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -56,6 +61,8 @@ function json(data: unknown, status = 200): Response {
 function errorResponse(error: unknown): Response {
   if (error instanceof UsageError) return json({ error: error.message }, 400);
   if (error instanceof NotFoundError) return json({ error: error.message }, 404);
+  // Meshy refused or failed: an upstream problem, not ours.
+  if (error instanceof MeshyError) return json({ error: error.message }, 502);
   return json({ error: error instanceof Error ? error.message : String(error) }, 500);
 }
 
@@ -129,6 +136,17 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       }
       if (request.method === 'POST' && route === 'unlink') {
         return json(await unlinkCommand(env, (await readJson<{ key?: string }>(request)).key));
+      }
+      if (request.method === 'GET' && route === 'meshy/balance') return json(await meshyBalanceCommand());
+      if (request.method === 'GET' && route === 'meshy/tasks') {
+        const q = url.searchParams;
+        return json(
+          await meshyTasksCommand({
+            ...(q.get('type') ? { type: q.get('type')! } : {}),
+            ...(q.get('since') ? { since: q.get('since')! } : {}),
+            ...(q.get('limit') ? { limit: Number(q.get('limit')) } : {}),
+          }),
+        );
       }
       if (request.method === 'GET' && route === 'mcp') return json(await mcpListCommand(env));
       if (request.method === 'POST' && route === 'mcp/add') {
