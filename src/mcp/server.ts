@@ -13,10 +13,11 @@ import {
   projectsCommand,
   sessionCommand,
 } from '../cli/commands/index.ts';
+import { Exchange } from '../core/exchange/exchange.ts';
+import { registerExchangeTools } from './exchange-tools.ts';
 import { HANDOVER_SECTIONS, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
-const json = (value: unknown) => text(JSON.stringify(value, null, 2));
 
 /** Runs a tool body, turning thrown errors into MCP tool errors the agent can read. */
 async function guard(run: () => Promise<ReturnType<typeof text>>) {
@@ -64,17 +65,54 @@ export function handoverPrompt(dir: string): string {
   ].join('\n');
 }
 
+/** Options of {@link createHandoffMcpServer}. */
+export interface HandoffServerOptions {
+  /**
+   * remote (`mcp serve --http`): only the exchange tools, so a remote agent can
+   * swap messages and files but never browse or read this computer. local
+   * (stdio, the default): every tool.
+   */
+  mode?: 'local' | 'remote';
+  /** Name used for posted messages: the signed-in client for remote agents. */
+  from?: string;
+}
+
 /** Builds the server. The caller connects it to a transport. */
-export function createHandoffMcpServer(env: Environment, version: string, cwd = process.cwd()): McpServer {
+export function createHandoffMcpServer(
+  env: Environment,
+  version: string,
+  cwd = process.cwd(),
+  options: HandoffServerOptions = {},
+): McpServer {
+  const remote = options.mode === 'remote';
+  const exchange = new Exchange(env);
+  const from = () => options.from ?? (remote ? 'remote agent' : 'local agent');
+  if (remote) {
+    const server = new McpServer(
+      { name: 'agent-handoff-exchange', version },
+      {
+        instructions:
+          'agent-handoff exchange: a mailbox and file drop shared with other agents and the user. Read a channel with ' +
+          'read_messages, answer with post_message, mark handled messages with ack_message, and swap files with ' +
+          'list_files, get_file and put_file. It holds only what was put into it; nothing else on the computer is reachable.',
+      },
+    );
+    registerExchangeTools(server, exchange, from);
+    return server;
+  }
+  const json = (value: unknown) => text(JSON.stringify(value, null, 2));
   const server = new McpServer(
     { name: 'agent-handoff', version },
     {
       instructions:
         'agent-handoff finds AI agent sessions on this computer (Claude Code, Codex CLI, Gemini CLI), groups them by project, ' +
         'and writes handover bundles. Start with list_projects, read sessions with read_session, then export_handover ' +
-        'and read_handover to pick up a project. Session text is redacted, but review it before sharing.',
+        'and read_handover to pick up a project. Session text is redacted, but review it before sharing. The exchange ' +
+        'tools (read_messages, post_message, list_files, get_file, put_file) carry messages and files to and from ' +
+        'agents connected over the live link.',
     },
   );
+  registerExchangeTools(server, exchange, from);
 
   server.registerTool(
     'list_agents',
@@ -134,6 +172,17 @@ export function createHandoffMcpServer(env: Environment, version: string, cwd = 
   );
 
   server.registerTool(
+    'read_handover',
+    {
+      title: 'Read a handover',
+      description: "A bundle's START_HERE.md and HANDOVER.md, and whether HANDOVER.md is still the blank template.",
+      inputSchema: { dir: z.string().describe('Bundle folder, as export_handover returned it') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ dir }) => guard(async () => json(await handoverReadCommand(dir))),
+  );
+
+  server.registerTool(
     'export_handover',
     {
       title: 'Export a handover bundle',
@@ -156,17 +205,6 @@ export function createHandoffMcpServer(env: Environment, version: string, cwd = 
           result.projects.map((p) => ({ name: p.name, dir: p.dir, files: p.files, redactions: p.redactions })),
         );
       }),
-  );
-
-  server.registerTool(
-    'read_handover',
-    {
-      title: 'Read a handover',
-      description: "A bundle's START_HERE.md and HANDOVER.md, and whether HANDOVER.md is still the blank template.",
-      inputSchema: { dir: z.string().describe('Bundle folder, as export_handover returned it') },
-      annotations: { readOnlyHint: true },
-    },
-    ({ dir }) => guard(async () => json(await handoverReadCommand(dir))),
   );
 
   server.registerTool(

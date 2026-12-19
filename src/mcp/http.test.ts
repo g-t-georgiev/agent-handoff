@@ -1,0 +1,316 @@
+import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import { resolveEnvironment, type Environment } from '../core/index.ts';
+import { createHttpMcpHandler, type HttpServerOptions } from './http.ts';
+import type { ApprovalRequest } from './oauth.ts';
+
+const PORT = 8765;
+const LOCAL = `http://127.0.0.1:${PORT}`;
+const CLAUDE_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+
+let dataDir: string;
+let env: Environment;
+let approvals: ApprovalRequest[];
+
+beforeEach(async () => {
+  dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-http-'));
+  // Sessions come from the fixture home; state and logs go to a temp folder.
+  env = { ...resolveEnvironment({ homeDir: path.resolve('tests/fixtures/home'), platform: 'win32' }), dataDir };
+  approvals = [];
+});
+
+afterEach(async () => {
+  await fs.rm(dataDir, { recursive: true, force: true });
+});
+
+const make = (options: Partial<HttpServerOptions> = {}) =>
+  createHttpMcpHandler({
+    env,
+    version: 'test',
+    port: PORT,
+    onApprovalRequest: (r) => approvals.push(r),
+    ...options,
+  });
+
+type Handler = ReturnType<typeof make>;
+const call = (h: Handler, url: string, init?: RequestInit) => h.handle(new Request(url, init));
+const form = (fields: Record<string, string>) => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams(fields).toString(),
+});
+
+function pkce() {
+  const verifier = randomBytes(32).toString('base64url');
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
+}
+
+/** Runs DCR, the approval page and the token exchange, as claude.ai would. */
+async function signIn(h: Handler, base = LOCAL) {
+  const registered = await call(h, `${base}/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Claude',
+      redirect_uris: [CLAUDE_CALLBACK],
+      token_endpoint_auth_method: 'none',
+    }),
+  });
+  expect(registered.status).toBe(201);
+  const client = (await registered.json()) as { client_id: string };
+  const { verifier, challenge } = pkce();
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id: client.client_id,
+    redirect_uri: CLAUDE_CALLBACK,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state: 'xyz',
+    resource: `${base}/mcp`,
+  });
+  const pageResponse = await call(h, `${base}/authorize?${query}`);
+  expect(pageResponse.status).toBe(200);
+  const html = await pageResponse.text();
+  const approval = approvals.at(-1)!;
+  // The code is only ever given to the terminal, never put on the page.
+  expect(html).not.toContain(approval.code);
+  const approved = await call(
+    h,
+    `${base}/authorize`,
+    form({ request: approval.id, code: approval.code, decision: 'approve' }),
+  );
+  expect(approved.status).toBe(302);
+  const location = new URL(approved.headers.get('location')!);
+  expect(`${location.origin}${location.pathname}`).toBe(CLAUDE_CALLBACK);
+  expect(location.searchParams.get('state')).toBe('xyz');
+  expect(location.searchParams.get('iss')).toBe(base);
+  const tokens = await call(
+    h,
+    `${base}/token`,
+    form({
+      grant_type: 'authorization_code',
+      code: location.searchParams.get('code')!,
+      redirect_uri: CLAUDE_CALLBACK,
+      client_id: client.client_id,
+      code_verifier: verifier,
+      resource: `${base}/mcp`,
+    }),
+  );
+  expect(tokens.status).toBe(200);
+  return {
+    clientId: client.client_id,
+    code: location.searchParams.get('code')!,
+    verifier,
+    ...((await tokens.json()) as { access_token: string; refresh_token: string }),
+  };
+}
+
+async function mcpClient(h: Handler, token: string) {
+  const client = new Client({ name: 'test', version: '1' });
+  const transport = new StreamableHTTPClientTransport(new URL(`${LOCAL}/mcp`), {
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
+    fetch: (url, init) => h.handle(new Request(url, init)),
+  });
+  await client.connect(transport);
+  return client;
+}
+
+describe('mcp serve --http', () => {
+  it('asks for sign-in with the metadata claude.ai and ChatGPT discover', async () => {
+    const h = make();
+    const denied = await call(h, `${LOCAL}/mcp`, { method: 'POST', body: '{}' });
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get('www-authenticate')).toContain(
+      `resource_metadata="${LOCAL}/.well-known/oauth-protected-resource/mcp"`,
+    );
+    const prm = await (await call(h, `${LOCAL}/.well-known/oauth-protected-resource/mcp`)).json();
+    expect(prm).toMatchObject({ resource: `${LOCAL}/mcp`, authorization_servers: [LOCAL] });
+    const as = await (await call(h, `${LOCAL}/.well-known/oauth-authorization-server`)).json();
+    expect(as).toMatchObject({
+      issuer: LOCAL,
+      code_challenge_methods_supported: ['S256'],
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+      registration_endpoint: `${LOCAL}/register`,
+    });
+    expect((as as { token_endpoint_auth_methods_supported: string[] }).token_endpoint_auth_methods_supported).toContain(
+      'none',
+    );
+  });
+
+  it('signs in with DCR, PKCE and the terminal code, then offers only the exchange', async () => {
+    const h = make();
+    const { access_token } = await signIn(h);
+    const client = await mcpClient(h, access_token);
+    const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+    expect(tools).toEqual([
+      'ack_message',
+      'get_file',
+      'list_channels',
+      'list_files',
+      'post_message',
+      'put_file',
+      'read_messages',
+    ]);
+    // Nothing that reads this computer.
+    const refused = await client.callTool({ name: 'list_projects', arguments: {} });
+    expect(refused.isError).toBe(true);
+
+    const posted = await client.callTool({
+      name: 'post_message',
+      arguments: {
+        channel: 'racing-game',
+        text: 'Model the drift car; key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789',
+      },
+    });
+    expect(JSON.stringify(posted)).toContain('\\"from\\": \\"Claude\\"');
+    expect(JSON.stringify(posted)).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
+    await client.callTool({
+      name: 'put_file',
+      arguments: { channel: 'racing-game', name: '../../escape.md', text: '# Specs' },
+    });
+    const files = await client.callTool({ name: 'list_files', arguments: { channel: 'racing-game' } });
+    expect(JSON.stringify(files)).toContain('escape.md');
+    await expect(fs.stat(path.join(dataDir, 'escape.md'))).rejects.toThrow();
+    const read = await client.callTool({ name: 'read_messages', arguments: { channel: 'racing-game' } });
+    expect(JSON.stringify(read)).toContain('[REDACTED:');
+    expect(JSON.stringify(read)).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
+    await client.close();
+    const log = await fs.readFile(path.join(dataDir, 'mcp-http', 'requests.log'), 'utf8');
+    expect(log).toContain('"tool":"post_message"');
+    expect(log).not.toContain(access_token);
+    expect(log).not.toContain('drift car');
+  });
+
+  it('refuses wrong codes, reused codes, bad verifiers and rotated refresh tokens', async () => {
+    const h = make();
+    const first = await signIn(h);
+    // The code was used once already.
+    const reused = await call(
+      h,
+      `${LOCAL}/token`,
+      form({
+        grant_type: 'authorization_code',
+        code: first.code,
+        client_id: first.clientId,
+        code_verifier: first.verifier,
+      }),
+    );
+    expect(reused.status).toBe(400);
+
+    const refreshed = await call(
+      h,
+      `${LOCAL}/token`,
+      form({ grant_type: 'refresh_token', refresh_token: first.refresh_token, client_id: first.clientId }),
+    );
+    expect(refreshed.status).toBe(200);
+    const again = await call(
+      h,
+      `${LOCAL}/token`,
+      form({ grant_type: 'refresh_token', refresh_token: first.refresh_token, client_id: first.clientId }),
+    );
+    expect(await again.json()).toMatchObject({ error: 'invalid_grant' });
+
+    // Five wrong codes end the request.
+    const { challenge } = pkce();
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: first.clientId,
+      redirect_uri: CLAUDE_CALLBACK,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    });
+    await call(h, `${LOCAL}/authorize?${query}`);
+    const pending = approvals.at(-1)!;
+    for (let i = 0; i < 4; i++) {
+      const wrong = await call(h, `${LOCAL}/authorize`, form({ request: pending.id, code: 'AAAA-AAAA' }));
+      expect(await wrong.text()).toContain('Wrong code');
+    }
+    const fifth = await call(h, `${LOCAL}/authorize`, form({ request: pending.id, code: 'AAAA-AAAA' }));
+    expect(new URL(fifth.headers.get('location')!).searchParams.get('error')).toBe('access_denied');
+    // The right code no longer helps.
+    const late = await call(h, `${LOCAL}/authorize`, form({ request: pending.id, code: pending.code }));
+    expect(late.status).toBe(400);
+  });
+
+  it('requires PKCE and refuses unknown redirect hosts', async () => {
+    const h = make();
+    const evil = await call(h, `${LOCAL}/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: ['https://evil.example/cb'] }),
+    });
+    expect(evil.status).toBe(400);
+    const registered = await call(h, `${LOCAL}/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [CLAUDE_CALLBACK] }),
+    });
+    const { client_id, client_secret } = (await registered.json()) as { client_id: string; client_secret: string };
+    expect(client_secret).toBeTruthy();
+    const noPkce = await call(
+      h,
+      `${LOCAL}/authorize?${new URLSearchParams({ response_type: 'code', client_id, redirect_uri: CLAUDE_CALLBACK })}`,
+    );
+    expect(new URL(noPkce.headers.get('location')!).searchParams.get('error')).toBe('invalid_request');
+    // The stored state holds hashes only.
+    const state = await fs.readFile(path.join(dataDir, 'mcp-http', 'oauth.json'), 'utf8');
+    expect(state).not.toContain(client_secret);
+  });
+
+  it('accepts a client ID metadata document from a known host', async () => {
+    const clientId = 'https://claude.ai/oauth/mcp-client-metadata';
+    const h = make({
+      fetch: async () =>
+        new Response(JSON.stringify({ client_id: clientId, client_name: 'Claude', redirect_uris: [CLAUDE_CALLBACK] })),
+    });
+    const { challenge } = pkce();
+    const page = await call(
+      h,
+      `${LOCAL}/authorize?${new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: CLAUDE_CALLBACK,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+      })}`,
+    );
+    expect(page.status).toBe(200);
+    expect(approvals.at(-1)?.clientName).toBe('Claude');
+  });
+
+  it('refuses other hosts and origins, and limits the request rate', async () => {
+    const h = make({ rateLimit: 2, staticToken: 'x'.repeat(40) });
+    expect((await call(h, `http://attacker.example:${PORT}/mcp`)).status).toBe(421);
+    const fromPage = await call(h, `${LOCAL}/register`, {
+      method: 'POST',
+      headers: { origin: 'https://attacker.example' },
+      body: '{}',
+    });
+    expect(fromPage.status).toBe(403);
+    const client = await mcpClient(h, 'x'.repeat(40));
+    await expect(client.listTools()).rejects.toThrow(/429|Too many/);
+  });
+
+  it('serves the public URL given for a tunnel, and checks the token audience', async () => {
+    const tunnel = 'https://quiet-river.trycloudflare.com';
+    const h = make({ publicUrl: tunnel });
+    const { access_token } = await signIn(h, tunnel);
+    expect(h.resource).toBe(`${tunnel}/mcp`);
+    // A token for the tunnel URL is not valid for another resource.
+    const other = createHttpMcpHandler({
+      env,
+      version: 'test',
+      port: PORT,
+      publicUrl: 'https://other.trycloudflare.com',
+      onApprovalRequest: () => {},
+    });
+    expect(await other.oauth.verify(access_token)).toBeUndefined();
+    expect(() => make({ publicUrl: 'http://plain.example' })).toThrow(/https/);
+  });
+});

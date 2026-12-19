@@ -3,6 +3,7 @@
 // end-to-end tests use the same commands.
 
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { resolveEnvironment, type McpServerSpec } from '../core/index.ts';
 import {
@@ -52,10 +53,24 @@ import {
   formatPrepare,
   formatProjects,
   formatSession,
+  formatInbox,
+  formatTunnelChoices,
 } from './format.ts';
+import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
+import { tunnelChoices } from './commands/tunnel.ts';
 
 const VERSION = '0.2.0';
 const DEFAULT_PORT = 4317;
+const DEFAULT_MCP_HTTP_PORT = 8765;
+/** Optional static bearer token for `mcp serve --http`; read here only, never stored. */
+const MCP_TOKEN_ENV = 'AGENT_HANDOFF_MCP_TOKEN';
+
+function staticTokenFromEnv(): string | undefined {
+  const token = process.env[MCP_TOKEN_ENV]?.trim();
+  if (token === undefined || token === '') return undefined;
+  if (token.length < 32) throw new UsageError(`${MCP_TOKEN_ENV} must be at least 32 characters.`);
+  return token;
+}
 
 const HELP = `agent-handoff ${VERSION}
 Find AI agent sessions and export them as handover bundles.
@@ -118,6 +133,23 @@ Commands:
       --agent <id>         Only this agent (repeatable)
       --apply              Write the changes
   mcp serve              Run agent-handoff as an MCP server on standard input/output
+  mcp serve --http       Serve the exchange (messages and files only) over HTTP on 127.0.0.1, with
+                         OAuth sign-in approved by a code shown here
+      --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
+      --public-url <url>   The https address of a tunnel you run yourself
+      --allow-redirect-host <host>  Trust another sign-in redirect host (repeatable)
+                           AGENT_HANDOFF_MCP_TOKEN (32+ characters) is also accepted as a bearer token
+  mcp revoke             Sign out every connector of mcp serve --http
+  tunnel                 Put the exchange online for claude.ai, ChatGPT and the Gemini app, and stop it
+                         with Ctrl+C. Uses Tailscale Funnel (encrypted to this computer, stable address)
+      --via cloudflared    Cloudflare quick tunnel instead (no account; new address each run)
+      --port <n>           Local port (default: ${DEFAULT_MCP_HTTP_PORT})
+  send <channel> <text>  Post a message to an exchange channel
+      --reply-to <id>      As a reply to that message
+  inbox [channel]        List channels, or a channel's messages and files
+      --since <id>         Only newer messages
+  share <file or bundle> --channel <name>
+                         Publish a file (text redacted) or a handover bundle (as a zip) to the exchange
   meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
   meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
       --type <type>        text-to-3d, image-to-3d, remesh, retexture, rig ...
@@ -222,6 +254,12 @@ async function main(argv: string[]): Promise<number> {
         sessions: { type: 'boolean', default: false },
         memory: { type: 'boolean', default: false },
         port: { type: 'string' },
+        http: { type: 'boolean', default: false },
+        'public-url': { type: 'string' },
+        via: { type: 'string' },
+        channel: { type: 'string' },
+        'reply-to': { type: 'string' },
+        'allow-redirect-host': { type: 'string', multiple: true },
         url: { type: 'string' },
         header: { type: 'string', multiple: true },
         command: { type: 'string' },
@@ -337,6 +375,50 @@ async function main(argv: string[]): Promise<number> {
         if (sub === 'list') {
           print(await mcpListCommand(env), formatMcpList);
           return 0;
+        }
+        if (sub === 'revoke') {
+          const { createHttpMcpHandler } = await import('../mcp/http.ts');
+          const handler = createHttpMcpHandler({ env, version: VERSION, port: 0, onApprovalRequest: () => {} });
+          await handler.oauth.revokeAll();
+          print({ revoked: true }, () => 'Every connector signed out; each must sign in again.');
+          return 0;
+        }
+        if (sub === 'serve' && values.http) {
+          const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+          const staticToken = staticTokenFromEnv();
+          const { startHttpMcpServer } = await import('../mcp/serve-http.ts');
+          let started: ReturnType<typeof startHttpMcpServer>;
+          try {
+            started = startHttpMcpServer({
+              env,
+              version: VERSION,
+              port,
+              ...(values['public-url'] ? { publicUrl: values['public-url'] } : {}),
+              ...(staticToken ? { staticToken } : {}),
+              ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
+              onApprovalRequest: (r) =>
+                process.stderr.write(
+                  `\nSign-in request from "${r.clientName}" (returns to ${r.redirectHost}).\n` +
+                    `If you started it, type this code on the approval page: ${r.code}\n` +
+                    'If you did not, ignore it: nothing is granted without the code.\n\n',
+                ),
+            });
+          } catch (error) {
+            throw new UsageError((error as Error).message);
+          }
+          process.stderr.write(
+            [
+              `agent-handoff exchange over HTTP on ${started.local}/mcp (127.0.0.1 only)`,
+              `Connector URL: ${started.resource}`,
+              values['public-url']
+                ? 'Add that URL as a custom connector in claude.ai or ChatGPT.'
+                : 'Reachable from this computer only. `agent-handoff tunnel` puts it online for claude.ai and ChatGPT.',
+              `Requests are logged to ${path.join(env.dataDir, 'mcp-http', 'requests.log')}. Stop with Ctrl+C.`,
+              '',
+            ].join('\n'),
+          );
+          return await new Promise<number>(() => {});
         }
         if (sub === 'serve') {
           // Standard output carries the protocol, so nothing else may print to it.
@@ -456,6 +538,66 @@ async function main(argv: string[]): Promise<number> {
             ...(values.limit ? { limit: Number(values.limit) } : {}),
           }),
           formatMeshyTasks,
+        );
+        return 0;
+      }
+      case 'tunnel': {
+        const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+        const via = values.via ?? 'tailscale';
+        if (via !== 'tailscale' && via !== 'cloudflared')
+          throw new UsageError('--via must be tailscale or cloudflared.');
+        if (rest[0] === 'list') {
+          print(tunnelChoices(), formatTunnelChoices);
+          return 0;
+        }
+        const { runTunnel } = await import('./tunnel-run.ts');
+        const staticToken = staticTokenFromEnv();
+        return await runTunnel({
+          env,
+          version: VERSION,
+          port,
+          tool: via,
+          ...(staticToken ? { staticToken } : {}),
+          ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
+        });
+      }
+      case 'send': {
+        const replyTo = values['reply-to'] ? Number(values['reply-to']) : undefined;
+        if (replyTo !== undefined && !Number.isInteger(replyTo))
+          throw new UsageError('--reply-to must be a message id.');
+        print(
+          await sendCommand(env, {
+            ...(rest[0] ? { channel: rest[0] } : {}),
+            ...(rest.length > 1 ? { text: rest.slice(1).join(' ') } : {}),
+            ...(replyTo !== undefined ? { replyTo } : {}),
+          }),
+          (m) => `Posted message ${m.id} to ${rest[0]}.`,
+        );
+        return 0;
+      }
+      case 'inbox': {
+        const since = values.since ? Number(values.since) : undefined;
+        if (since !== undefined && !Number.isInteger(since)) throw new UsageError('--since must be a message id.');
+        print(
+          await inboxCommand(env, {
+            ...(rest[0] ? { channel: rest[0] } : {}),
+            ...(since !== undefined ? { since } : {}),
+          }),
+          formatInbox,
+        );
+        return 0;
+      }
+      case 'share': {
+        print(
+          await shareCommand(env, {
+            ...(rest[0] ? { path: rest[0] } : {}),
+            ...(values.channel ? { channel: values.channel } : {}),
+          }),
+          (r) =>
+            `Shared ${r.name} (${(r.bytes / 1024).toFixed(1)} KB) to ${r.channel}` +
+            (r.redacted ? `, ${r.redacted} likely secret(s) redacted` : '') +
+            (r.note ? `. ${r.note}` : '.'),
         );
         return 0;
       }
