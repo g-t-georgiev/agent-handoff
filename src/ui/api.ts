@@ -72,7 +72,7 @@ export const installSelfMcp = (input: McpInstallInput) =>
     body: JSON.stringify(input),
   });
 
-/** Same as `agent-handoff import <zip>...`: uploads claude.ai export zips to the local server. */
+/** Same as `agent-handoff import <zip>...`: uploads export zips (claude.ai, ChatGPT, Google Takeout) to the local server. */
 export const importExport = (files: File[]) => {
   const form = new FormData();
   for (const file of files) form.append('file', file, file.name);

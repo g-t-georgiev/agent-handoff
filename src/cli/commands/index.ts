@@ -362,13 +362,17 @@ export interface LinkInput {
 }
 
 /**
- * `link <key> <folder>`: merge a claude.ai Project (or the claude.ai chats with no
- * project) into the project of a local folder, so one handover holds the web chats,
- * the Project's instructions and documents, and the folder's agent sessions.
+ * `link <key> <folder>`: merge a web project (a claude.ai Project, a ChatGPT project,
+ * the Gemini app's chats, or a web app's chats with no project) into the project of a
+ * local folder, so one handover holds the web chats, the project's instructions and
+ * documents, and the folder's agent sessions.
  */
 export async function linkCommand(env: Environment, input: LinkInput, cwd = process.cwd()): Promise<LinkInfo> {
-  if (!input.key?.startsWith('claude-ai:')) {
-    throw new UsageError('Give a claude.ai project key (from `projects`), for example: link claude-ai:<uuid> <folder>');
+  const key = input.key;
+  if (!key || !WEB_PROJECT_PREFIXES.some((p) => key.startsWith(p))) {
+    throw new UsageError(
+      'Give a web project key (from `projects`): claude-ai:<uuid>, chatgpt:<id> or gemini-web:app, for example: link claude-ai:<uuid> <folder>',
+    );
   }
   if (!input.folder) throw new UsageError('Give the folder to link the project to.');
   const folder = path.resolve(cwd, input.folder);
@@ -376,12 +380,13 @@ export async function linkCommand(env: Environment, input: LinkInput, cwd = proc
   if (!stat?.isDirectory()) throw new NotFoundError(`Not a folder: ${folder}`);
   const known = await listProjects(env);
   if (!known.some((p) => p.key === input.key || p.linked?.some((l) => l.key === input.key))) {
-    throw new NotFoundError(
-      `No claude.ai project with key ${input.key}. Import an export first, then see \`projects\`.`,
-    );
+    throw new NotFoundError(`No web project with key ${input.key}. Import an export first, then see \`projects\`.`);
   }
-  return { key: input.key, folder: await setLink(env, input.key, folder) };
+  return { key, folder: await setLink(env, key, folder) };
 }
+
+/** Key prefixes of projects that come from a web app's export and can be linked to a folder. */
+export const WEB_PROJECT_PREFIXES = ['claude-ai:', 'chatgpt:', 'gemini-web:'];
 
 /** `unlink <key>`: undo a link. The project shows up on its own again. */
 export async function unlinkCommand(

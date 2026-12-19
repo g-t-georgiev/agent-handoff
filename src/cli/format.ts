@@ -158,7 +158,7 @@ export function formatImport(result: ImportResult): string {
 
 /** Formats the `link` list. */
 export function formatLinks(links: LinkInfo[]): string {
-  if (links.length === 0) return 'No links. Use `link <claude-ai key> <folder>` to add one.';
+  if (links.length === 0) return 'No links. Use `link <web project key> <folder>` to add one.';
   return links.map((l) => `${l.key}  →  ${l.folder}`).join('\n');
 }
 

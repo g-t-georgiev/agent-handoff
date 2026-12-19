@@ -7,7 +7,7 @@
 //   GET  /api/sessions/<id>
 //   POST /api/export        body: ExportInput
 //   POST /api/prepare       body: PrepareInput
-//   POST /api/import        multipart form, one or more `file` fields: claude.ai export zips
+//   POST /api/import        multipart form, one or more `file` fields: export zips (claude.ai, ChatGPT, Google Takeout)
 //   GET  /api/links
 //   POST /api/link          body: LinkInput
 //   POST /api/unlink        body: { key }

@@ -2,7 +2,16 @@
 
 All notable changes, grouped by release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] - 2026-12-20
+## [Unreleased]
+
+### Fixed
+
+- `link` accepts ChatGPT and Gemini app keys (`chatgpt:...`, `gemini-web:app`), not only claude.ai ones, as the docs said (#33).
+- The app's import button and message name all three exports (claude.ai, ChatGPT, Google Takeout) (#33).
+- CLI help: `import` names every export, `meshy export` lists `--type`, `--since` and `--limit` (they were shown under `meshy import`, which ignores them), and `tunnel list` is listed (#33).
+- README, GUIDE and CONTRIBUTING brought up to date with 0.2.0 (#33).
+
+## [0.2.0] - 2026-12-19
 
 The first release.
 

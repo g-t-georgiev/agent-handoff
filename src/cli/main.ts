@@ -107,8 +107,10 @@ Commands:
       --for gemini-cli     Same with a GEMINI.md block that imports the handover
                            (these three: --out <project folder>; a dry run unless --apply;
                            existing files are backed up or kept)
-  import <zip>...        Import a claude.ai data export (Settings > Privacy > Export data)
-  link [<key> <folder>]  Join a claude.ai Project with a local folder's project; no arguments lists links
+  import <zip>...        Import a data export: claude.ai (Settings > Privacy > Export data), ChatGPT
+                         (Settings > Data controls > Export data) or a Google Takeout of Gemini Apps
+  link [<key> <folder>]  Join a web project (claude.ai, ChatGPT, Gemini app) with a local folder's project;
+                         no arguments lists links
   unlink <key>           Undo a link
   handover read <dir>    Show a bundle's START_HERE.md and HANDOVER.md
   handover write <dir>   Replace a bundle's HANDOVER.md (old one backed up)
@@ -144,6 +146,7 @@ Commands:
                          with Ctrl+C. Uses Tailscale Funnel (encrypted to this computer, stable address)
       --via cloudflared    Cloudflare quick tunnel instead (no account; new address each run)
       --port <n>           Local port (default: ${DEFAULT_MCP_HTTP_PORT})
+  tunnel list            Which tunnel tools are installed, and how to install one
   send <channel> <text>  Post a message to an exchange channel
       --reply-to <id>      As a reply to that message
   inbox [channel]        List channels, or a channel's messages and files
@@ -155,8 +158,10 @@ Commands:
       --type <type>        text-to-3d, image-to-3d, remesh, retexture, rig ...
       --since <date>       Only tasks created since then
       --limit <n>          At most n tasks
-  meshy export           Save tasks as a catalog with their files before Meshy's links expire (free)
+  meshy export           Save tasks as a catalog with their files and texture maps before Meshy's
+                         links expire (free)
       --out <dir>          New or empty folder (default: ./meshy-export)
+      --type, --since, --limit   Only some tasks, as for meshy tasks
       --formats <list>     glb,fbx,usdz (default), any others, or all
       --links-only         Keep Meshy's links only (they expire 3 days after a task)
       --zip                Also write the catalog as <dir>.zip
@@ -170,14 +175,11 @@ Commands:
       --as rigging         5 credits, a rigged character (.glb only)
                            (a preview unless --apply --max-credits <n> --out <dir>)
   meshy import <catalog> Bring a meshy export into the account whose key is in MESHY_TARGET_API_KEY
-      --mode rehost        Remesh each saved GLB, 5 credits each (default)
+      --mode rehost        Keep each saved GLB's mesh as it is, 5 credits each (default)
       --mode recreate      Run each saved prompt again, 20 to 35 credits each, a new result
       --textures           With rehost: retexture from the saved texture maps (10 credits each)
                            Keeps import-map.json (old → new ids) in --out; run again to resume
                            (a preview unless --apply --max-credits <n> --out <dir>)
-      --type <type>        Only this task type (text-to-3d, image-to-3d, remesh, rig, ...)
-      --since <date>       Only tasks created since this date
-      --limit <n>          At most n tasks
   serve                  Start the API and web UI on localhost
       --port <n>           Port (default: ${DEFAULT_PORT})
 
