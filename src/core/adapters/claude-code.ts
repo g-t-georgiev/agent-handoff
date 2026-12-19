@@ -14,9 +14,9 @@ import path from 'node:path';
 import type { Environment } from '../env.ts';
 import type { ProjectNote, SessionDetail, SessionMessage, SessionSummary } from '../types.ts';
 import type { SessionAdapter } from './adapter.ts';
+import { exists, listDirs, listFiles, normalizeProjectPath, parseJsonLines, timeRange, titleFrom } from './files.ts';
 
 const AGENT = 'claude-code';
-const TITLE_MAX = 80;
 
 /** The subset of a Claude Code JSONL record this adapter reads. */
 interface RawRecord {
@@ -44,46 +44,9 @@ function projectsDir(env: Environment): string {
   return path.join(env.claudeDir, 'projects');
 }
 
-async function exists(target: string): Promise<boolean> {
-  try {
-    await fs.access(target);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function listDirs(dir: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    return entries.filter((e) => e.isDirectory()).map((e) => e.name);
-  } catch {
-    return [];
-  }
-}
-
-async function listFiles(dir: string, ext: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    return entries.filter((e) => e.isFile() && e.name.endsWith(ext)).map((e) => e.name);
-  } catch {
-    return [];
-  }
-}
-
-/** Parses JSONL, skipping lines that are not valid JSON (a session being written can end mid-line). */
+/** Parses Claude Code JSONL, skipping lines that are not valid JSON. */
 export function parseJsonl(raw: string): RawRecord[] {
-  const records: RawRecord[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    try {
-      const value: unknown = JSON.parse(line);
-      if (value && typeof value === 'object') records.push(value as RawRecord);
-    } catch {
-      // Ignore partial or corrupt lines.
-    }
-  }
-  return records;
+  return parseJsonLines<RawRecord>(raw);
 }
 
 /** Turns a record into a message, or undefined for records that carry no conversation text. */
@@ -123,15 +86,12 @@ function makeTitle(records: RawRecord[], messages: SessionMessage[]): string {
   if (last) return last;
   const firstUser = messages.find((m) => m.role === 'user' && m.text && !isCommandNoise(m.text));
   if (!firstUser) return 'Untitled session';
-  const oneLine = firstUser.text.replace(/\s+/g, ' ').trim();
-  return oneLine.length > TITLE_MAX ? `${oneLine.slice(0, TITLE_MAX - 1)}…` : oneLine;
+  return titleFrom(firstUser.text);
 }
 
 /** Normalises a path so the same folder groups together whatever its slashes or drive-letter case. */
 export function projectKeyFor(projectPath: string | undefined, dirName: string): string {
-  if (!projectPath) return `claude-code-dir:${dirName}`;
-  const unified = projectPath.replace(/\\/g, '/').replace(/\/+$/, '');
-  return /^[A-Za-z]:\//.test(unified) ? unified[0]!.toLowerCase() + unified.slice(1) : unified;
+  return projectPath ? normalizeProjectPath(projectPath) : `claude-code-dir:${dirName}`;
 }
 
 async function loadSession(file: string, dirName: string): Promise<SessionDetail> {
@@ -140,10 +100,6 @@ async function loadSession(file: string, dirName: string): Promise<SessionDetail
   const messages = records.map(toMessage).filter((m): m is SessionMessage => m !== undefined);
   const nativeId = path.basename(file, '.jsonl');
   const withCwd = records.find((r) => r.cwd);
-  const timestamps = records
-    .map((r) => r.timestamp)
-    .filter((t): t is string => Boolean(t))
-    .sort();
   const branch = records.findLast((r) => r.gitBranch)?.gitBranch;
   const projectPath = withCwd?.cwd;
   return {
@@ -153,8 +109,7 @@ async function loadSession(file: string, dirName: string): Promise<SessionDetail
     projectKey: projectKeyFor(projectPath, dirName),
     projectPath,
     title: makeTitle(records, messages),
-    startedAt: timestamps[0],
-    updatedAt: timestamps.at(-1),
+    ...timeRange(records.map((r) => r.timestamp)),
     messageCount: messages.length,
     ...(branch ? { gitBranch: branch } : {}),
     sourceFile: file,

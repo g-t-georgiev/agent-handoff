@@ -37,15 +37,23 @@ describe('exportBundle', () => {
       'manifest.json',
       'notes/memory.md',
       'sessions/2026-12-01-tire-grip-depends-on-surface-temperature-1b7e2c90.md',
+      'sessions/2026-12-05-add-a-pit-stop-timer-to-the-hud-0193f2a4.md',
+      'sessions/2026-12-07-make-ai-drivers-brake-later-7f3e9c2a.md',
       'sessions/2026-12-10-the-ci-deploy-fails-my-token-is-redacted-anthropic-key-if-y-2c8f3da1.md',
     ]);
     expect(project.redactions).toEqual({ ANTHROPIC_KEY: 2 });
 
-    const ci = await fs.readFile(path.join(project.dir, project.files[5]!), 'utf8');
+    const ci = await fs.readFile(path.join(project.dir, project.files[7]!), 'utf8');
     expect(ci).not.toContain('sk-ant-');
     const manifest = JSON.parse(await fs.readFile(path.join(project.dir, 'manifest.json'), 'utf8'));
     expect(manifest).toMatchObject({ manifestVersion: 1, generatedAt: '2026-12-19T00:00:00.000Z', redacted: true });
-    expect(manifest.sessions).toHaveLength(2);
+    expect(manifest.sessions).toHaveLength(4);
+    expect(manifest.sessions.map((s: { agent: string }) => s.agent).sort()).toEqual([
+      'claude-code',
+      'claude-code',
+      'codex',
+      'gemini-cli',
+    ]);
   });
 
   it('keeps a HANDOVER.md that was already filled in', async () => {
