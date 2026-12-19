@@ -1,10 +1,18 @@
 // Thin client for the local API. Every call maps to a CLI command, so the UI
 // can never do something the CLI cannot.
 
-import type { ExportInput, McpAddInput, McpAddResult, McpInstallInput, McpRemoveInput } from '../cli/commands/index.ts';
+import type {
+  ExportInput,
+  LinkInfo,
+  McpAddInput,
+  McpAddResult,
+  McpInstallInput,
+  McpRemoveInput,
+} from '../cli/commands/index.ts';
 import type {
   AgentInfo,
   ExportResult,
+  ImportResult,
   McpChange,
   McpConfigState,
   McpConnection,
@@ -58,6 +66,19 @@ export const installSelfMcp = (input: McpInstallInput) =>
     body: JSON.stringify(input),
   });
 
+/** Same as `agent-handoff import <zip>...`: uploads claude.ai export zips to the local server. */
+export const importExport = (files: File[]) => {
+  const form = new FormData();
+  for (const file of files) form.append('file', file, file.name);
+  return request<ImportResult>('/api/import', { method: 'POST', body: form });
+};
+
+/** Same as `agent-handoff link <key> <folder>`. */
+export const linkProject = (key: string, folder: string) => post<LinkInfo>('/api/link', { key, folder });
+
+/** Same as `agent-handoff unlink <key>`. */
+export const unlinkProject = (key: string) => post<{ key: string; removed: boolean }>('/api/unlink', { key });
+
 /** Same as `agent-handoff mcp remove <name> --json` (with `--apply` when `input.apply` is set). */
 export const removeMcp = (input: McpRemoveInput) => post<McpAddResult>('/api/mcp/remove', input);
 
@@ -70,6 +91,7 @@ export const uninstallSelfMcp = (input: McpInstallInput) => post<McpAddResult>('
 export type {
   AgentInfo,
   ExportResult,
+  ImportResult,
   McpAddResult,
   McpChange,
   McpConfigState,

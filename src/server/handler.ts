@@ -6,6 +6,10 @@
 //   GET  /api/projects
 //   GET  /api/sessions/<id>
 //   POST /api/export        body: ExportInput
+//   POST /api/import        multipart form, one or more `file` fields: claude.ai export zips
+//   GET  /api/links
+//   POST /api/link          body: LinkInput
+//   POST /api/unlink        body: { key }
 //   GET  /api/mcp
 //   POST /api/mcp/add       body: McpAddInput
 //   POST /api/mcp/remove    body: McpRemoveInput
@@ -18,6 +22,10 @@
 import {
   agentsCommand,
   exportCommand,
+  importCommand,
+  linkCommand,
+  linksCommand,
+  unlinkCommand,
   mcpAddCommand,
   mcpInstallCommand,
   mcpListCommand,
@@ -29,6 +37,7 @@ import {
   sessionCommand,
   UsageError,
   type ExportInput,
+  type LinkInput,
   type McpAddInput,
   type McpInstallInput,
   type McpRemoveInput,
@@ -55,8 +64,22 @@ function errorResponse(error: unknown): Response {
  * Checking the Host header blocks DNS-rebinding pages from reading the API.
  */
 function isLocalRequest(request: Request): boolean {
-  const host = new URL(request.url).hostname;
-  return LOCAL_HOSTS.has(host) || LOCAL_HOSTS.has(`[${host}]`);
+  const isLocal = (host: string) => LOCAL_HOSTS.has(host) || LOCAL_HOSTS.has(`[${host}]`);
+  if (!isLocal(new URL(request.url).hostname)) return false;
+  // A web page on another site can still send "simple" cross-site requests (a form
+  // POST) to localhost with the right Host header. Browsers mark those with Origin
+  // and Sec-Fetch-Site, so refuse them: only the app itself and non-browser clients
+  // (CLI scripts, tests, which send neither) may call the API.
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return false;
+  const origin = request.headers.get('origin');
+  if (origin && origin !== 'null') {
+    try {
+      return isLocal(new URL(origin).hostname);
+    } catch {
+      return false;
+    }
+  }
+  return origin !== 'null';
 }
 
 async function readJson<T>(request: Request): Promise<T> {
@@ -84,6 +107,28 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       }
       if (request.method === 'POST' && route === 'export') {
         return json(await exportCommand(env, await readJson<ExportInput>(request)));
+      }
+      if (request.method === 'POST' && route === 'import') {
+        let form: FormData;
+        try {
+          form = await request.formData();
+        } catch {
+          throw new UsageError('Send the export as a multipart form with one or more "file" fields.');
+        }
+        const parts = await Promise.all(
+          form
+            .getAll('file')
+            .filter((f): f is File => typeof f !== 'string')
+            .map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })),
+        );
+        return json(await importCommand(env, { parts }));
+      }
+      if (request.method === 'GET' && route === 'links') return json(await linksCommand(env));
+      if (request.method === 'POST' && route === 'link') {
+        return json(await linkCommand(env, await readJson<LinkInput>(request)));
+      }
+      if (request.method === 'POST' && route === 'unlink') {
+        return json(await unlinkCommand(env, (await readJson<{ key?: string }>(request)).key));
       }
       if (request.method === 'GET' && route === 'mcp') return json(await mcpListCommand(env));
       if (request.method === 'POST' && route === 'mcp/add') {

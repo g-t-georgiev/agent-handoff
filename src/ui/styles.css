@@ -475,3 +475,28 @@ code {
     justify-content: flex-start;
   }
 }
+
+.import {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 8px;
+}
+
+.import button,
+.links .meta button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+
+.links .export {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.links .export .meta {
+  flex-basis: 100%;
+  margin: 0;
+}

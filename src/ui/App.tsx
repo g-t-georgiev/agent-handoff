@@ -12,6 +12,7 @@ import {
   type SessionDetail,
 } from './api.ts';
 import { AgentsPanel } from './AgentsPanel.tsx';
+import { ImportButton, LinkControls } from './ClaudeAi.tsx';
 import { McpPanel } from './McpPanel.tsx';
 
 type View = 'sessions' | 'agents' | 'mcp';
@@ -182,6 +183,7 @@ export function App() {
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [connections, setConnections] = useState<McpConnection[]>();
   const [statusError, setStatusError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   // The view lives in the URL hash so a reload or a bookmark keeps it.
   const [view, setViewState] = useState<View>(viewFromHash);
   const setView = (next: View) => {
@@ -240,6 +242,12 @@ export function App() {
             MCP servers
           </button>
         </nav>
+        <ImportButton
+          onImported={(message) => {
+            setNotice(message);
+            load();
+          }}
+        />
         <button type="button" onClick={load}>
           Rescan
         </button>
@@ -247,6 +255,7 @@ export function App() {
       <AgentBar agents={agents} />
       {view !== 'agents' ? <ConnectBanner count={connectable} onOpen={() => setView('agents')} /> : null}
       {error ? <p className="error">Could not reach the local API: {error}</p> : null}
+      {notice ? <p className="done">{notice}</p> : null}
       {view === 'agents' ? <AgentsPanel connections={connections} error={statusError} onChanged={loadStatus} /> : null}
       {view === 'mcp' ? <McpPanel agents={agents} onChanged={loadStatus} /> : null}
       {view === 'sessions' ? (
@@ -262,6 +271,14 @@ export function App() {
           {project ? (
             <section className="detail">
               <h2>{project.name}</h2>
+              <LinkControls
+                project={project}
+                folders={projects?.filter((p) => p.path) ?? []}
+                onChanged={() => {
+                  setSelectedKey(undefined);
+                  load();
+                }}
+              />
               <ExportPanel project={project} chosen={chosen} />
               {project.notes.length ? (
                 <p className="meta">Notes: {project.notes.map((n) => n.name).join(', ')}</p>

@@ -121,6 +121,16 @@ export const AGENTS: readonly AgentDefinition[] = [
     mcpConfigs: (env) => [userMcp(path.join(env.homeDir, '.gemini', 'settings.json'), 'json-mcpServers')],
   },
   {
+    id: 'claude-ai',
+    name: 'claude.ai (imported export)',
+    kind: 'web',
+    // Connectors in claude.ai settings reach remote MCP servers only; there is no local config to write.
+    mcpClient: false,
+    // Present once a data export has been imported with `agent-handoff import`.
+    probes: (env) => [v(path.join(env.dataDir, 'claude-ai'))],
+    sessionStore: (env) => path.join(env.dataDir, 'claude-ai'),
+  },
+  {
     id: 'meshy',
     name: 'Meshy',
     kind: 'desktop',

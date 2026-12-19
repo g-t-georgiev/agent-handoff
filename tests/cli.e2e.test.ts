@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { describe, expect, it } from 'vite-plus/test';
+import { PROJECT_UUID, sampleZip, writeClaudeCodeSession } from './claude-ai-export.ts';
 
 const HOME = path.resolve('tests/fixtures/home');
 const MAIN = path.resolve('src/cli/main.ts');
@@ -104,6 +105,35 @@ describe('agent-handoff CLI', () => {
       run('uninstall', '--apply');
       expect(run('status')).toMatchObject([{ agent: 'codex', state: 'not-connected' }]);
       expect(await fs.readFile(path.join(home, '.codex', 'config.toml'), 'utf8')).toBe('');
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('imports a claude.ai export, links it to a folder and exports one bundle', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-claude-ai-e2e-'));
+    try {
+      const zip = path.join(home, 'data.zip');
+      await fs.writeFile(zip, sampleZip());
+      const folder = path.join(home, 'racing-game');
+      await fs.mkdir(folder);
+      await writeClaudeCodeSession(home, folder);
+      const run = (...args: string[]) => {
+        const result = spawnSync('bun', [MAIN, '--home', home, ...args, '--json'], { encoding: 'utf8' });
+        expect(result.status, result.stderr).toBe(0);
+        return JSON.parse(result.stdout);
+      };
+      expect(run('import', zip)).toMatchObject({ conversations: 2, projects: 1 });
+      const key = `claude-ai:${PROJECT_UUID}`;
+      run('link', key, folder);
+      expect(run('link')).toEqual([{ key, folder }]);
+      const out = path.join(home, 'out');
+      const result = run('export', '--project', key, '--out', out);
+      expect(result.projects).toMatchObject([{ name: 'racing-game', sessionCount: 2 }]);
+      const files = result.projects[0].files as string[];
+      expect(files).toContain('notes/claude-ai-instructions.md');
+      run('unlink', key);
+      expect(run('link')).toEqual([]);
     } finally {
       await fs.rm(home, { recursive: true, force: true });
     }

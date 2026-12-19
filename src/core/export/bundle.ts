@@ -9,7 +9,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { listProjects, readSession } from '../discovery.ts';
+import { findProject, listProjects, readSession } from '../discovery.ts';
 import type { Environment } from '../env.ts';
 import { redact } from '../redact.ts';
 import type { ProjectGroup, SessionDetail } from '../types.ts';
@@ -144,10 +144,13 @@ function renderHandoverTemplate(project: ProjectGroup): string {
 
 function renderStartHere(
   project: ProjectGroup,
-  sessionFiles: string[],
+  sessions: Array<{ file: string; agent: string }>,
   noteFiles: string[],
   generatedAt: string,
 ): string {
+  const sessionFiles = sessions.map((s) => s.file);
+  const fromWeb = sessions.filter((s) => s.agent === 'claude-ai').length;
+  const webNotes = noteFiles.filter((f) => f.startsWith('notes/claude-ai-'));
   const lines = [
     `# ${project.name}: agent handover`,
     '',
@@ -165,15 +168,34 @@ function renderStartHere(
     '',
     ...(project.path ? [`- **Path:** \`${project.path}\``] : []),
     `- **Agents:** ${project.agents.join(', ')}`,
-    `- **Sessions:** ${sessionFiles.length}`,
+    `- **Sessions:** ${sessionFiles.length}${fromWeb ? ` (${fromWeb} from claude.ai, marked below)` : ''}`,
+    ...(project.linked?.length
+      ? [`- **Linked claude.ai Projects:** ${project.linked.map((l) => `${l.name} (\`${l.key}\`)`).join(', ')}`]
+      : []),
     `- **Last activity:** ${project.updatedAt ?? 'unknown'}`,
     '',
   ];
-  if (noteFiles.length) {
-    lines.push('## Notes', '', ...noteFiles.map((f) => `- [${f}](${f})`), '');
+  if (webNotes.length) {
+    lines.push(
+      '## claude.ai Project instructions and documents',
+      '',
+      "From the claude.ai data export: the Project's custom instructions and its knowledge documents.",
+      '',
+      ...webNotes.map((f) => `- [${f}](${f})`),
+      '',
+    );
   }
-  if (sessionFiles.length) {
-    lines.push('## Sessions (newest first)', '', ...sessionFiles.map((f) => `- [${f}](${f})`), '');
+  const otherNotes = noteFiles.filter((f) => !webNotes.includes(f));
+  if (otherNotes.length) {
+    lines.push('## Notes', '', ...otherNotes.map((f) => `- [${f}](${f})`), '');
+  }
+  if (sessions.length) {
+    lines.push(
+      '## Sessions (newest first)',
+      '',
+      ...sessions.map((s) => `- [${s.file}](${s.file})${s.agent === 'claude-ai' ? ' (claude.ai web chat)' : ''}`),
+      '',
+    );
   }
   lines.push(
     '## Privacy',
@@ -190,9 +212,9 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
   const generatedAt = (options.now ?? new Date()).toISOString();
   const outDir = path.resolve(options.outDir);
   const all = await listProjects(env);
-  const wanted = new Set(options.projectKeys);
-  const selected = all.filter((p) => wanted.has(p.key));
-  const missing = options.projectKeys.filter((k) => !all.some((p) => p.key === k));
+  // A linked key (a claude.ai Project) exports the folder project it was merged into.
+  const selected = [...new Set(options.projectKeys.map((k) => findProject(all, k)).filter((p) => p !== undefined))];
+  const missing = options.projectKeys.filter((k) => !findProject(all, k));
   const sessionFilter = options.sessionIds ? new Set(options.sessionIds) : undefined;
 
   const usedDirs = new Set<string>();
@@ -244,7 +266,9 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
     if (project.notes.length) {
       await fs.mkdir(path.join(projectDir, 'notes'), { recursive: true });
       for (const note of project.notes) {
-        const file = `notes/${slugify(note.name.replace(/\.md$/i, ''), 'note')}.md`;
+        const base = slugify(note.name.replace(/\.md$/i, ''), 'note');
+        let file = `notes/${base}.md`;
+        for (let i = 2; noteFiles.includes(file); i++) file = `notes/${base}-${i}.md`;
         await fs.writeFile(path.join(projectDir, file), scrub(note.content), 'utf8');
         noteFiles.push(file);
         written.push(file);
@@ -260,10 +284,9 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
     }
     written.push('HANDOVER.md');
 
-    const sessionFiles = sessionEntries.map((s) => s.file);
     await fs.writeFile(
       path.join(projectDir, 'START_HERE.md'),
-      renderStartHere(project, sessionFiles, noteFiles, generatedAt),
+      renderStartHere(project, sessionEntries, noteFiles, generatedAt),
       'utf8',
     );
     written.push('START_HERE.md');
@@ -272,7 +295,13 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
       manifestVersion: MANIFEST_VERSION,
       generator: 'agent-handoff',
       generatedAt,
-      project: { key: project.key, name: project.name, path: project.path, agents: project.agents },
+      project: {
+        key: project.key,
+        name: project.name,
+        path: project.path,
+        agents: project.agents,
+        ...(project.linked?.length ? { linked: project.linked } : {}),
+      },
       sessions: sessionEntries,
       notes: noteFiles,
       redacted: scrubOn,

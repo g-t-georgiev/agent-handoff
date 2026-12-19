@@ -35,6 +35,8 @@ export function startServer(env: Environment, options: ServeOptions): string {
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: options.port,
+    // claude.ai exports are uploaded to POST /api/import; Bun's default limit is 128 MiB.
+    maxRequestBodySize: 2 * 1024 * 1024 * 1024,
     async fetch(request) {
       const apiResponse = await api(request);
       if (apiResponse) return apiResponse;

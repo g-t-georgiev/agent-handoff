@@ -14,6 +14,8 @@ export interface Environment {
   localAppDataDir: string;
   /** Claude Code's config directory: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
   claudeDir: string;
+  /** agent-handoff's own data: imported claude.ai exports and project links. `~/.agent-handoff`. */
+  dataDir: string;
 }
 
 /** Overrides accepted by {@link resolveEnvironment}. */
@@ -52,5 +54,5 @@ export function resolveEnvironment(options: EnvironmentOptions = {}): Environmen
     options.claudeDir ?? ((!homeOverridden && env.CLAUDE_CONFIG_DIR) || path.join(homeDir, '.claude')),
   );
 
-  return { homeDir, platform, appDataDir, localAppDataDir, claudeDir };
+  return { homeDir, platform, appDataDir, localAppDataDir, claudeDir, dataDir: path.join(homeDir, '.agent-handoff') };
 }

@@ -64,3 +64,53 @@ describe('MCP connection routes', () => {
     }
   });
 });
+
+describe('cross-site requests', () => {
+  it('refuses requests a web page on another site could send', async () => {
+    const post = (headers: Record<string, string>) =>
+      api(new Request('http://127.0.0.1:4317/api/mcp/install', { method: 'POST', body: '{"apply":true}', headers }));
+    expect((await post({ origin: 'https://evil.example' }))?.status).toBe(403);
+    expect((await post({ 'sec-fetch-site': 'cross-site' }))?.status).toBe(403);
+    expect((await post({ origin: 'null' }))?.status).toBe(403);
+    expect((await get('/api/projects', 'localhost:5173'))?.status).toBe(200);
+    const fromApp = await api(
+      new Request('http://127.0.0.1:4317/api/projects', { headers: { origin: 'http://localhost:5173' } }),
+    );
+    expect(fromApp?.status).toBe(200);
+  });
+});
+
+describe('claude.ai import and links', () => {
+  it('imports an uploaded export, then links and unlinks a project', async () => {
+    const { PROJECT_UUID, sampleZip, writeClaudeCodeSession } = await import('../../tests/claude-ai-export.ts');
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-api-import-'));
+    try {
+      const local = createApiHandler(resolveEnvironment({ homeDir: home, platform: 'linux' }));
+      const form = new FormData();
+      form.append('file', new File([new Uint8Array(sampleZip())], 'data.zip', { type: 'application/zip' }));
+      const imported = await local(new Request('http://localhost/api/import', { method: 'POST', body: form }));
+      expect(imported?.status).toBe(200);
+      expect(await imported!.json()).toMatchObject({ conversations: 2, projects: 1 });
+
+      const empty = await local(new Request('http://localhost/api/import', { method: 'POST', body: new FormData() }));
+      expect(empty?.status).toBe(400);
+
+      const folder = path.join(home, 'game');
+      await fs.mkdir(folder);
+      await writeClaudeCodeSession(home, folder);
+      const key = `claude-ai:${PROJECT_UUID}`;
+      const post = (route: string, body: unknown) =>
+        local(new Request(`http://localhost/api/${route}`, { method: 'POST', body: JSON.stringify(body) }));
+      expect((await post('link', { key, folder }))?.status).toBe(200);
+      expect((await post('link', { key: 'claude-ai:missing', folder }))?.status).toBe(404);
+      const projects = (await (await local(new Request('http://localhost/api/projects')))!.json()) as Array<{
+        linked?: unknown[];
+      }>;
+      expect(projects.filter((p) => p.linked)).toHaveLength(1);
+      expect((await post('unlink', { key }))?.status).toBe(200);
+      expect((await post('unlink', { key }))?.status).toBe(404);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+});

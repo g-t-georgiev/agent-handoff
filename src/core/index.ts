@@ -16,7 +16,17 @@ export {
 } from './bridge/bridge.ts';
 export { detectAgents } from './agents/detect.ts';
 export { AGENTS } from './agents/registry.ts';
-export { listProjects, listSessions, readSession } from './discovery.ts';
+export { findProject, listProjects, listSessions, readSession } from './discovery.ts';
+export {
+  claudeAiDir,
+  importClaudeExport,
+  InvalidExportError,
+  IMPORT_LIMITS,
+  type ExportPart,
+  type ImportResult,
+} from './claude-ai/import.ts';
+export { NO_PROJECT_KEY } from './adapters/claude-ai.ts';
+export { folderKey, linksFile, readLinks, removeLink, setLink } from './links.ts';
 export { resolveEnvironment, type Environment, type EnvironmentOptions } from './env.ts';
 export {
   exportBundle,
