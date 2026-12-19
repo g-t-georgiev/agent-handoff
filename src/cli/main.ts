@@ -54,7 +54,7 @@ import {
   formatSession,
 } from './format.ts';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const DEFAULT_PORT = 4317;
 
 const HELP = `agent-handoff ${VERSION}
