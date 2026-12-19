@@ -1,0 +1,56 @@
+# Guide: hand a project over to another account or agent
+
+Everything you need to move a project's context (what was decided, what is open, what comes next) from one agent or account to another. The [README](../README.md) has the full command reference.
+
+## 0. Before you start
+
+- **Claude Code deletes transcripts after 30 days** by default. For long projects, raise `cleanupPeriodDays` in `~/.claude/settings.json`, and export early.
+- **Close running Claude Code sessions** before exporting or connecting agents. Claude Code rewrites `~/.claude.json` while it runs.
+- **Transcripts are plain text and can hold secrets.** Exports redact likely secrets, but review a bundle before sharing it.
+
+## 1. Export what is on your computer
+
+```sh
+agent-handoff projects                              # find the project key
+agent-handoff export --project <key> --out <folder>
+```
+
+This covers Claude Code (CLI, IDE extensions, Claude Desktop's Code tab), Codex CLI and Gemini CLI. Each project gets a folder with `START_HERE.md`, `HANDOVER.md`, one transcript per session, the project's notes (such as Claude Code auto memory) and `manifest.json`.
+
+## 2. Add what is on claude.ai
+
+Web chats, Project instructions and Project knowledge live on Anthropic's servers.
+
+1. In claude.ai or Claude Desktop, open **Settings → Privacy → Export data**. The download link arrives by email and expires, so download it soon.
+2. `agent-handoff import <zip>` (several zips: pass them all at once).
+3. `agent-handoff link claude-ai:<uuid> <project folder>` so the export from step 1 also holds the Project's chats, instructions and documents.
+
+The export does not include uploaded files (only their names and extracted text) or artifact contents. Most exports do not record which Project a chat was in; those chats are listed under "claude.ai chats (no project)".
+
+## 3. Fill in the handover
+
+Ask an agent that knows the project, ideally one connected to agent-handoff over MCP (step 5), to fill in `HANDOVER.md`:
+
+```md
+Read START_HERE.md and HANDOVER.md in <bundle folder>. Using the transcripts,
+the notes, the repository and its Git state, fill in every section of
+HANDOVER.md: objective, current state, findings, decisions and why,
+approaches rejected, blockers, next steps, and dependencies on other work.
+Say what you could not verify instead of guessing. Do not change the project.
+```
+
+Also commit or push what is in progress. The latest commit is rarely the whole story: check `git status`, `git stash list` and unpushed branches.
+
+## 4. Set up the new account or agent
+
+1. Create the project in the new account, and connect the same repository and local folder.
+2. Copy the standing instructions: the claude.ai Project's custom instructions (in the bundle's `notes/claude-ai-instructions.md`), `CLAUDE.md` / `AGENTS.md`, and `.claude/` (skills, rules, agents).
+3. Add the bundle as project knowledge, or put it in the repository folder.
+4. Start with: "Read START_HERE.md, then HANDOVER.md, then check the repository before trusting either. List what is done, what is open and what conflicts."
+
+Never copy login files (`~/.claude/.credentials.json`, `~/.codex/auth.json` and the like) to another account. Two personal accounts cannot share a Project; only members of one Team or Enterprise organization can.
+
+## 5. Connect agents to each other and to Meshy
+
+- **agent-handoff for every agent:** `agent-handoff mcp install --apply` (or Connect on the app's **Agents** tab). Agents can then list projects, read sessions, export bundles and fill in handovers themselves.
+- **Meshy for every agent:** `agent-handoff mcp add meshy --url https://mcp.meshy.ai/mcp --apply`, then restart each agent and sign in to Meshy when it asks. In Claude Code, run `/mcp`, choose `meshy` and Authenticate. In Claude Desktop you can instead add `https://mcp.meshy.ai/mcp` under Customize → Connectors → Add custom connector. Meshy Desktop itself has no MCP server; the hosted one is what agents use.
