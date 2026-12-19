@@ -52,3 +52,11 @@ export {
   type MeshyTask,
   type MeshyTaskSummary,
 } from './meshy/client.ts';
+export {
+  prepareForClaudeAi,
+  prepareForClaudeCode,
+  PrepareConflictError,
+  type ClaudeAiPrepared,
+  type ClaudeCodePrepared,
+  type PrepareChange,
+} from './export/prepare.ts';

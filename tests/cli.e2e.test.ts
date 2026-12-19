@@ -166,6 +166,30 @@ describe('agent-handoff CLI', () => {
     }
   });
 
+  it('prepares a bundle for claude.ai and for Claude Code', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-prepare-e2e-'));
+    try {
+      const out = path.join(home, 'out');
+      const run = (...args: string[]) =>
+        spawnSync('bun', [MAIN, '--home', HOME, ...args, '--json'], { encoding: 'utf8' });
+      const exported = JSON.parse(run('export', '--project', '/home/dev/tools/telemetry', '--out', out).stdout);
+      const bundle = exported.projects[0].dir as string;
+      const forWeb = JSON.parse(run('prepare', bundle, '--for', 'claude-ai').stdout);
+      expect(forWeb).toMatchObject({ target: 'claude-ai', handoverIsTemplate: true });
+      expect(forWeb.outDir).toBe(`${bundle}-claude-ai`);
+      const project = path.join(home, 'project');
+      await fs.mkdir(project);
+      const dry = JSON.parse(run('prepare', bundle, '--for', 'claude-code', '--out', project).stdout);
+      expect(dry).toMatchObject({ applied: false });
+      await expect(fs.access(path.join(project, 'CLAUDE.md'))).rejects.toThrow();
+      expect(run('prepare', bundle, '--for', 'claude-code', '--out', project, '--apply').status).toBe(0);
+      expect(await fs.readFile(path.join(project, 'CLAUDE.md'), 'utf8')).toContain('@.handover/HANDOVER.md');
+      expect(run('prepare', bundle, '--for', 'gemini').status).toBe(2);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
   it('serves MCP over standard input/output', async () => {
     const transport = new StdioClientTransport({ command: 'bun', args: [MAIN, '--home', HOME, 'mcp', 'serve'] });
     const client = new Client({ name: 'e2e', version: '0' });

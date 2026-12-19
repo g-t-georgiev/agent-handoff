@@ -7,6 +7,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   importClaudeExport,
+  prepareForClaudeAi,
+  prepareForClaudeCode,
+  PrepareConflictError,
+  type ClaudeAiPrepared,
+  type ClaudeCodePrepared,
   InvalidExportError,
   readLinks,
   removeLink,
@@ -321,4 +326,48 @@ export async function unlinkCommand(
   const removed = await removeLink(env, key);
   if (!removed) throw new NotFoundError(`${key} is not linked.`);
   return { key, removed };
+}
+
+/** Input of the `prepare` command. */
+export interface PrepareInput {
+  /** A bundle folder written by `export`. */
+  bundle?: string;
+  /** `claude-ai` or `claude-code`; anything else is a usage error. */
+  target?: string;
+  /** claude.ai: a new or empty folder to write to (default: `<bundle>-claude-ai`). Claude Code: the project folder. */
+  out?: string;
+  /** Claude Code only: make the changes. Without it the command only reports them. */
+  apply?: boolean;
+}
+
+/**
+ * `prepare <bundle> --for claude-ai | claude-code`: turn a handover bundle into
+ * what a new Claude needs, since neither claude.ai nor Claude Code can import one.
+ */
+export async function prepareCommand(
+  input: PrepareInput,
+  cwd = process.cwd(),
+): Promise<({ target: 'claude-ai' } & ClaudeAiPrepared) | ({ target: 'claude-code' } & ClaudeCodePrepared)> {
+  if (!input.bundle)
+    throw new UsageError('Give the bundle folder, for example: prepare handoff-output/racing-game --for claude-ai');
+  const bundle = path.resolve(cwd, input.bundle);
+  try {
+    if (input.target === 'claude-ai') {
+      const out = path.resolve(cwd, input.out ?? `${bundle}-claude-ai`);
+      return { target: 'claude-ai', ...(await prepareForClaudeAi(bundle, out)) };
+    }
+    if (input.target === 'claude-code') {
+      if (!input.out)
+        throw new UsageError('Give the project folder: prepare <bundle> --for claude-code --out <folder>');
+      return {
+        target: 'claude-code',
+        ...(await prepareForClaudeCode(bundle, path.resolve(cwd, input.out), input.apply)),
+      };
+    }
+  } catch (error) {
+    if (error instanceof NotABundleError) throw new NotFoundError(error.message);
+    if (error instanceof PrepareConflictError) throw new UsageError(error.message);
+    throw error;
+  }
+  throw new UsageError('Use --for claude-ai or --for claude-code.');
 }

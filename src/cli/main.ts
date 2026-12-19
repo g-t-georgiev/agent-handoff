@@ -24,6 +24,7 @@ import {
   meshyTasksCommand,
   MESHY_KEY_ENV,
   NotFoundError,
+  prepareCommand,
   projectsCommand,
   readExportParts,
   sessionCommand,
@@ -42,6 +43,7 @@ import {
   formatMcpStatus,
   formatMeshyBalance,
   formatMeshyTasks,
+  formatPrepare,
   formatProjects,
   formatSession,
 } from './format.ts';
@@ -64,6 +66,10 @@ Commands:
       --session <id>       Session id to export (repeatable)
       --out <dir>          Output directory (default: ./handoff-output)
       --no-redact          Keep likely secrets instead of redacting them
+  prepare <bundle>       Turn an exported bundle into a new Claude's starting point
+      --for claude-ai      Instructions to paste and knowledge files to upload (--out: new folder)
+      --for claude-code    Copy into <folder>/.handover/ and import it from CLAUDE.md
+                           (--out <folder>; a dry run unless --apply)
   import <zip>...        Import a claude.ai data export (Settings > Privacy > Export data)
   link [<key> <folder>]  Join a claude.ai Project with a local folder's project; no arguments lists links
   unlink <key>           Undo a link
@@ -150,6 +156,7 @@ async function main(argv: string[]): Promise<number> {
         'claude-dir': { type: 'string' },
         bin: { type: 'string' },
         type: { type: 'string' },
+        for: { type: 'string' },
         since: { type: 'string' },
         limit: { type: 'string' },
         project: { type: 'string', multiple: true },
@@ -216,6 +223,17 @@ async function main(argv: string[]): Promise<number> {
             redact: values.redact,
           }),
           formatExport,
+        );
+        return 0;
+      case 'prepare':
+        print(
+          await prepareCommand({
+            ...(rest[0] ? { bundle: rest[0] } : {}),
+            ...(values.for ? { target: values.for } : {}),
+            ...(values.out ? { out: values.out } : {}),
+            apply: values.apply,
+          }),
+          formatPrepare,
         );
         return 0;
       case 'import':

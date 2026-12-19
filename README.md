@@ -91,6 +91,24 @@ bun run cli -- --help                          # every option
 
 A project key or session id comes from the `projects` output.
 
+### Starting a new Claude from a bundle
+
+Neither claude.ai nor Claude Code can import a bundle directly, so `prepare` turns one into what each needs:
+
+```sh
+# A new claude.ai Project (in another account, for example)
+agent-handoff prepare handoff-output/racing-game --for claude-ai
+# -> handoff-output/racing-game-claude-ai/: PROJECT_INSTRUCTIONS.md to paste,
+#    knowledge/ to upload, HOW_TO_IMPORT.md with the steps
+
+# Claude Code on another machine or in another clone
+agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game          # preview
+agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game --apply  # write
+# -> copies the bundle into .handover/ and adds a block to CLAUDE.md that imports .handover/HANDOVER.md
+```
+
+Fill in `HANDOVER.md` first: it is what the new Claude reads first. In the app, **Prepare for a new claude.ai Project** appears after an export. The Claude Code variant backs up `CLAUDE.md` and keeps an older `.handover/` aside; consider adding `.handover/` to the project's `.gitignore`.
+
 ### claude.ai Projects
 
 claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff reads them from the account's data export:
