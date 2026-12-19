@@ -199,6 +199,17 @@ agent-handoff meshy run meshy-requests.json --apply --max-credits 120 --out mesh
 
 An agent connected to agent-handoff writes `meshy-requests.json` from a project's handover with the `meshy_brief` MCP prompt (text-to-3d, image-to-3d, remesh, retexture, rigging). `--apply` needs `--max-credits`; the run stops before spending when the estimate is over the cap or the balance, or when an input file is missing. It waits for each task and saves the results like `meshy export`. Local models (GLB, glTF, FBX, OBJ, STL up to 100 MB; rigging GLB only) are sent as data URIs: Meshy has no other upload for its API.
 
+**Meshy → Meshy** (another account; spends that account's credits):
+
+```powershell
+$env:MESHY_TARGET_API_KEY = "msy_..."                            # the account to bring models into
+agent-handoff meshy import meshy-export                          # preview: remesh each saved GLB, 5 credits each
+agent-handoff meshy import meshy-export --mode recreate          # or run each prompt again, 20 to 35 each
+agent-handoff meshy import meshy-export --apply --max-credits 50 --out meshy-moved
+```
+
+Meshy has no transfer between accounts: re-hosting re-processes the same shape, recreating makes a new model from the same prompt. History, likes and credits do not move.
+
 The catalog (`CATALOG.md` for people and agents, `catalog.json` with every task's full input) is what other agents read and what `meshy import` uses to bring models into another account. The app's **Meshy** tab shows credits and tasks and exports the catalog. Downloads go to Meshy's signed links without the key.
 
 ### Connecting agents to MCP servers

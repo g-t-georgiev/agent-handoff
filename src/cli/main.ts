@@ -22,6 +22,7 @@ import {
   mcpUninstallCommand,
   meshyBalanceCommand,
   meshyExportCommand,
+  meshyImportCommand,
   meshyRunCommand,
   meshyTasksCommand,
   MESHY_KEY_ENV,
@@ -45,6 +46,7 @@ import {
   formatMcpStatus,
   formatMeshyBalance,
   formatMeshyExport,
+  formatMeshyImport,
   formatMeshyRun,
   formatMeshyTasks,
   formatPrepare,
@@ -134,6 +136,10 @@ Commands:
       --as retexture       10 credits, new textures from --prompt <text>
       --as rigging         5 credits, a rigged character (.glb only)
                            (a preview unless --apply --max-credits <n> --out <dir>)
+  meshy import <catalog> Bring a meshy export into the account whose key is in MESHY_TARGET_API_KEY
+      --mode rehost        Remesh each saved GLB, 5 credits each (default)
+      --mode recreate      Run each saved prompt again, 20 to 35 credits each, a new result
+                           (a preview unless --apply --max-credits <n> --out <dir>)
       --type <type>        Only this task type (text-to-3d, image-to-3d, remesh, rig, ...)
       --since <date>       Only tasks created since this date
       --limit <n>          At most n tasks
@@ -211,6 +217,7 @@ async function main(argv: string[]): Promise<number> {
         as: { type: 'string' },
         prompt: { type: 'string' },
         from: { type: 'string' },
+        mode: { type: 'string' },
         sessions: { type: 'boolean', default: false },
         memory: { type: 'boolean', default: false },
         port: { type: 'string' },
@@ -415,8 +422,31 @@ async function main(argv: string[]): Promise<number> {
           );
           return 0;
         }
-        if (sub !== 'tasks')
-          throw new UsageError('Use "meshy balance", "tasks", "export", "run", "create" or "upload".');
+        if (sub === 'import') {
+          if (values['max-credits'] !== undefined && !/^\d+$/.test(values['max-credits'])) {
+            throw new UsageError('--max-credits must be a whole number.');
+          }
+          print(
+            await meshyImportCommand(
+              {
+                ...(rest[1] ? { catalog: rest[1] } : {}),
+                ...(values.mode ? { mode: values.mode } : {}),
+                apply: values.apply,
+                ...(values['max-credits'] !== undefined ? { maxCredits: Number(values['max-credits']) } : {}),
+                ...(values.out ? { out: values.out } : {}),
+                linksOnly: values['links-only'],
+              },
+              undefined,
+              undefined,
+              (message) => process.stderr.write(`${message}\n`),
+            ),
+            formatMeshyImport,
+          );
+          return 0;
+        }
+        if (sub !== 'tasks') {
+          throw new UsageError('Use "meshy balance", "tasks", "export", "run", "create", "upload" or "import".');
+        }
         print(
           await meshyTasksCommand({
             ...(values.type ? { type: values.type } : {}),

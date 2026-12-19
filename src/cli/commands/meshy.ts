@@ -8,21 +8,34 @@ import {
   type MeshyClient,
   type MeshyTaskSummary,
 } from '../../core/meshy/client.ts';
-import { exportMeshyCatalog, MeshyExportConflictError, type MeshyExportResult } from '../../core/meshy/export.ts';
+import {
+  exportMeshyCatalog,
+  MeshyExportConflictError,
+  readMeshyCatalog,
+  type MeshyExportResult,
+} from '../../core/meshy/export.ts';
+import { catalogToSpec, type ImportMode, type ImportSkip } from '../../core/meshy/import.ts';
 import path from 'node:path';
 import { MeshySpecError, readSpec, runMeshySpec, type MeshyRunResult, type MeshySpec } from '../../core/meshy/run.ts';
 import { UsageError } from './errors.ts';
 
 /** Environment variable holding the Meshy API key. */
 export const MESHY_KEY_ENV = 'MESHY_API_KEY';
+/** Environment variable holding the key of the account `meshy import` brings models into. */
+export const MESHY_TARGET_KEY_ENV = 'MESHY_TARGET_API_KEY';
 /** Environment variable overriding Meshy's API root, for a local mock in tests. */
 export const MESHY_BASE_ENV = 'MESHY_API_BASE';
 
 /** Builds a client from the environment. Bad configuration is a usage error. */
-export function meshyFromEnv(env: Record<string, string | undefined> = process.env): MeshyClient {
+export function meshyFromEnv(
+  env: Record<string, string | undefined> = process.env,
+  keyVariable = MESHY_KEY_ENV,
+): MeshyClient {
+  if (!env[keyVariable]?.trim())
+    throw new UsageError(`Set ${keyVariable} to a Meshy API key (meshy.ai/developers/keys).`);
   try {
     return createMeshyClient({
-      apiKey: env[MESHY_KEY_ENV] ?? '',
+      apiKey: env[keyVariable] ?? '',
       ...(env[MESHY_BASE_ENV] ? { baseUrl: env[MESHY_BASE_ENV] } : {}),
     });
   } catch (error) {
@@ -176,6 +189,54 @@ export async function meshyRunCommand(
       linksOnly: input.linksOnly === true,
       ...(onProgress ? { onProgress } : {}),
     });
+  } catch (error) {
+    if (error instanceof MeshySpecError) throw new UsageError(error.message);
+    throw error;
+  }
+}
+
+/** Input of `meshy import`. */
+export interface MeshyImportInput {
+  /** A catalog folder written by `meshy export` (or a bundle's meshy/). */
+  catalog?: string;
+  /** rehost (default): remesh each saved GLB, 5 credits. recreate: run each prompt again, 20 to 35 credits. */
+  mode?: string;
+  apply?: boolean;
+  maxCredits?: number;
+  out?: string;
+  linksOnly?: boolean;
+}
+
+/**
+ * `meshy import <catalog>`: bring an exported catalog's models into the account
+ * whose key is in MESHY_TARGET_API_KEY. A preview unless --apply --max-credits.
+ */
+export async function meshyImportCommand(
+  input: MeshyImportInput,
+  client = meshyFromEnv(process.env, MESHY_TARGET_KEY_ENV),
+  cwd = process.cwd(),
+  onProgress?: (message: string) => void,
+): Promise<MeshyRunResult & { mode: ImportMode; skipped: ImportSkip[] }> {
+  if (!input.catalog) throw new UsageError('Give the catalog folder, for example: meshy import meshy-export');
+  const mode = (input.mode ?? 'rehost') as ImportMode;
+  if (mode !== 'rehost' && mode !== 'recreate') throw new UsageError('--mode must be rehost or recreate.');
+  const dir = path.resolve(cwd, input.catalog);
+  const catalog = await readMeshyCatalog(dir);
+  if (!catalog) throw new UsageError(`${dir} holds no Meshy catalog (catalog.json from meshy export).`);
+  const { spec, skipped } = catalogToSpec(catalog, mode);
+  if (spec.tasks.length === 0) {
+    return { applied: false, tasks: [], estimatedCredits: 0, mode, skipped };
+  }
+  try {
+    const result = await runMeshySpec(client, spec, {
+      baseDir: dir,
+      apply: input.apply === true,
+      ...(input.maxCredits !== undefined ? { maxCredits: input.maxCredits } : {}),
+      ...(input.out ? { outDir: path.resolve(cwd, input.out) } : {}),
+      linksOnly: input.linksOnly === true,
+      ...(onProgress ? { onProgress } : {}),
+    });
+    return { ...result, mode, skipped };
   } catch (error) {
     if (error instanceof MeshySpecError) throw new UsageError(error.message);
     throw error;
