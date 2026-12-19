@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type { MeshyExportResult } from '../core/meshy/export.ts';
+import type { ImportSkip } from '../core/meshy/import.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
   AgentInfo,
@@ -245,4 +246,13 @@ export function formatMeshyRun(result: MeshyRunResult): string {
     lines.push(`Results saved to ${result.saved.outDir} (${result.saved.downloaded} files). See CATALOG.md there.`);
   }
   return lines.join('\n');
+}
+
+/** Formats the `meshy import` result. */
+export function formatMeshyImport(result: MeshyRunResult & { mode: string; skipped: ImportSkip[] }): string {
+  return [
+    `Mode: ${result.mode}`,
+    ...(result.tasks.length ? [formatMeshyRun(result)] : ['Nothing to bring over.']),
+    ...result.skipped.map((s) => `skipped  ${s.id}: ${s.reason}`),
+  ].join('\n');
 }
