@@ -5,7 +5,15 @@
 
 import path from 'node:path';
 import {
+  applyMcpPlan,
   detectAgents,
+  listMcp,
+  planMcpAdd,
+  validateSpec,
+  type McpApplyResult,
+  type McpChange,
+  type McpConfigState,
+  type McpServerSpec,
   exportBundle,
   listProjects,
   readSession,
@@ -69,4 +77,36 @@ export async function exportCommand(env: Environment, input: ExportInput, cwd = 
   });
   if (result.missing.length) throw new NotFoundError(`Unknown project: ${result.missing.join(', ')}`);
   return result;
+}
+
+/** `mcp list`: the MCP servers each installed agent is configured with. */
+export function mcpListCommand(env: Environment): Promise<McpConfigState[]> {
+  return listMcp(env);
+}
+
+/** Input of the `mcp add` command. */
+export interface McpAddInput {
+  spec?: McpServerSpec;
+  /** Agent ids. Every installed MCP client when omitted. */
+  agents?: string[];
+  /** Write the changes. Without it the command only reports what it would do. */
+  apply?: boolean;
+}
+
+/** Result of the `mcp add` command. */
+export interface McpAddResult {
+  applied: boolean;
+  changes: McpChange[];
+  result?: McpApplyResult;
+}
+
+/** `mcp add`: add one MCP server to chosen agents. A dry run unless `apply` is set. */
+export async function mcpAddCommand(env: Environment, input: McpAddInput): Promise<McpAddResult> {
+  if (!input.spec) throw new UsageError('A server is required: a name and either --url or --command.');
+  const problem = validateSpec(input.spec);
+  if (problem) throw new UsageError(problem);
+  const changes = await planMcpAdd(env, input.spec, input.agents);
+  if (changes.length === 0) throw new NotFoundError('No matching MCP client agents were found on this computer.');
+  if (!input.apply) return { applied: false, changes };
+  return { applied: true, changes, result: await applyMcpPlan(changes) };
 }

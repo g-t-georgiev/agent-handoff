@@ -71,7 +71,19 @@ bun run cli -- export --session <id> --session <id>
 bun run cli -- --help                          # every option
 ```
 
-A project key or session id comes from the `projects` output. Wrap keys with spaces in quotes.
+A project key or session id comes from the `projects` output.
+
+### Connecting agents to MCP servers
+
+agent-handoff can add one MCP server to every installed agent at once, each in its own config format. For example, to give all your agents Meshy's 3D tools:
+
+```sh
+bun run cli -- mcp list                                              # what each agent has now
+bun run cli -- mcp add meshy --url https://mcp.meshy.ai/mcp          # preview the changes
+bun run cli -- mcp add meshy --url https://mcp.meshy.ai/mcp --apply  # write them
+```
+
+Use `--agent <id>` to pick agents, and `--header "Authorization: Bearer ..."` for servers that take an API key instead of a sign-in. Every changed file is backed up next to itself first, and an existing entry is never replaced. Restart the agents afterwards. In the app, the same thing is on the **MCP servers** tab. Wrap keys with spaces in quotes.
 
 ## Developing
 

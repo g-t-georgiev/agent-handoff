@@ -283,3 +283,68 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+  margin-left: 24px;
+}
+
+.tabs button {
+  border: 1px solid transparent;
+  background: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+
+.tabs button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mcp h2:not(:first-child) {
+  margin-top: 24px;
+}
+
+.mcp-states li {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 2px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.mcp-states .path {
+  grid-column: 1 / -1;
+}
+
+.agents-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+}
+
+.agents-pick label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.export select {
+  font: inherit;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.export.actions {
+  border-bottom: none;
+  padding-bottom: 0;
+}

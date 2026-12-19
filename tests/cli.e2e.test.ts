@@ -53,6 +53,24 @@ describe('agent-handoff CLI', () => {
     }
   });
 
+  it('adds an MCP server as a dry run, then for real', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-mcp-'));
+    try {
+      await fs.mkdir(path.join(home, '.cursor'));
+      const run = (...args: string[]) =>
+        spawnSync('bun', [MAIN, '--home', home, 'mcp', ...args, '--json'], { encoding: 'utf8' });
+      const dry = JSON.parse(run('add', 'meshy', '--url', 'https://mcp.meshy.ai/mcp').stdout);
+      expect(dry).toMatchObject({ applied: false, changes: [{ agent: 'cursor', status: 'create' }] });
+      await expect(fs.access(path.join(home, '.cursor', 'mcp.json'))).rejects.toThrow();
+
+      run('add', 'meshy', '--url', 'https://mcp.meshy.ai/mcp', '--apply');
+      const list = JSON.parse(run('list').stdout);
+      expect(list).toMatchObject([{ agent: 'cursor', servers: ['meshy'] }]);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
   it('uses exit codes for bad usage and unknown ids', () => {
     expect(cli('frobnicate').code).toBe(2);
     expect(cli('export').code).toBe(2);

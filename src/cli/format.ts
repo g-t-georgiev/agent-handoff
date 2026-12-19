@@ -1,6 +1,7 @@
 // Human-readable output for the terminal. `--json` bypasses all of this.
 
-import type { AgentInfo, ExportResult, ProjectGroup, SessionDetail } from '../core/index.ts';
+import type { McpAddResult } from './commands/index.ts';
+import type { AgentInfo, ExportResult, McpConfigState, ProjectGroup, SessionDetail } from '../core/index.ts';
 
 function date(iso?: string): string {
   return iso ? iso.slice(0, 16).replace('T', ' ') : '-';
@@ -50,4 +51,34 @@ export function formatExport(result: ExportResult): string {
     return `${p.name}: ${p.sessionCount} sessions → ${p.dir}${redacted ? ` (${redacted} secrets redacted)` : ''}`;
   });
   return lines.join('\n');
+}
+
+/** Formats the `mcp list` result. */
+export function formatMcpList(states: McpConfigState[]): string {
+  if (states.length === 0) return 'No installed agent with an MCP config was found.';
+  return states
+    .map((s) => {
+      const what = s.error
+        ? `error: ${s.error}`
+        : s.servers.length
+          ? s.servers.join(', ')
+          : s.exists
+            ? '(none)'
+            : '(no file yet)';
+      return `${s.agentName}: ${what}
+  ${s.path}`;
+    })
+    .join('\n');
+}
+
+/** Formats the `mcp add` result. */
+export function formatMcpAdd(result: McpAddResult): string {
+  const rows = result.changes.map(
+    (c) => `${c.status.padEnd(11)} ${c.agentName}: ${c.message}${c.path ? `\n            ${c.path}` : ''}`,
+  );
+  const backups = result.result?.written.filter((w) => w.backup).map((w) => `backup      ${w.backup}`) ?? [];
+  const footer = result.applied
+    ? `Wrote ${result.result?.written.length ?? 0} file(s). Restart the agents to load the server.`
+    : 'Dry run: nothing was written. Add --apply to make these changes.';
+  return [...rows, ...backups, footer].join('\n');
 }
