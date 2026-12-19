@@ -33,11 +33,56 @@ The CLI is the source of truth. The UI and the tests call the same command funct
 
 ```sh
 bun install
-bun run cli -- --help        # the headless CLI
-bun run dev                   # API server and UI together
-bun run test                  # tests
-bun run check                 # format, lint and type check
 ```
+
+Run this once after cloning, and again after pulling changes that touch `package.json`.
+
+## Using it
+
+There are two ways to use agent-handoff. Both read the same data on your computer and write the same bundles.
+
+### The app (browser UI)
+
+```sh
+bun run start
+```
+
+This builds the UI and starts the app at **http://127.0.0.1:4317**. Open that address in your browser. Press `Ctrl+C` in the terminal to stop it.
+
+In the app:
+
+1. The bar at the top shows which agents were found on this computer. Hover over one to see where it was found.
+2. The left column lists your projects. Each one is a folder that agent sessions ran in, newest first.
+3. Pick a project to see its sessions. Click a session to read its transcript.
+4. Tick the sessions you want, or none for all of them. Choose an output folder and press **Export**.
+
+The export folder gets one subfolder per project. Open its `START_HERE.md` first. To pass the project on, give the folder to the next agent and ask it to read `START_HERE.md` and fill in `HANDOVER.md`.
+
+### The command line
+
+The CLI does everything the app does, and it is what scripts and other agents should use. Add `--json` to any command for machine-readable output.
+
+```sh
+bun run cli -- agents                          # which agents are installed
+bun run cli -- projects                        # projects and their sessions, with keys and ids
+bun run cli -- session <session id>            # read one session
+bun run cli -- export --project <key> --out ./handoff-output
+bun run cli -- export --session <id> --session <id>
+bun run cli -- --help                          # every option
+```
+
+A project key or session id comes from the `projects` output. Wrap keys with spaces in quotes.
+
+## Developing
+
+```sh
+bun run dev       # API on :4317 and the UI with hot reload on http://localhost:5173
+bun run test      # unit and end-to-end tests
+bun run check     # format, lint and type check
+bun run build     # production build of the UI into dist/ui
+```
+
+During development, use http://localhost:5173, not :4317. The page reloads when you edit the UI, and the API restarts when you edit the CLI or core.
 
 ## Docs
 
