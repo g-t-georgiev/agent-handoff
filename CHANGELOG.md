@@ -18,7 +18,7 @@ The first release.
 
 ### Connecting agents
 
-- agent-handoff as an MCP server, with `handover` and `meshy_brief` prompts (#7, #19). `mcp serve --http` lets claude.ai, ChatGPT and the Gemini app connect through a tunnel you run, with OAuth sign-in approved by a code in your terminal and read-only tools by default (#27).
+- agent-handoff as an MCP server, with `handover` and `meshy_brief` prompts (#7, #19). A live link for claude.ai, ChatGPT and the Gemini app: `agent-handoff tunnel` (Tailscale Funnel, or Cloudflare) puts a message and file exchange online, with OAuth sign-in approved by a code in your terminal; `send`, `inbox` and `share` are your side of it. Remote agents reach only the exchange (#27).
 - Add MCP servers such as Meshy's to every installed agent, and connect or disconnect agent-handoff from the app (#5, #8).
 
 ### Meshy

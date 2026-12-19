@@ -1,44 +1,68 @@
-// `agent-handoff tunnel`: finds a tunnel tool the user has installed and says
-// exactly how to run it in front of `mcp serve --http`. It never starts a
-// tunnel itself: that makes the endpoint reachable from the internet, which is
-// the user's decision.
+// `agent-handoff tunnel`: puts the exchange (`mcp serve --http`) on a public
+// https address with one command, for claude.ai, ChatGPT and the Gemini app.
+//
+// Recommended: Tailscale Funnel. TLS ends on this computer (Tailscale relays
+// encrypted traffic it cannot read), the address is stable, and it is free.
+// It needs a Tailscale account. Without an account, Cloudflare's quick tunnel
+// works too, but TLS ends at Cloudflare and the address changes every run.
+// The local server listens on 127.0.0.1 only; nothing is served as plain HTTP
+// to the internet.
 
 import fs from 'node:fs';
 import path from 'node:path';
 
-export type TunnelTool = 'cloudflared' | 'tailscale' | 'ngrok';
+export type TunnelTool = 'tailscale' | 'cloudflared';
 
-export interface TunnelOption {
+export interface TunnelChoice {
   tool: TunnelTool;
-  installed: boolean;
-  /** Path of the executable, when found. */
-  path?: string;
-  /** Command that exposes the local port. */
-  command: string;
-  /** What the public URL looks like. */
+  recommended: boolean;
+  /** Where TLS ends, which says who could read the traffic. */
+  encryption: string;
+  account: string;
   url: string;
-  notes: string[];
+  install: { windows: string; macos: string; linux: string };
 }
 
-export interface TunnelResult {
-  port: number;
-  options: TunnelOption[];
-  warning: string;
-}
+export const TUNNELS: TunnelChoice[] = [
+  {
+    tool: 'tailscale',
+    recommended: true,
+    encryption: 'TLS ends on this computer; Tailscale relays traffic it cannot read.',
+    account: 'Free Tailscale account; Funnel is switched on once when first used.',
+    url: 'https://<computer>.<tailnet>.ts.net, the same every time.',
+    install: {
+      windows: 'winget install --id Tailscale.Tailscale',
+      macos: 'brew install --cask tailscale',
+      linux: 'curl -fsSL https://tailscale.com/install.sh | sh',
+    },
+  },
+  {
+    tool: 'cloudflared',
+    recommended: false,
+    encryption: 'Encrypted to Cloudflare, where TLS ends; Cloudflare could read the traffic.',
+    account: 'No account.',
+    url: 'https://<random words>.trycloudflare.com, new every run (add the connector again each time).',
+    install: {
+      windows: 'winget install --id Cloudflare.cloudflared',
+      macos: 'brew install cloudflared',
+      linux: 'see https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/',
+    },
+  },
+];
 
 /** Finds an executable on PATH (with Windows' PATHEXT). */
 export function findExecutable(
   name: string,
   env: Record<string, string | undefined> = process.env,
-  platform = process.platform,
+  platform: NodeJS.Platform = process.platform,
 ): string | undefined {
   const dirs = (env.PATH ?? env.Path ?? '').split(platform === 'win32' ? ';' : ':').filter(Boolean);
+  if (platform === 'win32' && name === 'tailscale') dirs.push('C:\\Program Files\\Tailscale');
+  if (platform === 'win32' && name === 'cloudflared') dirs.push('C:\\Program Files (x86)\\cloudflared');
   const exts = platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : [''];
   for (const dir of dirs) {
     for (const ext of exts) {
-      const candidate = path.join(dir, name + ext.toLowerCase());
-      const upper = path.join(dir, name + ext);
-      for (const file of new Set([candidate, upper])) {
+      for (const file of new Set([path.join(dir, name + ext.toLowerCase()), path.join(dir, name + ext)])) {
         try {
           if (fs.statSync(file).isFile()) return file;
         } catch {
@@ -50,30 +74,42 @@ export function findExecutable(
   return undefined;
 }
 
-export function tunnelCommand(port: number, env: Record<string, string | undefined> = process.env): TunnelResult {
-  const local = `http://127.0.0.1:${port}`;
-  const option = (tool: TunnelTool, command: string, url: string, notes: string[]): TunnelOption => {
-    const found = findExecutable(tool, env);
-    return { tool, installed: Boolean(found), ...(found ? { path: found } : {}), command, url, notes };
-  };
-  return {
-    port,
-    warning:
-      'A tunnel makes agent-handoff reachable from the internet. Only signed-in clients can read anything, ' +
-      'and only after you type the approval code from this terminal, but stop the tunnel when you are done.',
-    options: [
-      option('cloudflared', `cloudflared tunnel --url ${local}`, 'https://<random words>.trycloudflare.com', [
-        'Free, no account. The URL changes every run, so the connector must be added again each time.',
-        'Quick tunnels do not carry server-sent events; agent-handoff answers with plain JSON, so that is fine.',
-      ]),
-      option('tailscale', `tailscale funnel ${port}`, 'https://<machine>.<tailnet>.ts.net', [
-        'Needs a Tailscale account with MagicDNS and HTTPS certificates; the URL stays the same.',
-        'Funnel listens publicly on port 443 and forwards to this port.',
-      ]),
-      option('ngrok', `ngrok http ${port}`, 'https://<your-name>.ngrok-free.app', [
-        'Needs a free ngrok account; the free plan gives one stable domain.',
-        'Free plans show a warning page once in the browser when you approve; API calls are not affected.',
-      ]),
-    ],
-  };
+export const installHint = (tool: TunnelTool, platform: NodeJS.Platform = process.platform) => {
+  const choice = TUNNELS.find((t) => t.tool === tool)!;
+  return platform === 'win32'
+    ? choice.install.windows
+    : platform === 'darwin'
+      ? choice.install.macos
+      : choice.install.linux;
+};
+
+/**
+ * The https origin of this computer on its tailnet, from `tailscale status --json`.
+ * Throws with what to do when Tailscale is not running or not signed in.
+ */
+export function tailscaleUrl(statusJson: string): string {
+  let status: { BackendState?: string; Self?: { DNSName?: string } };
+  try {
+    status = JSON.parse(statusJson) as typeof status;
+  } catch {
+    throw new Error('Could not read `tailscale status --json`.');
+  }
+  if (status.BackendState !== 'Running') {
+    throw new Error(
+      `Tailscale is ${status.BackendState ?? 'not running'}: open Tailscale and sign in, then try again.`,
+    );
+  }
+  const name = status.Self?.DNSName?.replace(/\.$/, '');
+  if (!name) throw new Error('Tailscale has no DNS name for this computer: turn on MagicDNS in the admin console.');
+  return `https://${name}`;
+}
+
+/** The quick tunnel address cloudflared prints, if this output holds it. */
+export function cloudflaredUrl(output: string): string | undefined {
+  return /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(output)?.[0];
+}
+
+/** What `agent-handoff tunnel --list` shows. */
+export function tunnelChoices(env: Record<string, string | undefined> = process.env) {
+  return TUNNELS.map((t) => ({ ...t, installed: Boolean(findExecutable(t.tool, env)) }));
 }

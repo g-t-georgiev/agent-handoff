@@ -129,25 +129,54 @@ Rows are where the work is, columns where it goes. **Live** means an MCP connect
 - **Gemini web app history:** Google Takeout gives single turns without conversation ids, answers as HTML, and changes its format without notice; Gems are not exported. Ask Gemini to summarise the work into a file and add it to the handover.
 - **Claude Desktop Cowork:** sessions run remotely and have no local files or export.
 - **Meshy exact copies between accounts:** Meshy has no transfer API. Re-hosting re-processes the GLB; history, likes and credits stay behind.
-- **Live connection to claude.ai, ChatGPT or the Gemini app** needs a tunnel you run: see "Live link" below. agent-handoff never opens one itself.
+- **Live connection to claude.ai, ChatGPT or the Gemini app** is a message and file exchange, not remote access: see "Live link" below. `agent-handoff tunnel` starts it.
 - **Import into any chat app:** none of claude.ai, ChatGPT or Gemini has an import API, so `prepare` writes files you paste and upload.
 
-## Live link for claude.ai, ChatGPT and the Gemini app
+## Live link: an exchange for claude.ai, ChatGPT and the Gemini app
 
-Web apps can't start a program on your computer. They connect to an MCP server at a public **https** address, from their own servers. agent-handoff can serve MCP over HTTP; a tunnel you run gives it that public address.
+Web apps can't start a program on your computer. They connect to an MCP server at a public **https** address. The live link gives them an **exchange**: a mailbox and file drop in its own folder (`~/.agent-handoff/exchange/<channel>/`). Agents post instructions and replies, and put and get files. That is all a remote agent can reach. It cannot list projects, read sessions or touch any other file on your computer.
 
-1. **Start a tunnel** (see `agent-handoff tunnel` for the one you have installed). With Cloudflare, no account needed: `cloudflared tunnel --url http://127.0.0.1:8765`. It prints `https://<words>.trycloudflare.com`.
-2. **Start the server with that address:** `agent-handoff mcp serve --http --public-url https://<words>.trycloudflare.com`. It prints the connector URL, `https://<words>.trycloudflare.com/mcp`. Tools are read-only (list agents, list projects, read sessions, read handovers); add `--allow-write` for export_handover and write_handover.
+You decide what goes in:
+
+- `agent-handoff send <channel> "<message>"` posts as you.
+- `agent-handoff share <file or bundle> --channel <channel>` publishes a file or a handover bundle. Text files are redacted on the way in; a bundle goes in as a zip.
+- `agent-handoff inbox [<channel>]` shows what agents posted. Local agents read and post through the same tools over the local MCP server (`mcp install`).
+
+**Put it online with one command:**
+
+1. Install Tailscale once (`winget install --id Tailscale.Tailscale`), open it and sign in with a free account.
+2. Run `agent-handoff tunnel`. It starts the exchange on 127.0.0.1 and Tailscale Funnel in front of it, then prints the connector URL, `https://<computer>.<tailnet>.ts.net/mcp`. The first time, Tailscale may print a link to switch Funnel on for your tailnet. Ctrl+C stops both.
 3. **Add the connector:**
-   - **claude.ai:** Settings → Connectors → Add custom connector, paste the connector URL, leave OAuth on automatic. Any plan; Free allows one custom connector. On Team and Enterprise, an Owner adds it. claude.ai then also offers it in the Claude desktop and mobile apps.
-   - **ChatGPT:** on chatgpt.com/plugins choose + → Add custom MCP server (older accounts: Settings → Apps → Advanced → Developer mode first), paste the connector URL, choose OAuth. Available on web; OpenAI's pages disagree on whether Plus and Pro or only Business/Enterprise/Edu get it, so check your account.
-   - **Gemini app:** custom MCP apps can be added by URL on gemini.google.com for personal accounts in the US (18+, English, activity on). Google does not publish its sign-in redirect; if the sign-in page says the redirect host is not allowed, restart with `--allow-redirect-host <that host>`.
-4. **Approve the sign-in.** A page opens asking for a code. The code appears only in the terminal running `mcp serve --http`; type it in. Nothing is granted without it, and five wrong codes cancel the request.
-5. When you are done, stop the tunnel (Ctrl+C). `agent-handoff mcp revoke` signs every connector out.
+   - **claude.ai:** Settings → Connectors → Add custom connector, paste the URL, leave OAuth on automatic. Any plan; Free allows one custom connector. On Team and Enterprise, an Owner adds it. It then also works in the Claude desktop and mobile apps.
+   - **ChatGPT:** on chatgpt.com/plugins choose + → Add custom MCP server (older accounts: Settings → Apps → Advanced → Developer mode first), paste the URL, choose OAuth. Web only. OpenAI's pages disagree on whether Plus and Pro or only Business/Enterprise/Edu have it.
+   - **Gemini app:** custom MCP apps can be added by URL on gemini.google.com for personal accounts in the US (18+, English, activity on). Google doesn't publish its sign-in redirect; if the sign-in page refuses it, restart with `--allow-redirect-host <host>`.
+4. **Approve the sign-in.** A page asks for a code that appears only in the terminal running the tunnel. Nothing is granted without it, and five wrong codes cancel the request. `agent-handoff mcp revoke` signs every connector out.
+5. Tell the agent which channel to use, e.g. "Read the racing-game channel in agent-handoff and do what the latest message asks."
 
-**Safety:** results are redacted again before they leave, the server answers only its own address and the tunnel's, sign-in uses OAuth 2.1 with PKCE, tokens are stored only as hashes in `~/.agent-handoff/mcp-http/oauth.json` (readable by you only), requests are rate limited, and each request is logged in `~/.agent-handoff/mcp-http/requests.log` (path, status, client, tool; never contents or tokens). Quick tunnel addresses change on every run, so re-add the connector each time; Tailscale Funnel and ngrok give a stable address.
+**Which tunnel, and why:**
 
-For Claude Code, Codex or scripts that can send a header, set `AGENT_HANDOFF_MCP_TOKEN` to a random value of at least 32 characters before starting the server, and send `Authorization: Bearer <value>`. ChatGPT does not accept static tokens; claude.ai does (Advanced settings → headers). The stdio server (`mcp install`) remains the simpler choice for local agents.
+|            | Tailscale Funnel (default)                                  | Cloudflare quick tunnel (`--via cloudflared`) |
+| ---------- | ----------------------------------------------------------- | --------------------------------------------- |
+| Encryption | TLS ends on your computer; Tailscale can't read the traffic | TLS ends at Cloudflare, which could read it   |
+| Account    | Free Tailscale account                                      | None                                          |
+| Address    | Stable: add the connector once                              | New every run: add it again each time         |
+| Cost       | Free (personal plan)                                        | Free                                          |
+| Windows    | `winget install --id Tailscale.Tailscale`, sign in          | `winget install --id Cloudflare.cloudflared`  |
+
+ngrok works with `mcp serve --http --public-url <its URL>`, but TLS ends at ngrok and it needs an account, so it isn't built in. `agent-handoff tunnel list` shows what is installed.
+
+**Safety:**
+
+- The server listens on 127.0.0.1 only, and nothing is served as plain HTTP to the internet.
+- Sign-in uses OAuth 2.1 with PKCE, approved by the terminal code. Tokens are stored only as hashes in `~/.agent-handoff/mcp-http/oauth.json`, readable by you alone.
+- The server answers only its own address and the tunnel's.
+- Requests are rate limited and logged in `~/.agent-handoff/mcp-http/requests.log` (path, status, client, tool; never contents or tokens).
+- Exchange limits:
+  - Files are capped at 25 MB each and 500 MB per channel, and allowed only as text, Markdown, JSON, CSV, YAML, zip, PDF, images or 3D models.
+  - File names are cleaned and files are never overwritten.
+  - Text going out is redacted again.
+
+For Claude Code, Codex or scripts that can send a header, set `AGENT_HANDOFF_MCP_TOKEN` to a random value of at least 32 characters before starting, and send `Authorization: Bearer <value>`. claude.ai accepts this too (custom headers); ChatGPT doesn't.
 
 ## 5. Connect agents to each other and to Meshy
 

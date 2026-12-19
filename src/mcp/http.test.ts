@@ -143,27 +143,48 @@ describe('mcp serve --http', () => {
     );
   });
 
-  it('signs in with DCR, PKCE and the terminal code, then serves read-only tools', async () => {
+  it('signs in with DCR, PKCE and the terminal code, then offers only the exchange', async () => {
     const h = make();
     const { access_token } = await signIn(h);
     const client = await mcpClient(h, access_token);
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(tools).toEqual(['list_agents', 'list_projects', 'read_handover', 'read_session']);
-    const projects = await client.callTool({ name: 'list_projects', arguments: {} });
-    expect(JSON.stringify(projects)).toContain('racing-game');
+    expect(tools).toEqual([
+      'ack_message',
+      'get_file',
+      'list_channels',
+      'list_files',
+      'post_message',
+      'put_file',
+      'read_messages',
+    ]);
+    // Nothing that reads this computer.
+    const refused = await client.callTool({ name: 'list_projects', arguments: {} });
+    expect(refused.isError).toBe(true);
+
+    const posted = await client.callTool({
+      name: 'post_message',
+      arguments: {
+        channel: 'racing-game',
+        text: 'Model the drift car; key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789',
+      },
+    });
+    expect(JSON.stringify(posted)).toContain('\\"from\\": \\"Claude\\"');
+    expect(JSON.stringify(posted)).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
+    await client.callTool({
+      name: 'put_file',
+      arguments: { channel: 'racing-game', name: '../../escape.md', text: '# Specs' },
+    });
+    const files = await client.callTool({ name: 'list_files', arguments: { channel: 'racing-game' } });
+    expect(JSON.stringify(files)).toContain('escape.md');
+    await expect(fs.stat(path.join(dataDir, 'escape.md'))).rejects.toThrow();
+    const read = await client.callTool({ name: 'read_messages', arguments: { channel: 'racing-game' } });
+    expect(JSON.stringify(read)).toContain('[REDACTED:');
+    expect(JSON.stringify(read)).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
     await client.close();
     const log = await fs.readFile(path.join(dataDir, 'mcp-http', 'requests.log'), 'utf8');
-    expect(log).toContain('"tool":"list_projects"');
+    expect(log).toContain('"tool":"post_message"');
     expect(log).not.toContain(access_token);
-  });
-
-  it('offers the write tools only with --allow-write', async () => {
-    const h = make({ allowWrite: true });
-    const client = await mcpClient(h, (await signIn(h)).access_token);
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(
-      expect.arrayContaining(['export_handover', 'write_handover']),
-    );
-    await client.close();
+    expect(log).not.toContain('drift car');
   });
 
   it('refuses wrong codes, reused codes, bad verifiers and rotated refresh tokens', async () => {

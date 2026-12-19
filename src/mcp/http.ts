@@ -11,7 +11,8 @@
 //   2. Rate limits per client and for the sign-in routes.
 //   3. Bearer tokens on /mcp: OAuth (oauth.ts) or a static token from the
 //      AGENT_HANDOFF_MCP_TOKEN environment variable.
-//   4. Read-only tools unless --allow-write; every result redacted again.
+//   4. Only the exchange tools (core/exchange): messages and files in their
+//      own folder. Nothing that reads this computer; text going out redacted.
 //   5. Every request logged locally (method, path, status, client, tool; never
 //      bodies, tokens or query strings).
 
@@ -37,7 +38,6 @@ export interface HttpServerOptions {
   host?: string;
   /** The tunnel's https origin, e.g. https://abc.trycloudflare.com. */
   publicUrl?: string;
-  allowWrite?: boolean;
   /** Static bearer token (from AGENT_HANDOFF_MCP_TOKEN). */
   staticToken?: string;
   /** Extra redirect hosts for OAuth clients. */
@@ -127,17 +127,23 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
       headers: { 'content-type': 'application/json', ...headers },
     });
 
-  async function authenticate(request: Request): Promise<{ clientId: string } | undefined> {
+  async function authenticate(request: Request): Promise<{ clientId: string; clientName: string } | undefined> {
     const header = request.headers.get('authorization') ?? '';
     if (!header.startsWith('Bearer ')) return undefined;
     const presented = header.slice(7).trim();
     if (!presented) return undefined;
-    if (staticHash && timingSafeEqual(sha256(presented), staticHash)) return { clientId: 'static-token' };
+    if (staticHash && timingSafeEqual(sha256(presented), staticHash)) {
+      return { clientId: 'static-token', clientName: 'token client' };
+    }
     const info = await oauth.verify(presented);
-    return info ? { clientId: info.clientId } : undefined;
+    return info ? { clientId: info.clientId, clientName: info.clientName } : undefined;
   }
 
-  async function serveMcp(request: Request, clientId: string): Promise<{ response: Response; tool?: string }> {
+  async function serveMcp(
+    request: Request,
+    clientId: string,
+    clientName: string,
+  ): Promise<{ response: Response; tool?: string }> {
     let body: unknown;
     let tool: string | undefined;
     if (request.method === 'POST') {
@@ -153,8 +159,8 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
     }
     // Stateless: a new server and transport per request, as the SDK recommends without sessions.
     const server = createHandoffMcpServer(options.env, options.version, options.cwd, {
-      remote: true,
-      allowWrite: options.allowWrite === true,
+      mode: 'remote',
+      from: clientName,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);
@@ -200,7 +206,7 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
             clientId = who.clientId;
             const wait = mcpLimit.take(who.clientId);
             if (wait) return plain(429, 'Too many requests.', { 'retry-after': String(wait) });
-            const served = await serveMcp(request, who.clientId);
+            const served = await serveMcp(request, who.clientId, who.clientName);
             tool = served.tool;
             return served.response;
           }

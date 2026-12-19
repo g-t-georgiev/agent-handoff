@@ -254,15 +254,17 @@ agent-handoff never edits an agent's config on its own. Every change comes from 
 
 The `handover` prompt tells an agent how to fill in a bundle's `HANDOVER.md`. From a terminal, `handover read <dir>` and `handover write <dir> --file <md>` do the same as the last two tools.
 
-### Live link for claude.ai and ChatGPT
+### Live link: an exchange for claude.ai, ChatGPT and the Gemini app
 
 ```powershell
-agent-handoff tunnel                                             # which tunnel tool you have, and its command
-cloudflared tunnel --url http://127.0.0.1:8765                  # prints https://<words>.trycloudflare.com
-agent-handoff mcp serve --http --public-url https://<words>.trycloudflare.com
+winget install --id Tailscale.Tailscale                          # once; open it and sign in
+agent-handoff tunnel                                             # prints https://<computer>.<tailnet>.ts.net/mcp
+agent-handoff send racing-game "Model the drift car from specs.md"
+agent-handoff share docs\specs.md --channel racing-game          # text redacted; bundles go in as a zip
+agent-handoff inbox racing-game                                  # replies and files from the agents
 ```
 
-Add `https://<words>.trycloudflare.com/mcp` as a custom connector in claude.ai or ChatGPT and type the code the terminal shows on the sign-in page. Read-only unless `--allow-write`. See the guide's "Live link" section for the details and the safety measures.
+Add the printed URL as a custom connector in claude.ai or ChatGPT, and type the code the terminal shows on the sign-in page. Remote agents get only the exchange: messages and the files you share. They can't read sessions or any other file. See the guide's "Live link" section.
 
 ## Developing
 

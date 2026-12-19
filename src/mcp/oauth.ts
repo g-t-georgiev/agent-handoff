@@ -114,6 +114,8 @@ interface IssuedCode {
 /** What a valid bearer token grants. */
 export interface TokenInfo {
   clientId: string;
+  /** The client's own name (e.g. Claude, ChatGPT), shown on its messages. */
+  clientName: string;
   scope: string;
   expiresAt: number;
 }
@@ -231,7 +233,13 @@ export class OAuthServer {
     if (!record || record.kind !== 'access') return undefined;
     if (record.expires_at <= this.now() / 1000) return undefined;
     if (record.resource !== this.options.resource) return undefined;
-    return { clientId: record.client_id, scope: record.scope, expiresAt: record.expires_at };
+    const client = this.state.clients[record.client_id];
+    return {
+      clientId: record.client_id,
+      clientName: client?.client_name ?? record.client_id,
+      scope: record.scope,
+      expiresAt: record.expires_at,
+    };
   }
 
   /** Forgets every client and token: all connectors must sign in again. */
@@ -450,7 +458,7 @@ export class OAuthServer {
     return page(
       'Connect to agent-handoff',
       `<h1>Connect ${escapeHtml(name)} to agent-handoff?</h1>` +
-        `<p>${escapeHtml(name)} (returning to <b>${escapeHtml(host)}</b>) asks to read the projects, sessions and handovers on the computer running agent-handoff.</p>` +
+        `<p>${escapeHtml(name)} (returning to <b>${escapeHtml(host)}</b>) asks to use the agent-handoff exchange: read and post messages, and get and put files in the exchange folder. It cannot reach any other file on the computer.</p>` +
         `<p class="warn">Only approve if you started this connection yourself. Type the code shown in the terminal where <code>agent-handoff mcp serve --http</code> runs.</p>` +
         (message ? `<p><b>${escapeHtml(message)}</b></p>` : '') +
         `<form method="post" action="/authorize"><input type="hidden" name="request" value="${escapeHtml(pending.id)}">` +

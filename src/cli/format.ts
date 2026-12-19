@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type { MeshyExportResult } from '../core/meshy/export.ts';
-import type { TunnelResult } from './commands/tunnel.ts';
+import type { InboxResult } from './commands/exchange.ts';
+import type { TunnelChoice } from './commands/tunnel.ts';
 import type { ImportSkip } from '../core/meshy/import.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -259,24 +260,42 @@ export function formatMeshyImport(result: MeshyRunResult & { mode: string; skipp
   ].join('\n');
 }
 
-/** Formats `agent-handoff tunnel`. */
-export function formatTunnel(result: TunnelResult): string {
-  const lines = [
-    `To let claude.ai or ChatGPT reach agent-handoff, run one of these next to \`agent-handoff mcp serve --http --port ${result.port}\`:`,
-    '',
-  ];
-  for (const o of result.options) {
-    lines.push(`${o.installed ? '✓' : '·'} ${o.tool}${o.installed ? '' : ' (not installed)'}`);
-    lines.push(`    ${o.command}`);
-    lines.push(`    URL: ${o.url}`);
-    for (const note of o.notes) lines.push(`    ${note}`);
+/** Formats `agent-handoff tunnel list`. */
+export function formatTunnelChoices(choices: Array<TunnelChoice & { installed: boolean }>): string {
+  const lines: string[] = [];
+  for (const c of choices) {
+    lines.push(
+      `${c.installed ? '✓' : '·'} ${c.tool}${c.recommended ? ' (recommended)' : ''}${c.installed ? '' : ' (not installed)'}`,
+    );
+    lines.push(`    ${c.encryption}`, `    ${c.account}`, `    Address: ${c.url}`);
+    if (!c.installed)
+      lines.push(
+        `    Install: ${c.install[process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux']}`,
+      );
     lines.push('');
   }
   lines.push(
-    'Then restart the server with that URL, and add <URL>/mcp as a custom connector:',
-    `    agent-handoff mcp serve --http --port ${result.port} --public-url <URL>`,
-    '',
-    `Warning: ${result.warning}`,
+    'Start with: agent-handoff tunnel' +
+      (choices.find((c) => c.recommended && !c.installed) ? '   (or --via cloudflared)' : ''),
   );
+  return lines.join('\n');
+}
+
+/** Formats `agent-handoff inbox`. */
+export function formatInbox(result: InboxResult): string {
+  if (result.channels) {
+    if (!result.channels.length) return 'The exchange is empty. Post with: agent-handoff send <channel> "<message>"';
+    return result.channels
+      .map((c) => `${c.channel.padEnd(30)} ${c.messages} message(s), ${c.files} file(s)`)
+      .join('\n');
+  }
+  const lines = (result.messages ?? []).map(
+    (m) =>
+      `#${m.id} ${m.time.slice(0, 16).replace('T', ' ')} ${m.from}${m.replyTo ? ` (re #${m.replyTo})` : ''}${m.ackedBy ? ` [acked by ${m.ackedBy.join(', ')}]` : ''}\n  ${m.text.replace(/\n/g, '\n  ')}`,
+  );
+  if (!lines.length) lines.push('No messages.');
+  if (result.files?.length) {
+    lines.push('', 'Files:', ...result.files.map((f) => `  ${f.name} (${(f.bytes / 1024).toFixed(1)} KB)`));
+  }
   return lines.join('\n');
 }
