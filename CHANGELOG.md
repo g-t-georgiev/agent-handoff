@@ -23,7 +23,7 @@ The first release.
 
 ### Meshy
 
-- `meshy balance`, `meshy tasks` (#12), `meshy export` with downloads (#18), `meshy run` / `meshy upload` with a credit cap (#19), `meshy import` into another account (#20). The key is read from `MESHY_API_KEY` only.
+- `meshy balance`, `meshy tasks` (#12), `meshy export` with downloads and `--zip` (#18, #25), `meshy run` / `meshy upload` with a credit cap (#19), `meshy import` into another account (#20). The key is read from `MESHY_API_KEY` only.
 
 ### Distribution
 

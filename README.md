@@ -184,6 +184,7 @@ Both are read-only and cost no credits. Files from API tasks are kept by Meshy f
 ```powershell
 agent-handoff meshy export --out meshy-export               # catalog + GLB/FBX/USDZ + thumbnails
 agent-handoff meshy export --links-only --since 2026-12-01  # catalog with Meshy's links only
+agent-handoff meshy export --zip                            # also meshy-export.zip, one file to upload or hand over
 agent-handoff export --project <key> --meshy                # put the catalog into a handover bundle's meshy/
 ```
 

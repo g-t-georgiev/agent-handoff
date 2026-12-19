@@ -222,9 +222,10 @@ export function formatPrepare(result: PrepareResult): string {
 }
 
 /** Formats the `meshy export` result. */
-export function formatMeshyExport(result: MeshyExportResult): string {
+export function formatMeshyExport(result: MeshyExportResult & { zip?: string }): string {
   return [
     `Saved ${result.tasks} task(s) to ${result.outDir}: ${result.downloaded} file(s), ${(result.bytes / 1024 / 1024).toFixed(1)} MB.`,
+    ...(result.zip ? [`Zipped to ${result.zip}`] : []),
     ...result.problems.map((p) => `  not saved  ${p.id}: ${p.reason}`),
     'Open CATALOG.md there; catalog.json has each task’s full input.',
   ].join('\n');

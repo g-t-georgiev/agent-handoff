@@ -127,6 +127,7 @@ Commands:
       --out <dir>          New or empty folder (default: ./meshy-export)
       --formats <list>     glb,fbx,usdz (default), any others, or all
       --links-only         Keep Meshy's links only (they expire 3 days after a task)
+      --zip                Also write the catalog as <dir>.zip
   meshy run <spec.json>  Create Meshy models from a spec (see the meshy_brief MCP prompt). SPENDS CREDITS:
                            a preview with the credit estimate unless --apply --max-credits <n> --out <dir>;
                            waits for each task and saves the results like meshy export
@@ -393,6 +394,7 @@ async function main(argv: string[]): Promise<number> {
               ...(values.out ? { out: values.out } : {}),
               ...(values.formats ? { formats: values.formats } : {}),
               linksOnly: values['links-only'],
+              zip: values.zip,
             }),
             formatMeshyExport,
           );

@@ -77,3 +77,15 @@ describe('exportMeshyCatalog', () => {
     await expect(exportMeshyCatalog(client(), { outDir: out })).rejects.toThrow(/not empty/);
   });
 });
+
+describe('meshy export --zip', () => {
+  it('zips the catalog with its files next to the folder', async () => {
+    const { unzipSync } = await import('fflate');
+    const { meshyExportCommand } = await import('../../cli/commands/meshy.ts');
+    const result = await meshyExportCommand({ out: 'catalog', zip: true }, client(), dir);
+    expect(result.zip).toBe(path.join(dir, 'catalog.zip'));
+    const names = Object.keys(unzipSync(await fs.readFile(result.zip!)));
+    expect(names).toContain('catalog/catalog.json');
+    expect(names.filter((n) => n.endsWith('model.glb'))).toHaveLength(3);
+  });
+});

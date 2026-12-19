@@ -12,6 +12,7 @@ export function MeshyPanel() {
   const [out, setOut] = useState('meshy-export');
   const [since, setSince] = useState('');
   const [linksOnly, setLinksOnly] = useState(false);
+  const [zip, setZip] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
 
@@ -32,9 +33,9 @@ export function MeshyPanel() {
     setError(undefined);
     setDone(undefined);
     try {
-      const result = await runMeshyExport({ out, linksOnly, ...(since ? { since } : {}) });
+      const result = await runMeshyExport({ out, linksOnly, zip, ...(since ? { since } : {}) });
       setDone(
-        `Saved ${result.tasks} task(s) and ${result.downloaded} file(s) to ${result.outDir}.` +
+        `Saved ${result.tasks} task(s) and ${result.downloaded} file(s) to ${result.outDir}${result.zip ? ` and ${result.zip}` : ''}.` +
           (result.problems.length ? ` ${result.problems.length} file(s) could not be saved; see CATALOG.md.` : ''),
       );
     } catch (e) {
@@ -73,6 +74,10 @@ export function MeshyPanel() {
         <label className="check">
           <input type="checkbox" checked={linksOnly} onChange={(e) => setLinksOnly(e.target.checked)} />
           Links only (no downloads)
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={zip} onChange={(e) => setZip(e.target.checked)} />
+          Also make a .zip
         </label>
         <button type="button" disabled={busy} onClick={exportNow}>
           {busy ? 'Exporting…' : 'Export catalog'}
