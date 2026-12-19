@@ -147,15 +147,23 @@ export async function exportMeshyCatalog(client: MeshyClient, options: MeshyExpo
   const out = path.resolve(options.outDir);
   const entries = await fs.readdir(out).catch(() => []);
   if (entries.length) throw new MeshyExportConflictError(`${out} is not empty. Choose a new folder.`);
-  const now = options.now ?? new Date();
-  const doFetch = options.fetch ?? fetch;
-  const wanted = options.formats ?? DEFAULT_FORMATS;
   const tasks: MeshyTask[] = await client.listTasks({
     ...(options.type ? { type: options.type } : {}),
     ...(options.since ? { since: options.since } : {}),
     ...(options.limit ? { limit: options.limit } : {}),
   });
+  return saveMeshyTasks(tasks, options);
+}
 
+/** Writes a catalog of the given tasks into `options.outDir`, downloading their files unless `linksOnly`. */
+export async function saveMeshyTasks(
+  tasks: MeshyTask[],
+  options: Omit<MeshyExportOptions, keyof ListTasksOptions>,
+): Promise<MeshyExportResult> {
+  const out = path.resolve(options.outDir);
+  const now = options.now ?? new Date();
+  const doFetch = options.fetch ?? fetch;
+  const wanted = options.formats ?? DEFAULT_FORMATS;
   const result: MeshyExportResult = {
     outDir: out,
     catalog: path.join(out, 'catalog.json'),

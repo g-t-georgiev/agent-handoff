@@ -22,6 +22,7 @@ import {
   mcpUninstallCommand,
   meshyBalanceCommand,
   meshyExportCommand,
+  meshyRunCommand,
   meshyTasksCommand,
   MESHY_KEY_ENV,
   NotFoundError,
@@ -44,6 +45,7 @@ import {
   formatMcpStatus,
   formatMeshyBalance,
   formatMeshyExport,
+  formatMeshyRun,
   formatMeshyTasks,
   formatPrepare,
   formatProjects,
@@ -123,6 +125,15 @@ Commands:
       --out <dir>          New or empty folder (default: ./meshy-export)
       --formats <list>     glb,fbx,usdz (default), any others, or all
       --links-only         Keep Meshy's links only (they expire 3 days after a task)
+  meshy run <spec.json>  Create Meshy models from a spec (see the meshy_brief MCP prompt). SPENDS CREDITS:
+                           a preview with the credit estimate unless --apply --max-credits <n> --out <dir>;
+                           waits for each task and saves the results like meshy export
+  meshy create --from <spec.json>   The same
+  meshy upload <model>   Bring a local model (.glb, .fbx, .obj, .stl, .gltf; up to 100 MB) into Meshy
+      --as remesh          5 credits, keeps the model as it is (default)
+      --as retexture       10 credits, new textures from --prompt <text>
+      --as rigging         5 credits, a rigged character (.glb only)
+                           (a preview unless --apply --max-credits <n> --out <dir>)
       --type <type>        Only this task type (text-to-3d, image-to-3d, remesh, rig, ...)
       --since <date>       Only tasks created since this date
       --limit <n>          At most n tasks
@@ -196,6 +207,10 @@ async function main(argv: string[]): Promise<number> {
         meshy: { type: 'boolean', default: false },
         'links-only': { type: 'boolean', default: false },
         formats: { type: 'string' },
+        'max-credits': { type: 'string' },
+        as: { type: 'string' },
+        prompt: { type: 'string' },
+        from: { type: 'string' },
         sessions: { type: 'boolean', default: false },
         memory: { type: 'boolean', default: false },
         port: { type: 'string' },
@@ -376,7 +391,32 @@ async function main(argv: string[]): Promise<number> {
           );
           return 0;
         }
-        if (sub !== 'tasks') throw new UsageError('Use "meshy balance", "meshy tasks" or "meshy export".');
+        if (sub === 'run' || sub === 'create' || sub === 'upload') {
+          const target = sub === 'create' ? values.from : rest[1];
+          if (values['max-credits'] !== undefined && !/^\d+$/.test(values['max-credits'])) {
+            throw new UsageError('--max-credits must be a whole number.');
+          }
+          print(
+            await meshyRunCommand(
+              {
+                ...(sub === 'upload' ? (target ? { model: target } : {}) : target ? { spec: target } : {}),
+                ...(values.as ? { as: values.as } : {}),
+                ...(values.prompt ? { prompt: values.prompt } : {}),
+                apply: values.apply,
+                ...(values['max-credits'] !== undefined ? { maxCredits: Number(values['max-credits']) } : {}),
+                ...(values.out ? { out: values.out } : {}),
+                linksOnly: values['links-only'],
+              },
+              undefined,
+              undefined,
+              (message) => process.stderr.write(`${message}\n`),
+            ),
+            formatMeshyRun,
+          );
+          return 0;
+        }
+        if (sub !== 'tasks')
+          throw new UsageError('Use "meshy balance", "tasks", "export", "run", "create" or "upload".');
         print(
           await meshyTasksCommand({
             ...(values.type ? { type: values.type } : {}),

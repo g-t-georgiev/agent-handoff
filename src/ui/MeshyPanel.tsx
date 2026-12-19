@@ -79,6 +79,12 @@ export function MeshyPanel() {
         </button>
       </div>
       {done ? <p className="done">{done}</p> : null}
+      <p className="meta">
+        To create models or bring a model into Meshy, which spends credits, use the command line: it previews the credit
+        cost first and waits for Meshy to finish. <code>agent-handoff meshy upload car.glb</code>, or{' '}
+        <code>agent-handoff meshy run meshy-requests.json</code> (an agent writes that spec with the{' '}
+        <code>meshy_brief</code> MCP prompt).
+      </p>
       {tasks ? (
         tasks.length ? (
           <table className="tasks">

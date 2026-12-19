@@ -10,6 +10,7 @@ import {
 } from '../../core/meshy/client.ts';
 import { exportMeshyCatalog, MeshyExportConflictError, type MeshyExportResult } from '../../core/meshy/export.ts';
 import path from 'node:path';
+import { MeshySpecError, readSpec, runMeshySpec, type MeshyRunResult, type MeshySpec } from '../../core/meshy/run.ts';
 import { UsageError } from './errors.ts';
 
 /** Environment variable holding the Meshy API key. */
@@ -108,5 +109,75 @@ export async function meshyExportCommand(
     });
   } catch (error) {
     throw error instanceof MeshyExportConflictError ? new UsageError(error.message) : error;
+  }
+}
+
+/** Input of `meshy run` and `meshy upload`. */
+export interface MeshyRunInput {
+  /** `meshy run`: the spec file. */
+  spec?: string;
+  /** `meshy upload`: a local model to bring into Meshy. */
+  model?: string;
+  /** `meshy upload`: remesh (default, 5 credits), retexture (10, needs prompt) or rigging (5, GLB only). */
+  as?: string;
+  /** `meshy upload --as retexture`: the texture description. */
+  prompt?: string;
+  apply?: boolean;
+  maxCredits?: number;
+  out?: string;
+  linksOnly?: boolean;
+}
+
+/**
+ * `meshy run <spec>` and `meshy upload <model>`: plan Meshy tasks and, with
+ * --apply and --max-credits, run them and save the results. Spends credits.
+ */
+export async function meshyRunCommand(
+  input: MeshyRunInput,
+  client = meshyFromEnv(),
+  cwd = process.cwd(),
+  onProgress?: (message: string) => void,
+): Promise<MeshyRunResult> {
+  let spec: MeshySpec;
+  let baseDir = cwd;
+  try {
+    if (input.spec) {
+      const file = path.resolve(cwd, input.spec);
+      spec = await readSpec(file);
+      baseDir = path.dirname(file);
+    } else if (input.model) {
+      const as = input.as ?? 'remesh';
+      if (!['remesh', 'retexture', 'rigging'].includes(as))
+        throw new UsageError('--as must be remesh, retexture or rigging.');
+      if (as === 'retexture' && !input.prompt)
+        throw new UsageError('--as retexture needs --prompt, the texture description.');
+      spec = {
+        version: 1,
+        tasks: [
+          {
+            name: path.basename(input.model),
+            type: as as 'remesh' | 'retexture' | 'rigging',
+            model: input.model,
+            ...(input.prompt ? { prompt: input.prompt } : {}),
+          },
+        ],
+      };
+    } else {
+      throw new UsageError('Give a spec file (meshy run <spec.json>) or a model (meshy upload <file.glb>).');
+    }
+    if (input.maxCredits !== undefined && (!Number.isInteger(input.maxCredits) || input.maxCredits < 0)) {
+      throw new UsageError('--max-credits must be a whole number.');
+    }
+    return await runMeshySpec(client, spec, {
+      baseDir,
+      apply: input.apply === true,
+      ...(input.maxCredits !== undefined ? { maxCredits: input.maxCredits } : {}),
+      ...(input.out ? { outDir: path.resolve(cwd, input.out) } : {}),
+      linksOnly: input.linksOnly === true,
+      ...(onProgress ? { onProgress } : {}),
+    });
+  } catch (error) {
+    if (error instanceof MeshySpecError) throw new UsageError(error.message);
+    throw error;
   }
 }
