@@ -161,6 +161,33 @@ describe('agent-handoff CLI', () => {
       expect(refused.status).toBe(1);
       expect(refused.stdout).not.toContain('msy_bad');
       expect((await run('', 'meshy', 'balance')).status).toBe(2);
+      const out = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-meshy-e2e-'));
+      try {
+        const saved = await run(MOCK_KEY, 'meshy', 'export', '--out', path.join(out, 'catalog'), '--formats', 'glb');
+        expect(saved.status).toBe(0);
+        expect(JSON.parse(saved.stdout)).toMatchObject({ tasks: 3, downloaded: 6 });
+        const bundle = await run(
+          MOCK_KEY,
+          '--home',
+          HOME,
+          'export',
+          '--project',
+          '/home/dev/tools/telemetry',
+          '--out',
+          path.join(out, 'b'),
+          '--meshy',
+          '--links-only',
+        );
+        expect(bundle.status).toBe(0);
+        const dir = JSON.parse(bundle.stdout).projects[0].dir as string;
+        expect(JSON.parse(await fs.readFile(path.join(dir, 'manifest.json'), 'utf8')).meshy).toEqual({
+          catalog: 'meshy/catalog.json',
+          tasks: 3,
+        });
+        expect(await fs.readFile(path.join(dir, 'START_HERE.md'), 'utf8')).toContain('Meshy assets');
+      } finally {
+        await fs.rm(out, { recursive: true, force: true });
+      }
     } finally {
       await mock.close();
     }

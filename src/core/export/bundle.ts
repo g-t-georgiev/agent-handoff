@@ -55,6 +55,8 @@ export interface ExportedProject {
   redactions: Record<string, number>;
   /** The bundle as one zip, when asked for. */
   zip?: string;
+  /** The Meshy catalog added with `export --meshy`. */
+  meshy?: { tasks: number; downloaded: number; problems: number };
 }
 
 /** Result of {@link exportBundle}. */

@@ -14,10 +14,11 @@ import {
 } from './api.ts';
 import { AgentsPanel } from './AgentsPanel.tsx';
 import { ImportButton, LinkControls } from './ClaudeAi.tsx';
+import { MeshyPanel } from './MeshyPanel.tsx';
 import { McpPanel } from './McpPanel.tsx';
 
-type View = 'sessions' | 'agents' | 'mcp';
-const VIEWS: readonly View[] = ['sessions', 'agents', 'mcp'];
+type View = 'sessions' | 'agents' | 'mcp' | 'meshy';
+const VIEWS: readonly View[] = ['sessions', 'agents', 'mcp', 'meshy'];
 const BANNER_KEY = 'agent-handoff:connect-banner-dismissed';
 
 function viewFromHash(): View {
@@ -352,6 +353,9 @@ export function App() {
           <button type="button" className={view === 'mcp' ? 'active' : ''} onClick={() => setView('mcp')}>
             MCP servers
           </button>
+          <button type="button" className={view === 'meshy' ? 'active' : ''} onClick={() => setView('meshy')}>
+            Meshy
+          </button>
         </nav>
         <ImportButton
           onImported={(message) => {
@@ -369,6 +373,7 @@ export function App() {
       {notice ? <p className="done">{notice}</p> : null}
       {view === 'agents' ? <AgentsPanel connections={connections} error={statusError} onChanged={loadStatus} /> : null}
       {view === 'mcp' ? <McpPanel agents={agents} onChanged={loadStatus} /> : null}
+      {view === 'meshy' ? <MeshyPanel /> : null}
       {view === 'sessions' ? (
         <main className="layout">
           <aside>

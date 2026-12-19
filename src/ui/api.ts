@@ -8,6 +8,8 @@ import type {
   McpAddResult,
   McpInstallInput,
   McpRemoveInput,
+  MeshyExportInput,
+  MeshyTasksInput,
   PrepareInput,
   PrepareResult,
 } from '../cli/commands/index.ts';
@@ -18,6 +20,8 @@ import type {
   McpChange,
   McpConfigState,
   McpConnection,
+  MeshyExportResult,
+  MeshyTaskSummary,
   ProjectGroup,
   SessionDetail,
 } from '../core/index.ts';
@@ -101,6 +105,23 @@ export type {
   McpChange,
   McpConfigState,
   McpConnection,
+  MeshyExportResult,
+  MeshyTaskSummary,
   ProjectGroup,
   SessionDetail,
 };
+
+/** Same as `agent-handoff meshy balance`. */
+export const getMeshyBalance = () => request<{ balance?: number }>('/api/meshy/balance');
+
+/** Same as `agent-handoff meshy tasks`. */
+export const getMeshyTasks = (input: MeshyTasksInput = {}) => {
+  const q = new URLSearchParams();
+  if (input.type) q.set('type', input.type);
+  if (input.since) q.set('since', input.since);
+  if (input.limit) q.set('limit', String(input.limit));
+  return request<MeshyTaskSummary[]>(`/api/meshy/tasks?${q}`);
+};
+
+/** Same as `agent-handoff meshy export`. */
+export const runMeshyExport = (input: MeshyExportInput) => post<MeshyExportResult>('/api/meshy/export', input);

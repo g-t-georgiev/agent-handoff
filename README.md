@@ -179,7 +179,15 @@ agent-handoff meshy balance        # credits left
 agent-handoff meshy tasks --type text-to-3d --since 2026-12-01 --limit 20
 ```
 
-Both are read-only and cost no credits. Files from API tasks are kept by Meshy for 3 days after the task finishes, so list or export them soon.
+Both are read-only and cost no credits. Files from API tasks are kept by Meshy for 3 days after the task finishes, so save them soon:
+
+```powershell
+agent-handoff meshy export --out meshy-export               # catalog + GLB/FBX/USDZ + thumbnails
+agent-handoff meshy export --links-only --since 2026-12-01  # catalog with Meshy's links only
+agent-handoff export --project <key> --meshy                # put the catalog into a handover bundle's meshy/
+```
+
+The catalog (`CATALOG.md` for people and agents, `catalog.json` with every task's full input) is what other agents read and what `meshy import` uses to bring models into another account. The app's **Meshy** tab shows credits and tasks and exports the catalog. Downloads go to Meshy's signed links without the key.
 
 ### Connecting agents to MCP servers
 

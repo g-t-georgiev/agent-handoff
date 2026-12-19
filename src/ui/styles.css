@@ -500,3 +500,17 @@ code {
   flex-basis: 100%;
   margin: 0;
 }
+
+.meshy table.tasks {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+
+.meshy table.tasks th,
+.meshy table.tasks td {
+  text-align: left;
+  padding: 0.3em 0.5em;
+  border-bottom: 1px solid var(--border, #ddd);
+  vertical-align: top;
+}
