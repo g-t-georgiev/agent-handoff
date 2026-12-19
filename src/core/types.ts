@@ -90,4 +90,6 @@ export interface ProjectGroup {
   sessions: SessionSummary[];
   notes: ProjectNote[];
   updatedAt?: string;
+  /** Projects merged into this one by a link, such as a claude.ai Project linked to this folder. */
+  linked?: Array<{ key: string; name: string }>;
 }

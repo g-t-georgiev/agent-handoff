@@ -3,8 +3,16 @@
 // the server returns it as JSON, so the UI, the tests and scripts all go
 // through exactly the same code.
 
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  importClaudeExport,
+  InvalidExportError,
+  readLinks,
+  removeLink,
+  setLink,
+  type ExportPart,
+  type ImportResult,
   applyMcpPlan,
   detectAgents,
   listMcp,
@@ -231,4 +239,87 @@ export async function mcpRemoveCommand(env: Environment, input: McpRemoveInput):
 /** `mcp uninstall`: remove agent-handoff's own MCP server from agents. A dry run unless `apply` is set. */
 export function mcpUninstallCommand(env: Environment, input: McpInstallInput): Promise<McpAddResult> {
   return mcpRemoveCommand(env, { ...input, name: SELF_SERVER_NAME });
+}
+
+/** Input of the `import` command: the zips of one claude.ai data export. */
+export interface ImportInput {
+  parts: ExportPart[];
+}
+
+/**
+ * `import <zip>...`: copy a claude.ai data export (Settings → Privacy → Export data)
+ * into ~/.agent-handoff/claude-ai/<export date>/, after checking it is a safe,
+ * well-formed export. Its conversations and Projects then show up like any agent's.
+ */
+export async function importCommand(env: Environment, input: ImportInput): Promise<ImportResult> {
+  try {
+    return await importClaudeExport(env, input.parts ?? []);
+  } catch (error) {
+    throw error instanceof InvalidExportError ? new UsageError(error.message) : error;
+  }
+}
+
+/** Reads export zips from disk for {@link importCommand}. */
+export async function readExportParts(files: string[]): Promise<ExportPart[]> {
+  if (files.length === 0)
+    throw new UsageError('Give the export zip, for example: import ~/Downloads/data-2026-12-19.zip');
+  return Promise.all(
+    files.map(async (file) => {
+      try {
+        return { name: path.basename(file), data: new Uint8Array(await fs.readFile(file)) };
+      } catch {
+        throw new NotFoundError(`Cannot read ${file}`);
+      }
+    }),
+  );
+}
+
+/** One link between a project without a folder and a local folder. */
+export interface LinkInfo {
+  key: string;
+  folder: string;
+}
+
+/** `link` with no arguments: every stored link. */
+export async function linksCommand(env: Environment): Promise<LinkInfo[]> {
+  return Object.entries(await readLinks(env)).map(([key, folder]) => ({ key, folder }));
+}
+
+/** Input of the `link` command. */
+export interface LinkInput {
+  key?: string;
+  folder?: string;
+}
+
+/**
+ * `link <key> <folder>`: merge a claude.ai Project (or the claude.ai chats with no
+ * project) into the project of a local folder, so one handover holds the web chats,
+ * the Project's instructions and documents, and the folder's agent sessions.
+ */
+export async function linkCommand(env: Environment, input: LinkInput, cwd = process.cwd()): Promise<LinkInfo> {
+  if (!input.key?.startsWith('claude-ai:')) {
+    throw new UsageError('Give a claude.ai project key (from `projects`), for example: link claude-ai:<uuid> <folder>');
+  }
+  if (!input.folder) throw new UsageError('Give the folder to link the project to.');
+  const folder = path.resolve(cwd, input.folder);
+  const stat = await fs.stat(folder).catch(() => undefined);
+  if (!stat?.isDirectory()) throw new NotFoundError(`Not a folder: ${folder}`);
+  const known = await listProjects(env);
+  if (!known.some((p) => p.key === input.key || p.linked?.some((l) => l.key === input.key))) {
+    throw new NotFoundError(
+      `No claude.ai project with key ${input.key}. Import an export first, then see \`projects\`.`,
+    );
+  }
+  return { key: input.key, folder: await setLink(env, input.key, folder) };
+}
+
+/** `unlink <key>`: undo a link. The project shows up on its own again. */
+export async function unlinkCommand(
+  env: Environment,
+  key: string | undefined,
+): Promise<{ key: string; removed: boolean }> {
+  if (!key) throw new UsageError('Give the linked project key, for example: unlink claude-ai:<uuid>');
+  const removed = await removeLink(env, key);
+  if (!removed) throw new NotFoundError(`${key} is not linked.`);
+  return { key, removed };
 }

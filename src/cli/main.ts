@@ -11,6 +11,9 @@ import {
   exportCommand,
   handoverReadCommand,
   handoverWriteCommand,
+  importCommand,
+  linkCommand,
+  linksCommand,
   mcpAddCommand,
   mcpInstallCommand,
   mcpListCommand,
@@ -19,7 +22,9 @@ import {
   mcpUninstallCommand,
   NotFoundError,
   projectsCommand,
+  readExportParts,
   sessionCommand,
+  unlinkCommand,
   UsageError,
 } from './commands/index.ts';
 import {
@@ -27,6 +32,8 @@ import {
   formatExport,
   formatHandover,
   formatHandoverWrite,
+  formatImport,
+  formatLinks,
   formatMcpAdd,
   formatMcpList,
   formatMcpStatus,
@@ -52,6 +59,9 @@ Commands:
       --session <id>       Session id to export (repeatable)
       --out <dir>          Output directory (default: ./handoff-output)
       --no-redact          Keep likely secrets instead of redacting them
+  import <zip>...        Import a claude.ai data export (Settings > Privacy > Export data)
+  link [<key> <folder>]  Join a claude.ai Project with a local folder's project; no arguments lists links
+  unlink <key>           Undo a link
   handover read <dir>    Show a bundle's START_HERE.md and HANDOVER.md
   handover write <dir>   Replace a bundle's HANDOVER.md (old one backed up)
       --file <path>        Markdown to write; standard input when omitted
@@ -194,6 +204,20 @@ async function main(argv: string[]): Promise<number> {
           }),
           formatExport,
         );
+        return 0;
+      case 'import':
+        print(await importCommand(env, { parts: await readExportParts(rest) }), formatImport);
+        return 0;
+      case 'link': {
+        if (rest.length === 0) {
+          print(await linksCommand(env), formatLinks);
+          return 0;
+        }
+        print(await linkCommand(env, { key: rest[0], folder: rest[1] }), (l) => `Linked ${l.key} to ${l.folder}`);
+        return 0;
+      }
+      case 'unlink':
+        print(await unlinkCommand(env, rest[0]), (r) => `Unlinked ${r.key}`);
         return 0;
       case 'handover': {
         const [sub, dir] = rest;

@@ -8,7 +8,7 @@ Repository files only tell part of the story. The findings, decisions, blockers 
 
 Early development. The roadmap:
 
-1. **Discover.** Find sessions for installed agents and group them by project. Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI and Gemini CLI work today; Claude Desktop chats, the claude.ai export and Copilot CLI are next.
+1. **Discover.** Find sessions for installed agents and group them by project. Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI, Gemini CLI and claude.ai (from its data export) work today; Claude Desktop chats and Copilot CLI are next.
 2. **Export.** Write a handover bundle: Markdown documents plus `manifest.json`.
 3. **Bridge.** Detect installed agents and wire them together over MCP so they can share context live.
 
@@ -90,6 +90,33 @@ bun run cli -- --help                          # every option
 ```
 
 A project key or session id comes from the `projects` output.
+
+### claude.ai Projects
+
+claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff reads them from the account's data export:
+
+1. In claude.ai (web or Claude Desktop), open **Settings → Privacy → Export data**. The download link arrives by email.
+2. Import the zip. If the export came as several zips, import them together.
+
+   ```sh
+   bun run cli -- import ~/Downloads/data-2026-12-19.zip
+   ```
+
+   In the app, use **Import claude.ai export**. The zip is checked (size, entry count, no paths outside the target folder), and its JSON files are copied to `~/.agent-handoff/claude-ai/<date>/`. Importing a newer export later replaces what you see.
+
+3. Each Project shows up as a project with its custom instructions and knowledge documents as notes. Chats show up as sessions. Most exports do not say which Project a chat was in, so those chats are listed under **claude.ai chats (no project)**.
+4. Link a Project to the local folder where you work on it, so one handover holds the web chats, the Project's instructions and documents, and the folder's Claude Code, Codex and Gemini sessions:
+
+   ```sh
+   bun run cli -- projects                                   # find the claude-ai:<uuid> key
+   bun run cli -- link claude-ai:<uuid> C:\Users\you\racing-game
+   bun run cli -- link                                       # list links
+   bun run cli -- unlink claude-ai:<uuid>
+   ```
+
+   In the app, select the Project and use **Link** (or **Unlink** on the folder's project). Exporting either key writes the same merged bundle; `START_HERE.md` lists the Project's instructions and documents and marks which sessions came from claude.ai. Agents connected over MCP see the merged project too.
+
+Everything from the export goes through the same redaction as other sessions.
 
 ### Connecting agents to MCP servers
 

@@ -1,11 +1,12 @@
 // Human-readable output for the terminal. `--json` bypasses all of this.
 
-import type { McpAddResult } from './commands/index.ts';
+import type { LinkInfo, McpAddResult } from './commands/index.ts';
 import type {
   AgentInfo,
   ExportResult,
   HandoverContent,
   HandoverWriteResult,
+  ImportResult,
   McpConfigState,
   McpConnection,
   ProjectGroup,
@@ -39,7 +40,8 @@ export function formatProjects(projects: ProjectGroup[]): string {
   if (projects.length === 0) return 'No sessions found.';
   return projects
     .map((p) => {
-      const head = `${p.name}  (${p.sessions.length} sessions, ${p.notes.length} notes, last ${date(p.updatedAt)})\n  key: ${p.key}`;
+      const linked = p.linked?.length ? `\n  linked: ${p.linked.map((l) => `${l.name} (${l.key})`).join(', ')}` : '';
+      const head = `${p.name}  (${p.sessions.length} sessions, ${p.notes.length} notes, last ${date(p.updatedAt)})\n  key: ${p.key}${linked}`;
       const rows = p.sessions.map((s) => `  - ${date(s.updatedAt)}  ${s.title}\n    ${s.id}`);
       return [head, ...rows].join('\n');
     })
@@ -131,4 +133,20 @@ export function formatHandoverWrite(result: HandoverWriteResult): string {
     ...(result.backup ? [`Previous version kept as ${result.backup}`] : []),
     ...(redacted ? [`Redacted ${redacted} likely secret(s).`] : []),
   ].join('\n');
+}
+
+/** Formats the `import` result. */
+export function formatImport(result: ImportResult): string {
+  return [
+    `Imported the claude.ai export of ${result.exportDate}: ${result.conversations} conversations, ${result.projects} projects.`,
+    `Stored in ${result.dir}`,
+    ...(result.skipped.length ? [`Skipped ${result.skipped.length} nested file(s).`] : []),
+    'Run `projects` to see them, and `link <claude-ai key> <folder>` to join a Project with its local folder.',
+  ].join('\n');
+}
+
+/** Formats the `link` list. */
+export function formatLinks(links: LinkInfo[]): string {
+  if (links.length === 0) return 'No links. Use `link <claude-ai key> <folder>` to add one.';
+  return links.map((l) => `${l.key}  →  ${l.folder}`).join('\n');
 }

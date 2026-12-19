@@ -39,7 +39,17 @@ Sources: [Claude Desktop data storage](https://claude.com/docs/third-party/claud
 
 ## claude.ai (web Projects, chats and project memory)
 
-Web conversations, project knowledge and project memory live on Anthropic's servers. No MCP server exposes them. The supported way out is **Settings → Privacy → Export data**, a zip with `conversations.json` and `projects.json`, which the prototype's export adapter already parsed. Reading claude.ai by scraping (the prototype's Playwright bridge) is fragile and was dropped.
+Web conversations, project knowledge and project memory live on Anthropic's servers. No MCP server exposes them. The supported way out is the account data export, which `agent-handoff import` reads. Reading claude.ai by scraping (the prototype's Playwright bridge) is fragile and was dropped.
+
+Sources, checked December 2026: Anthropic's help center article [Export your Claude data](https://support.claude.com/en/articles/9450526-export-your-claude-data), and three public parsers of the zip: [pdlourenco/ClaudeProjectExport](https://github.com/pdlourenco/ClaudeProjectExport), [tyashin/Claude-export-data-parser](https://github.com/tyashin/Claude-export-data-parser) and [Reading Claude's conversations.json](https://dev.to/ashimanski/reading-claudes-conversationsjson-branches-artifacts-and-a-node-script-to-markdown-5a8d). Anthropic does not document the format, so the reader treats every field as optional. It has been tested only against synthetic exports.
+
+- **Getting it:** Settings → Privacy → Export data on the web app or Claude Desktop (not the mobile apps). The download link arrives by email and expires. A large export can come as several zips; import them together.
+- **What is in it:** `conversations.json`, Projects as `projects.json` (older) or `projects/<uuid>.json` (newer), `users.json`, and sometimes memories and other account files. Uploaded files are not included, only their names and any extracted text. Artifacts are listed, not included.
+- **Conversations:** `{ uuid, name, created_at, updated_at, chat_messages }`. Messages have `sender` (`human` or `assistant`), `text`, typed `content` blocks (`text`, `thinking`, `tool_use`, `tool_result`), `attachments` (`file_name`, `extracted_content`), `files` and `parent_message_uuid`. Edits and regenerations leave old branches in `chat_messages`; agent-handoff follows the parent links back from the newest message.
+- **Projects:** `{ uuid, name, description, prompt_template, docs: [{ filename, content }] }`, sometimes `memory`. agent-handoff turns the description and custom instructions, the memory and each document into project notes.
+- **The catch:** most exports do not record which Project a conversation belongs to. One public sample has `project_uuid` on conversations; the parsers' authors say it is usually missing. When it is there, the chat joins its Project; otherwise it is listed under **claude.ai chats (no project)**.
+- **Where agent-handoff keeps it:** `~/.agent-handoff/claude-ai/<date of the newest item>/part-<n>/`, JSON files only. The newest snapshot is the one read.
+- **Linking:** `~/.agent-handoff/links.json` maps a claude.ai project key to a local folder (`agent-handoff link`).
 
 ## OpenAI Codex CLI
 
