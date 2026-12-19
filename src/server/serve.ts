@@ -13,10 +13,24 @@ export interface ServeOptions {
 
 const DEFAULT_UI_DIR = path.resolve(import.meta.dir, '..', '..', 'dist', 'ui');
 
+/**
+ * The UI files a standalone binary carries (`bun build --compile --asset=dist/ui`),
+ * keyed by URL path. Empty when running from the repo.
+ */
+function embeddedUi(): Map<string, Blob> {
+  const files = new Map<string, Blob>();
+  for (const blob of Bun.embeddedFiles) {
+    const name = (blob as Blob & { name?: string }).name?.replaceAll('\\', '/');
+    if (name?.startsWith('ui/')) files.set(name.slice('ui'.length), blob);
+  }
+  return files;
+}
+
 /** Starts the server on localhost only. Resolves to the URL it listens on. */
 export function startServer(env: Environment, options: ServeOptions): string {
   const api = createApiHandler(env);
   const uiDir = options.uiDir ?? DEFAULT_UI_DIR;
+  const embedded = options.uiDir ? new Map<string, Blob>() : embeddedUi();
 
   const server = Bun.serve({
     hostname: '127.0.0.1',
@@ -27,6 +41,10 @@ export function startServer(env: Environment, options: ServeOptions): string {
 
       // Static UI. Unknown paths fall back to index.html for client-side routing.
       const { pathname } = new URL(request.url);
+      if (embedded.size > 0) {
+        const blob = embedded.get(decodeURIComponent(pathname)) ?? embedded.get('/index.html')!;
+        return new Response(blob, { headers: { 'content-type': blob.type } });
+      }
       const target = path.resolve(uiDir, `.${decodeURIComponent(pathname)}`);
       if (target.startsWith(uiDir + path.sep)) {
         const file = Bun.file(target);

@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { resolveEnvironment, type McpServerSpec } from '../core/index.ts';
 import {
   agentsCommand,
+  BIN_ENV,
   exportCommand,
   handoverReadCommand,
   handoverWriteCommand,
@@ -81,6 +82,8 @@ Global options:
   --json                 Print machine-readable JSON
   --home <dir>           Treat <dir> as the home directory (for tests and backups)
   --claude-dir <dir>     Claude Code config directory (default: ~/.claude)
+  --bin <command>        How agents should start agent-handoff, for mcp install and status
+                         (default: this binary, or bun on this repo; env ${BIN_ENV})
   -h, --help             Show this help
   -v, --version          Show the version
 
@@ -125,6 +128,7 @@ async function main(argv: string[]): Promise<number> {
         json: { type: 'boolean', default: false },
         home: { type: 'string' },
         'claude-dir': { type: 'string' },
+        bin: { type: 'string' },
         project: { type: 'string', multiple: true },
         session: { type: 'string', multiple: true },
         out: { type: 'string' },
@@ -156,6 +160,9 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(HELP);
     return values.help ? 0 : 2;
   }
+
+  // Read by selfServerSpec(), so the CLI, the app and `mcp serve` all agree.
+  if (values.bin) process.env[BIN_ENV] = values.bin;
 
   const env = resolveEnvironment({
     ...(values.home ? { homeDir: values.home } : {}),
