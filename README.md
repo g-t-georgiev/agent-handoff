@@ -204,12 +204,13 @@ An agent connected to agent-handoff writes `meshy-requests.json` from a project'
 
 ```powershell
 $env:MESHY_TARGET_API_KEY = "msy_..."                            # the account to bring models into
-agent-handoff meshy import meshy-export                          # preview: remesh each saved GLB, 5 credits each
+agent-handoff meshy import meshy-export                          # preview: keep each saved GLB as it is, 5 credits each
+agent-handoff meshy import meshy-export --textures               # or retexture from its own texture maps, 10 each
 agent-handoff meshy import meshy-export --mode recreate          # or run each prompt again, 20 to 35 each
 agent-handoff meshy import meshy-export --apply --max-credits 50 --out meshy-moved
 ```
 
-Meshy has no transfer between accounts: re-hosting re-processes the same shape, recreating makes a new model from the same prompt. History, likes and credits do not move.
+`meshy export` saves each model's texture maps next to it, so `--textures` can use the original base color map as the style image (with the original UVs). `--out` gets `import-map.json`: old id → new ids, name, prompt and settings, written after every task. Run the same command again to resume: moved models are skipped and models still running are finished, never paid for twice. Meshy has no transfer between accounts, so a moved model is re-processed or re-generated, never a byte-for-byte copy; history, likes and credits stay behind.
 
 The catalog (`CATALOG.md` for people and agents, `catalog.json` with every task's full input) is what other agents read and what `meshy import` uses to bring models into another account. The app's **Meshy** tab shows credits and tasks and exports the catalog. Downloads go to Meshy's signed links without the key.
 

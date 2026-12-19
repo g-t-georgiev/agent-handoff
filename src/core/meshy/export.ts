@@ -35,6 +35,8 @@ export interface CatalogTask extends MeshyTaskSummary {
   files: Record<string, string>;
   /** Meshy's own links by format; they stop working at `expiresAt`. */
   links: Record<string, string>;
+  /** Saved texture maps by kind (base_color, metallic, normal, roughness, ...), relative to the catalog folder. */
+  textures?: Record<string, string>;
   /** Why files were not saved, when they were not. */
   notes: string[];
 }
@@ -58,6 +60,8 @@ export interface MeshyExportOptions extends ListTasksOptions {
   formats?: string[] | 'all';
   fetch?: typeof fetch;
   now?: Date;
+  /** Keep the tasks of a catalog already in `outDir` (a resumed import adds to it). */
+  merge?: boolean;
 }
 
 /** Result of {@link exportMeshyCatalog}. */
@@ -155,6 +159,21 @@ export async function exportMeshyCatalog(client: MeshyClient, options: MeshyExpo
   return saveMeshyTasks(tasks, options);
 }
 
+/** Texture map links of a task: `output.texture_urls` (v2) or top-level `texture_urls` (v1). */
+function textureSets(task: MeshyTask): Array<Record<string, string>> {
+  const raw = task.output?.texture_urls ?? (task as MeshyTask & { texture_urls?: unknown }).texture_urls;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 4)
+    .map((set) =>
+      Object.fromEntries(
+        Object.entries((set ?? {}) as Record<string, unknown>).filter(
+          (e): e is [string, string] => typeof e[1] === 'string' && downloadable(e[1]),
+        ),
+      ),
+    );
+}
+
 /** Writes a catalog of the given tasks into `options.outDir`, downloading their files unless `linksOnly`. */
 export async function saveMeshyTasks(
   tasks: MeshyTask[],
@@ -205,7 +224,26 @@ export async function saveMeshyTasks(
     const formats = Object.keys(task.output?.model_urls ?? {}).filter((f) => wanted === 'all' || wanted.includes(f));
     const jobs: Array<[string, string]> = formats.map((f) => [f, task.output!.model_urls![f]!]);
     if (task.output?.thumbnail_url) jobs.push(['thumbnail', task.output.thumbnail_url]);
+    // Texture maps, so a model can be retextured from its own textures in another account.
+    const sets = textureSets(task);
+    sets.forEach((set, n) => {
+      for (const [kind, url] of Object.entries(set)) {
+        if (/^[a-z_]{1,30}$/.test(kind)) jobs.push([`texture:${kind}${n ? `-${n + 1}` : ''}`, url]);
+      }
+    });
     for (const [format, url] of jobs) {
+      if (format.startsWith('texture:')) {
+        const kind = format.slice('texture:'.length);
+        const rel = `models/${task.id}/textures/${kind}.${extensionOf(url, 'png')}`;
+        try {
+          result.bytes += await download(doFetch, url, path.join(out, ...rel.split('/')));
+          entry.textures = { ...entry.textures, [kind]: rel };
+          result.downloaded++;
+        } catch (error) {
+          entry.notes.push(`Texture ${kind} not saved: ${(error as Error).message}.`);
+        }
+        continue;
+      }
       if (!/^[a-z0-9_]{1,20}$/.test(format)) continue;
       const rel = `models/${task.id}/${format === 'thumbnail' ? `thumbnail.${extensionOf(url, 'png')}` : `model.${format}`}`;
       try {
@@ -218,6 +256,11 @@ export async function saveMeshyTasks(
         result.problems.push({ id: task.id, reason });
       }
     }
+  }
+  if (options.merge) {
+    const previous = await readMeshyCatalog(out);
+    const ids = new Set(catalog.tasks.map((t) => t.id));
+    catalog.tasks = [...(previous?.tasks.filter((t) => !ids.has(t.id)) ?? []), ...catalog.tasks];
   }
   result.tasks = catalog.tasks.length;
   await fs.mkdir(out, { recursive: true });

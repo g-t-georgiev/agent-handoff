@@ -6,7 +6,7 @@ import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type { MeshyExportResult } from '../core/meshy/export.ts';
 import type { InboxResult } from './commands/exchange.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
-import type { ImportSkip } from '../core/meshy/import.ts';
+import type { MeshyImportResult } from './commands/meshy.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
   AgentInfo,
@@ -252,11 +252,16 @@ export function formatMeshyRun(result: MeshyRunResult): string {
 }
 
 /** Formats the `meshy import` result. */
-export function formatMeshyImport(result: MeshyRunResult & { mode: string; skipped: ImportSkip[] }): string {
+export function formatMeshyImport(result: MeshyImportResult): string {
   return [
     `Mode: ${result.mode}`,
-    ...(result.tasks.length ? [formatMeshyRun(result)] : ['Nothing to bring over.']),
+    ...result.done.map((d) => `moved    ${d.id} → ${d.newTaskIds.join(', ')}`),
+    ...result.resumed.map((r) => `resumed  ${r.id}: ${r.status}`),
+    ...(result.tasks.length
+      ? [formatMeshyRun(result)]
+      : [result.done.length ? 'Nothing left to bring over.' : 'Nothing to bring over.']),
     ...result.skipped.map((s) => `skipped  ${s.id}: ${s.reason}`),
+    ...(result.map ? [`Id map: ${result.map}`] : []),
   ].join('\n');
 }
 
