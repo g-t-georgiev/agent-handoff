@@ -27,6 +27,11 @@ The first release.
 
 ### Distribution
 
-- Standalone binaries for Windows, macOS and Linux (#9). CI on Ubuntu and Windows; `dev` follows `main` after each release (#21).
+- Standalone binaries for Windows, macOS and Linux (#9). CI on Ubuntu and Windows; rulesets protect `dev` and `main` (#4); `dev` follows `main` after each release, pushed with a deploy key (#21, #26).
+
+### Fixes and docs
+
+- The UI dev server proxies only `/api/` paths (#3).
+- A step-by-step GUIDE replaces the data-locations doc (#11), with a matrix of which agents can reach which (#22). Version 0.2.0 (#23).
 
 [0.2.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0

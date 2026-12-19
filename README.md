@@ -263,6 +263,15 @@ agent-handoff never edits an agent's config on its own. Every change comes from 
 | `export_handover` | Writes a bundle for one project and returns its folder                       |
 | `read_handover`   | A bundle's `START_HERE.md` and `HANDOVER.md`                                 |
 | `write_handover`  | Replaces `HANDOVER.md` (redacted; a filled-in earlier version is backed up)  |
+| `list_channels`   | Exchange channels, with message and file counts                              |
+| `read_messages`   | A channel's messages (redacted), with who read them                          |
+| `post_message`    | Posts a message to a channel (redacted)                                      |
+| `ack_message`     | Marks a message as read by this agent                                        |
+| `list_files`      | Files shared in a channel                                                    |
+| `get_file`        | One shared file (text redacted)                                              |
+| `put_file`        | Adds a file to a channel; never overwrites                                   |
+
+Over the live link (`tunnel`), remote agents get only the seven exchange tools.
 
 The `handover` prompt tells an agent how to fill in a bundle's `HANDOVER.md`. From a terminal, `handover read <dir>` and `handover write <dir> --file <md>` do the same as the last two tools.
 
