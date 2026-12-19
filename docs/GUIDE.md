@@ -127,7 +127,8 @@ Rows are where the work is, columns where it goes. **Live** means an MCP connect
 **Not possible, and why:**
 
 - **Gemini web app history:** Google Takeout gives single turns without conversation ids, answers as HTML, and changes its format without notice; Gems are not exported. Ask Gemini to summarise the work into a file and add it to the handover.
-- **Claude Desktop Cowork:** sessions run remotely and have no local files or export.
+- **Claude Desktop Chat:** the chats are claude.ai conversations. Use the claude.ai data export (Settings → Privacy → Export data), then `agent-handoff import`.
+- **Claude Desktop Cowork:** when a Desktop build keeps Cowork sessions on the computer (`local-agent-mode-sessions/…/local_<id>.json` with an `audit.jsonl` transcript, documented for Desktop on third-party platforms), agent-handoff lists them as `claude-desktop` sessions, grouped by their folder. It reads only those files, never the app's browser cache, cookies or sign-in data. The standard Windows app checked in Dec 2026 kept no local transcripts: Cowork ran remotely and is in no export yet. Manual route: in the Cowork session, ask Claude to write a handover (findings, decisions, blockers, next steps) into the project folder, or into a `.md` you `agent-handoff share`, and copy any files from its outputs.
 - **Meshy exact copies between accounts:** Meshy has no transfer API. Re-hosting re-processes the GLB; history, likes and credits stay behind.
 - **Live connection to claude.ai, ChatGPT or the Gemini app** is a message and file exchange, not remote access: see "Live link" below. `agent-handoff tunnel` starts it.
 - **Import into any chat app:** none of claude.ai, ChatGPT or Gemini has an import API, so `prepare` writes files you paste and upload.

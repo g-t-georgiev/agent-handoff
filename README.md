@@ -8,7 +8,7 @@ Repository files only tell part of the story. The findings, decisions, blockers 
 
 Early development. The roadmap:
 
-1. **Discover.** Find sessions for installed agents and group them by project. Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI, Gemini CLI and claude.ai (from its data export) work today; Claude Desktop chats and Copilot CLI are next.
+1. **Discover.** Find sessions for installed agents and group them by project. Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI, Gemini CLI, claude.ai (from its data export) and Claude Desktop Cowork sessions kept on the computer work today; Copilot CLI is next.
 2. **Export.** Write a handover bundle: Markdown documents plus `manifest.json`.
 3. **Bridge.** Detect installed agents and wire them together over MCP so they can share context live.
 
