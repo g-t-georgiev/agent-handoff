@@ -59,7 +59,11 @@ export interface ClaudeAiPrepared {
 }
 
 /** Writes a folder ready to set up a new claude.ai Project from a bundle. */
-export async function prepareForClaudeAi(bundle: string, outDir: string): Promise<ClaudeAiPrepared> {
+export async function prepareForClaudeAi(
+  bundle: string,
+  outDir: string,
+  app: 'claude-ai' | 'claude-desktop' = 'claude-ai',
+): Promise<ClaudeAiPrepared> {
   const { handover, manifest, inside, name } = await readBundle(bundle);
   const out = path.resolve(outDir);
   if (!(await emptyOrMissing(out))) throw new PrepareConflictError(`${out} is not empty. Choose a new folder.`);
@@ -124,9 +128,15 @@ export async function prepareForClaudeAi(bundle: string, outDir: string): Promis
   await write(
     'HOW_TO_IMPORT.md',
     [
-      `# Setting up ${name} in claude.ai`,
+      `# Setting up ${name} in ${app === 'claude-desktop' ? 'the Claude desktop app' : 'claude.ai'}`,
       '',
-      '1. In claude.ai, create a new Project (Projects → New project).',
+      ...(app === 'claude-desktop'
+        ? [
+            "Projects in the desktop app's Chat tab are claude.ai Projects: one set up here shows on claude.ai and in the desktop app alike, for the account you are signed in with.",
+            '',
+            "1. In the desktop app's Chat tab, open Projects and create a new project.",
+          ]
+        : ['1. In claude.ai, create a new Project (Projects → New project).']),
       "2. Open PROJECT_INSTRUCTIONS.md, copy everything below the line, and paste it into the Project's custom instructions.",
       '3. Upload every file in `knowledge/` to the Project knowledge.',
       '4. Start a chat with: "Read HANDOVER.md, then tell me what is done, what is open and what you would do next."',
@@ -138,6 +148,12 @@ export async function prepareForClaudeAi(bundle: string, outDir: string): Promis
           ]
         : []),
       'Review the files before uploading: likely secrets were redacted when the bundle was exported, but pattern matching misses things.',
+      ...(app === 'claude-desktop'
+        ? [
+            '',
+            "For the desktop app's Code tab, which runs Claude Code, prepare the project folder instead: `agent-handoff prepare <bundle> --for claude-code --out <folder>`.",
+          ]
+        : []),
     ].join('\n'),
   );
   return { outDir: out, files, handoverIsTemplate: handover.isTemplate };

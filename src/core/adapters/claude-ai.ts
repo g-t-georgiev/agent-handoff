@@ -74,6 +74,8 @@ interface Snapshot {
   dir: string;
   conversations: Map<string, { conversation: ExportConversation; file: string }>;
   projects: Map<string, { project: ExportProject; file: string }>;
+  /** From `memories.json`: memory per Project uuid, and account-wide memory texts. */
+  memories: { projects: Map<string, string>; account: string[] };
 }
 
 /** The newest imported snapshot folder, if any. */
@@ -105,7 +107,12 @@ async function loadSnapshot(env: Environment): Promise<Snapshot | undefined> {
   const key = `${dir}|${stats.join('|')}`;
   if (cache?.key === key) return cache.snapshot;
 
-  const snapshot: Snapshot = { dir, conversations: new Map(), projects: new Map() };
+  const snapshot: Snapshot = {
+    dir,
+    conversations: new Map(),
+    projects: new Map(),
+    memories: { projects: new Map(), account: [] },
+  };
   for (const rel of files) {
     const file = path.join(dir, rel);
     let parsed: unknown;
@@ -123,10 +130,41 @@ async function loadSnapshot(env: Environment): Promise<Snapshot | undefined> {
       for (const item of itemsOf(parsed, 'projects') as ExportProject[]) {
         if (typeof item?.uuid === 'string') snapshot.projects.set(item.uuid, { project: item, file });
       }
+    } else if (kind === 'memories') {
+      readMemories(parsed, snapshot.memories);
     }
   }
   cache = { key, snapshot };
   return snapshot;
+}
+
+const UUID_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Reads `memories.json`. Its format is not published, so this is defensive: in
+ * each object, a string under a key that mentions memory is account memory, and
+ * a map from Project uuids to strings holds per-Project memory.
+ */
+export function readMemories(parsed: unknown, into: Snapshot['memories']): void {
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    for (const [key, value] of Object.entries(item as Record<string, unknown>)) {
+      if (typeof value === 'string') {
+        if (/memor/i.test(key) && value.trim()) into.account.push(value.trim());
+      } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+        for (const [uuid, text] of Object.entries(value as Record<string, unknown>)) {
+          if (UUID_KEY.test(uuid) && typeof text === 'string' && text.trim()) into.projects.set(uuid, text.trim());
+        }
+      }
+    }
+  }
+}
+
+/** Account-wide memory from the newest imported claude.ai export, if it has any. */
+export async function readClaudeAiAccountMemory(env: Environment): Promise<string | undefined> {
+  const account = (await loadSnapshot(env))?.memories.account ?? [];
+  return account.length ? `# claude.ai account memory\n\n${account.join('\n\n---\n\n')}\n` : undefined;
 }
 
 const projectKeyOf = (c: ExportConversation): string => {
@@ -234,8 +272,12 @@ export const claudeAiAdapter: SessionAdapter = {
           content: `# ${project.name ?? 'Project'}: claude.ai Project instructions\n\n${instructions.join('\n\n')}\n`,
         });
       }
-      if (project.memory?.trim()) {
-        list.push({ name: 'claude-ai-memory.md', path: file, content: `${project.memory.trim()}\n` });
+      const memories = [
+        project.memory?.trim(),
+        project.uuid ? snapshot?.memories.projects.get(project.uuid) : undefined,
+      ].filter((m, i, all): m is string => Boolean(m) && all.indexOf(m) === i);
+      if (memories.length) {
+        list.push({ name: 'claude-ai-memory.md', path: file, content: `${memories.join('\n\n---\n\n')}\n` });
       }
       const seen = new Set<string>();
       for (const doc of project.docs ?? []) {
