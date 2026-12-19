@@ -1,4 +1,14 @@
 /** Public surface of the core. The CLI and the server import from here only. */
+export {
+  applyMcpPlan,
+  listMcp,
+  planMcpAdd,
+  validateSpec,
+  type McpApplyResult,
+  type McpChange,
+  type McpConfigState,
+  type McpServerSpec,
+} from './bridge/bridge.ts';
 export { detectAgents } from './agents/detect.ts';
 export { AGENTS } from './agents/registry.ts';
 export { listProjects, listSessions, readSession } from './discovery.ts';
