@@ -1,0 +1,74 @@
+# Contributing
+
+These rules apply to people and to AI agents alike. Agents also have them as skills in [`.claude/skills/`](.claude/skills/): `conventional-branch`, `conventional-commits` and `conventional-comments`.
+
+## Branches ([Conventional Branch](https://conventional-branch.github.io/))
+
+There are two permanent branches:
+
+- **`dev`** is the integration branch and the default branch. Every work branch starts from `origin/dev` and its pull request targets `dev`.
+- **`main`** holds releases. It only changes by merging `dev` into it (or a `hotfix/` branch).
+
+Never commit directly to `dev` or `main`.
+
+Name work branches `<type>/<description>`:
+
+| Type                    | For                                                    | Base   |
+| ----------------------- | ------------------------------------------------------ | ------ |
+| `feat/` or `feature/`   | New features                                           | `dev`  |
+| `fix/` or `bugfix/`     | Bug fixes                                              | `dev`  |
+| `chore/`                | Maintenance, dependencies, docs, tooling, refactoring  | `dev`  |
+| `hotfix/`               | Urgent fixes to a release                              | `main` |
+
+- The description uses lowercase letters, numbers and hyphens only, 3 to 5 words, with an issue number right after the slash when there is one: `fix/42-null-session-title`.
+- Do not use `release/` or agent prefixes such as `claude/`. Rename such a branch before its first push.
+- Delete a branch after it merges.
+
+## Commits ([Conventional Commits 1.0](https://www.conventionalcommits.org/en/v1.0.0/))
+
+```
+<type>[(scope)][!]: <description>
+
+[optional body: what changed and why]
+
+[optional footers, e.g. BREAKING CHANGE: ..., Refs: #12]
+```
+
+- **Types:** `feat` (minor), `fix` (patch), `perf` (patch), `revert` (patch), `docs`, `style`, `refactor`, `test`, `build`, `ci`, `chore`.
+- **Scopes** name the area touched: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `deps`.
+- **Header:** imperative ("add", not "added"), lowercase first letter, no trailing period, at most 72 characters.
+- **Breaking changes:** `!` before the colon (`feat(cli)!: rename --out to --dest`) and a `BREAKING CHANGE:` footer that says how to migrate.
+- One logical change per commit. Never commit `.env` files, credentials or build output.
+
+## Pull requests
+
+- **Work PRs** target `dev` and are **squash-merged**. Title the PR exactly like a commit header; it becomes the one commit on `dev`. Leave the squash commit body **blank**: `feat:`/`fix:` lines in a body would become duplicate changelog entries once release tooling is added.
+- Pick the type for what users get. A PR that mixes a feature and a fix takes the larger type, or is split.
+- **Release PRs** go from `dev` into `main`, are titled `chore: merge dev into main`, and use a **merge commit** with a blank body.
+- **Hotfixes** branch from `main`, merge into `main` with a merge commit titled `chore: merge <branch> into main`, and are then merged back into `dev`.
+- The PR description says what changed, why, and how it was verified.
+- `bun run check` and `bun run test` must pass before review.
+- Prefer small PRs.
+
+## Review comments ([Conventional Comments](https://conventionalcomments.org/))
+
+Start every review comment with `<label> [(decorations)]: <subject>`, then optionally a blank line and the reasoning with a concrete fix.
+
+- **Labels:** `praise`, `nitpick`, `suggestion`, `issue`, `question`, `thought`, `chore`.
+- **Decorations:** `blocking`, `non-blocking`, `if-minor`, and a domain such as `security`, `performance` or `testing`.
+- Put blocking issues first. `nitpick` is always non-blocking.
+
+Example: `issue (blocking, security): session text reaches the export without going through the redactor`
+
+## Code comments
+
+- Comment **why**, not what.
+- Every exported function, type and constant gets a short TSDoc comment (`/** ... */`).
+- When code relies on a format we do not control (an agent's session files, a config path), say where it comes from and when it was last checked, for example `// Checked against Claude Code 2.x, Dec 2026.`
+- Mark known gaps with `// TODO(<scope>): <what and why>`.
+- No commented-out code.
+
+## Tests
+
+- Unit tests sit next to the code as `*.test.ts`.
+- End-to-end tests in `tests/` drive the real CLI against `tests/fixtures/`, never a real home directory.
