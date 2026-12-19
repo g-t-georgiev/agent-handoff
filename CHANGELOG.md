@@ -8,7 +8,7 @@ The first release.
 
 ### Sessions and projects
 
-- Discover sessions of Claude Code, Codex CLI and Gemini CLI on this computer, grouped by project (#1, #2, #6).
+- Discover sessions of Claude Code, Codex CLI and Gemini CLI on this computer, grouped by project (#1, #2, #6), and Claude Desktop Cowork sessions kept on the computer (#29).
 - Import claude.ai data exports and link a claude.ai Project to a local folder (#10). Import ChatGPT data exports too (#17).
 - Export handover bundles (START_HERE.md, HANDOVER.md, sessions, notes) with likely secrets redacted (#1). Optionally carry Claude Code transcripts, subagents, memory and configuration (#14), claude.ai account memory (#15), a Meshy catalog (#18), and a zip (#16).
 
