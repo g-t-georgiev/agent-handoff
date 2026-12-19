@@ -169,6 +169,17 @@ agent-handoff link chatgpt:g-p-... C:\code\racing-game
 
 Each conversation shows the branch you last saw (edits and regenerations are dropped) and notes tool calls by name. The export holds no project names, project instructions or files, and has no documented memory file, so those are not read.
 
+### Gemini app conversations (best effort)
+
+`import` also takes a Google Takeout of the Gemini app: at takeout.google.com choose **My Activity**, click "All activity data included" and keep only **Gemini Apps** (JSON keeps more than the default HTML; both are read). Add the **Gemini** product too if you want your Gems.
+
+```sh
+agent-handoff import ~/Downloads/takeout-20261220.zip
+agent-handoff projects     # everything under gemini-web:app, Gems as its notes
+```
+
+Takeout is an activity log, not a list of chats, so conversations are rebuilt: entries that link to the same `gemini.google.com/app/<id>` are one conversation, entries without a link join the previous one when they are at most 30 minutes apart, and "Prompted" is removed in several languages. Prompts, responses (as text) and attachment names are kept, attachments stay in the snapshot. Google does not document the format, so check the result.
+
 ### Meshy
 
 agent-handoff reads your Meshy account through Meshy's API. It needs an API key from [meshy.ai/developers/keys](https://www.meshy.ai/developers/keys) (a Pro plan or higher) in the `MESHY_API_KEY` environment variable. agent-handoff never stores, prints or writes the key anywhere.

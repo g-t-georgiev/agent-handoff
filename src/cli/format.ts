@@ -147,7 +147,9 @@ export function formatImport(result: ImportResult): string {
   return [
     result.source === 'chatgpt'
       ? `Imported the ChatGPT export of ${result.exportDate}: ${result.conversations} conversations.`
-      : `Imported the claude.ai export of ${result.exportDate}: ${result.conversations} conversations, ${result.projects} projects.`,
+      : result.source === 'gemini-web'
+        ? `Imported the Gemini app's Takeout of ${result.exportDate}: about ${result.conversations} conversations (grouped by best effort).`
+        : `Imported the claude.ai export of ${result.exportDate}: ${result.conversations} conversations, ${result.projects} projects.`,
     `Stored in ${result.dir}`,
     ...(result.skipped.length ? [`Skipped ${result.skipped.length} nested file(s).`] : []),
     'Run `projects` to see them, and `link <key> <folder>` to join a web project with its local folder.',
