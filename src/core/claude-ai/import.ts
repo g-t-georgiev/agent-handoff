@@ -41,6 +41,8 @@ export interface ExportPart {
 
 /** Result of {@link importClaudeExport}. */
 export interface ImportResult {
+  /** The app the export came from. */
+  source: ExportSource;
   /** Folder the snapshot was written to. */
   dir: string;
   /** Date of the newest item in the export, which names the snapshot. */
@@ -54,6 +56,11 @@ export interface ImportResult {
 
 /** Root of imported claude.ai exports. */
 export const claudeAiDir = (env: Environment) => path.join(env.dataDir, 'claude-ai');
+/** Where imported ChatGPT exports are kept: `~/.agent-handoff/chatgpt/<date>/`. */
+export const chatGptDir = (env: Environment) => path.join(env.dataDir, 'chatgpt');
+
+/** Which app an export zip came from. ChatGPT conversations hold a `mapping` tree; claude.ai ones `chat_messages`. */
+export type ExportSource = 'claude-ai' | 'chatgpt';
 
 /**
  * Checks an entry name and returns it as a safe relative path, or undefined if
@@ -102,8 +109,10 @@ function newestDate(values: unknown[]): string | undefined {
   let newest: string | undefined;
   for (const item of values) {
     if (!item || typeof item !== 'object') continue;
-    for (const key of ['updated_at', 'created_at']) {
-      const value = (item as Record<string, unknown>)[key];
+    for (const key of ['updated_at', 'created_at', 'update_time', 'create_time']) {
+      let value = (item as Record<string, unknown>)[key];
+      // ChatGPT exports use Unix seconds.
+      if (typeof value === 'number' && Number.isFinite(value)) value = new Date(value * 1000).toISOString();
       if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) && (!newest || value > newest)) newest = value;
     }
   }
@@ -147,6 +156,8 @@ export async function importClaudeExport(
   const skipped: string[] = [];
   let conversations = 0;
   let projects = 0;
+  // Set inside take(); typed wide so the check below is not narrowed away.
+  let exportSource = 'claude-ai' as ExportSource;
   const dated: unknown[] = [];
 
   const take = (prefix: string, entries: Record<string, Uint8Array>, depth: number, source: string) => {
@@ -171,8 +182,12 @@ export async function importClaudeExport(
           throw new InvalidExportError(`${source}: ${rel} is not valid JSON.`);
         }
         const items = itemsOf(parsed, kind);
-        if (kind === 'conversations') conversations += items.length;
-        else projects += items.length;
+        if (kind === 'conversations') {
+          conversations += items.length;
+          if (items.some((item) => item && typeof item === 'object' && 'mapping' in item)) exportSource = 'chatgpt';
+        } else {
+          projects += items.length;
+        }
         dated.push(...items);
       }
       files.set(`${prefix}${rel}`, data);
@@ -182,12 +197,12 @@ export async function importClaudeExport(
   parts.forEach((part, index) => take(`part-${index + 1}/`, unzipChecked(part, budget), 0, part.name));
   if (conversations === 0 && projects === 0 && ![...files.keys()].some((f) => exportFileKind(f) !== 'other')) {
     throw new InvalidExportError(
-      'No conversations.json or projects were found. Use the zip from claude.ai Settings → Privacy → Export data.',
+      'No conversations.json or projects were found. Use the zip from claude.ai (Settings → Privacy → Export data) or ChatGPT (Settings → Data controls → Export data).',
     );
   }
 
   const exportDate = newestDate(dated) ?? now.toISOString().slice(0, 10);
-  const root = claudeAiDir(env);
+  const root = exportSource === 'chatgpt' ? chatGptDir(env) : claudeAiDir(env);
   const dir = path.join(root, exportDate);
   // Write next to the target first, so a failed import never leaves half a snapshot.
   const staging = path.join(root, `.import-${now.getTime()}`);
@@ -204,5 +219,5 @@ export async function importClaudeExport(
     await fs.rm(staging, { recursive: true, force: true });
   }
 
-  return { dir, exportDate, conversations, projects, files: [...files.keys()].sort(), skipped };
+  return { source: exportSource, dir, exportDate, conversations, projects, files: [...files.keys()].sort(), skipped };
 }

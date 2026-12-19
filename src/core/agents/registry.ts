@@ -138,6 +138,16 @@ export const AGENTS: readonly AgentDefinition[] = [
     sessionStore: (env) => path.join(env.dataDir, 'claude-ai'),
   },
   {
+    id: 'chatgpt',
+    name: 'ChatGPT (imported export)',
+    kind: 'web',
+    // ChatGPT reaches MCP servers only as remote connectors (developer mode); there is no local config to write.
+    mcpClient: false,
+    // Present once a ChatGPT data export has been imported with `agent-handoff import`.
+    probes: (env) => [v(path.join(env.dataDir, 'chatgpt'))],
+    sessionStore: (env) => path.join(env.dataDir, 'chatgpt'),
+  },
+  {
     id: 'meshy',
     name: 'Meshy',
     kind: 'desktop',

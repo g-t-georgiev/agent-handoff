@@ -140,10 +140,12 @@ export function formatHandoverWrite(result: HandoverWriteResult): string {
 /** Formats the `import` result. */
 export function formatImport(result: ImportResult): string {
   return [
-    `Imported the claude.ai export of ${result.exportDate}: ${result.conversations} conversations, ${result.projects} projects.`,
+    result.source === 'chatgpt'
+      ? `Imported the ChatGPT export of ${result.exportDate}: ${result.conversations} conversations.`
+      : `Imported the claude.ai export of ${result.exportDate}: ${result.conversations} conversations, ${result.projects} projects.`,
     `Stored in ${result.dir}`,
     ...(result.skipped.length ? [`Skipped ${result.skipped.length} nested file(s).`] : []),
-    'Run `projects` to see them, and `link <claude-ai key> <folder>` to join a Project with its local folder.',
+    'Run `projects` to see them, and `link <key> <folder>` to join a web project with its local folder.',
   ].join('\n');
 }
 
