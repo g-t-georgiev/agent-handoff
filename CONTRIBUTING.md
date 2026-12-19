@@ -42,13 +42,24 @@ Name work branches `<type>/<description>`:
 
 ## Pull requests
 
-- **Work PRs** target `dev` and are **squash-merged**. Title the PR exactly like a commit header; it becomes the one commit on `dev`. Leave the squash commit body **blank**: `feat:`/`fix:` lines in a body would become duplicate changelog entries once release tooling is added.
+- **Work PRs** target `dev` and are **squash-merged**. Title the PR exactly like a commit header; GitHub appends ` (#<id>)` and it becomes the one commit on `dev`. Leave the squash commit body **blank**: `feat:`/`fix:` lines in a body would become duplicate changelog entries once release tooling is added.
 - Pick the type for what users get. A PR that mixes a feature and a fix takes the larger type, or is split.
 - **Release PRs** go from `dev` into `main`, are titled `chore: merge dev into main`, and use a **merge commit** with a blank body.
 - **Hotfixes** branch from `main`, merge into `main` with a merge commit titled `chore: merge <branch> into main`, and are then merged back into `dev`.
 - The PR description says what changed, why, and how it was verified.
 - `bun run check` and `bun run test` must pass before review.
 - Prefer small PRs.
+
+## Branch protection
+
+`.github/rulesets/` holds the GitHub rulesets for `dev` and `main`. Both block deletion and force pushes and require a pull request with resolved review threads. `dev` allows only squash merges and `main` only merge commits. To apply or update them:
+
+```sh
+gh api -X POST repos/g-t-georgiev/agent-handoff/rulesets --input .github/rulesets/dev.json
+gh api -X POST repos/g-t-georgiev/agent-handoff/rulesets --input .github/rulesets/main.json
+```
+
+To update an existing ruleset, use `-X PUT repos/g-t-georgiev/agent-handoff/rulesets/<id>` with the same file. `gh api repos/g-t-georgiev/agent-handoff/rulesets` lists the ids.
 
 ## Review comments ([Conventional Comments](https://conventionalcomments.org/))
 
