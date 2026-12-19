@@ -83,3 +83,9 @@ Example: `issue (blocking, security): session text reaches the export without go
 
 - Unit tests sit next to the code as `*.test.ts`.
 - End-to-end tests in `tests/` drive the real CLI against `tests/fixtures/`, never a real home directory.
+- Tests never call a live third-party API. Use a local mock (see `tests/meshy-mock.ts`).
+
+## Secrets
+
+- API keys (Meshy's and any other service's) are read only from environment variables at run time, for example `MESHY_API_KEY`. Never store, log or print them, and never write them into configs, bundles or error messages.
+- Anything that lands in an export goes through the redactor. Files that exist to hold secrets (`.env`, `settings.local.json`, credential files) are never exported.

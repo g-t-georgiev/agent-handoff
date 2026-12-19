@@ -125,6 +125,9 @@ function SessionPreview({ id }: { id: string }) {
 function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<string> }) {
   const [outDir, setOutDir] = useState('handoff-output');
   const [redact, setRedact] = useState(true);
+  const [raw, setRaw] = useState(false);
+  const [config, setConfig] = useState(false);
+  const [userConfig, setUserConfig] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportResult>();
   const [error, setError] = useState<string>();
@@ -163,6 +166,9 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
           ...(all ? {} : { sessionIds: [...chosen] }),
           outDir,
           redact,
+          raw,
+          config,
+          userConfig,
         }),
       );
     } catch (e) {
@@ -182,6 +188,24 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
       <label className="check">
         <input type="checkbox" checked={redact} onChange={(e) => setRedact(e.target.checked)} />
         Redact likely secrets
+      </label>
+      <label
+        className="check"
+        title="Original transcripts (JSONL), subagent transcripts and memory files, so Claude Code can resume the sessions elsewhere"
+      >
+        <input type="checkbox" checked={raw} onChange={(e) => setRaw(e.target.checked)} />
+        Include Claude Code transcripts and memory
+      </label>
+      <label
+        className="check"
+        title="CLAUDE.md, .claude/ (settings, rules, skills, agents, commands) and .mcp.json. Never CLAUDE.local.md, settings.local.json or .env"
+      >
+        <input type="checkbox" checked={config} onChange={(e) => setConfig(e.target.checked)} />
+        Include the project's Claude configuration
+      </label>
+      <label className="check" title="~/.claude: CLAUDE.md, rules, skills, agents and commands">
+        <input type="checkbox" checked={userConfig} onChange={(e) => setUserConfig(e.target.checked)} />
+        Include my user-level Claude configuration
       </label>
       <button type="button" disabled={busy} onClick={exportNow}>
         {busy ? 'Exporting…' : `Export ${count} session${count === 1 ? '' : 's'}`}

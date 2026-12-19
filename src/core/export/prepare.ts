@@ -12,6 +12,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { encodeClaudeProjectDir } from './claude-extras.ts';
 import { readHandover } from './handover.ts';
 
 /** The bundle's manifest, as far as preparing needs it. */
@@ -149,8 +150,25 @@ const CLAUDE_MD_END = '<!-- /agent-handoff:handover -->';
 /** One file change of a Claude Code preparation. */
 export interface PrepareChange {
   path: string;
-  action: 'create' | 'update' | 'replace' | 'unchanged';
+  action: 'create' | 'update' | 'replace' | 'unchanged' | 'skip';
   message: string;
+}
+
+/** Options of {@link prepareForClaudeCode}. */
+export interface ClaudeCodePrepareOptions {
+  /** Make the changes. Without it nothing is written. */
+  apply?: boolean;
+  now?: Date;
+  /** `~/.claude` on this machine. Needed for `sessions`, `memory` and `userConfig`. */
+  claudeDir?: string;
+  /** Put the bundle's transcripts (`export --raw`) where `claude --resume` finds them for `folder`. */
+  sessions?: boolean;
+  /** Put the bundle's auto memory files back for `folder`. */
+  memory?: boolean;
+  /** Copy the project configuration (`export --config`) into `folder`, never over an existing file. */
+  config?: boolean;
+  /** Copy the user configuration (`export --user-config`) into `claudeDir`, never over an existing file. */
+  userConfig?: boolean;
 }
 
 /** Result of {@link prepareForClaudeCode}. */
@@ -161,6 +179,8 @@ export interface ClaudeCodePrepared {
   /** Backups made while applying. */
   backups: string[];
   handoverIsTemplate: boolean;
+  /** Set when transcripts are placed: they were not redacted on export, so they hold everything verbatim. */
+  unredactedTranscripts?: boolean;
 }
 
 function claudeMdBlock(name: string): string {
@@ -175,17 +195,56 @@ function claudeMdBlock(name: string): string {
   ].join('\n');
 }
 
+/** Rewrites `cwd` values that point into the old project folder so they point into the new one. */
+export function moveTranscript(jsonl: string, from: string | undefined, to: string): string {
+  if (!from) return jsonl;
+  const fix = (value: unknown, key?: string): unknown => {
+    if (typeof value === 'string') {
+      if (key !== 'cwd') return value;
+      if (value === from) return to;
+      for (const sep of ['/', '\\']) if (value.startsWith(from + sep)) return to + value.slice(from.length);
+      return value;
+    }
+    if (Array.isArray(value)) return value.map((v) => fix(v));
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fix(v, k)]));
+    }
+    return value;
+  };
+  return jsonl
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => {
+      try {
+        return JSON.stringify(fix(JSON.parse(line)));
+      } catch {
+        return line;
+      }
+    })
+    .join('\n')
+    .concat('\n');
+}
+
+interface BundleExtras {
+  raw?: { sessions?: Array<{ id?: string; file?: string; subagents?: string[] }>; memory?: string[] };
+  config?: { project?: string[]; user?: string[] };
+  redacted?: boolean;
+}
+
 /**
  * Plans (and with `apply`, makes) the files that let Claude Code in `folder`
- * start from a bundle. Touches only `<folder>/.handover/` and `<folder>/CLAUDE.md`.
+ * start from a bundle: `.handover/`, a CLAUDE.md block and, when asked, the
+ * transcripts, memory and configuration the bundle carries. Never overwrites a
+ * transcript, memory or config file that already exists.
  */
 export async function prepareForClaudeCode(
   bundle: string,
   folder: string,
-  apply = false,
-  now = new Date(),
+  options: ClaudeCodePrepareOptions = {},
 ): Promise<ClaudeCodePrepared> {
-  const { handover, name } = await readBundle(bundle);
+  const { handover, manifest, inside, name } = await readBundle(bundle);
+  const extras = manifest as BundleManifest & BundleExtras;
+  const apply = options.apply === true;
   const target = path.resolve(folder);
   const stat = await fs.stat(target).catch(() => undefined);
   if (!stat?.isDirectory()) throw new PrepareConflictError(`Not a folder: ${target}`);
@@ -193,12 +252,38 @@ export async function prepareForClaudeCode(
   if (path.resolve(handover.dir) === handoverDir) {
     throw new PrepareConflictError('The bundle is already the project folder’s .handover/.');
   }
+  const wantsHome = options.sessions || options.memory || options.userConfig;
+  if (wantsHome && !options.claudeDir)
+    throw new PrepareConflictError('Placing sessions, memory or user config needs ~/.claude.');
+  const projectStore = options.claudeDir
+    ? path.join(options.claudeDir, 'projects', encodeClaudeProjectDir(target))
+    : '';
 
   const changes: PrepareChange[] = [];
-  const hadHandover = await fs.stat(handoverDir).then(
-    () => true,
-    () => false,
-  );
+  /** Files to write when applying: target path and content producer. */
+  const copies: Array<{ to: string; content: () => Promise<string> }> = [];
+  const exists = (file: string) =>
+    fs.lstat(file).then(
+      () => true,
+      () => false,
+    );
+  const plan = async (from: string | undefined, to: string, what: string, transform?: (s: string) => string) => {
+    if (!from) return;
+    if (await exists(to)) {
+      changes.push({ path: to, action: 'skip', message: `Keep the existing ${what}.` });
+      return;
+    }
+    changes.push({ path: to, action: 'create', message: `Add ${what}.` });
+    copies.push({
+      to,
+      content: async () => {
+        const text = await fs.readFile(from, 'utf8');
+        return transform ? transform(text) : text;
+      },
+    });
+  };
+
+  const hadHandover = await exists(handoverDir);
   changes.push({
     path: handoverDir,
     action: hadHandover ? 'replace' : 'create',
@@ -207,27 +292,89 @@ export async function prepareForClaudeCode(
       : 'Copy the bundle into .handover/.',
   });
 
+  // Project configuration; CLAUDE.md is handled with the handover block below.
+  let bundledClaudeMd: string | undefined;
+  if (options.config) {
+    for (const rel of extras.config?.project ?? []) {
+      const source = inside(rel);
+      const relInProject = rel.replace(/^config\/project\//, '');
+      if (!source || relInProject === rel) continue;
+      if (relInProject === 'CLAUDE.md') {
+        bundledClaudeMd = await fs.readFile(source, 'utf8');
+        continue;
+      }
+      await plan(source, path.join(target, ...relInProject.split('/')), `project config ${relInProject}`);
+    }
+  }
+  if (options.userConfig) {
+    for (const rel of extras.config?.user ?? []) {
+      const relInHome = rel.replace(/^config\/user\//, '');
+      if (relInHome === rel) continue;
+      await plan(inside(rel), path.join(options.claudeDir!, ...relInHome.split('/')), `user config ${relInHome}`);
+    }
+  }
+
+  let placedTranscripts = false;
+  if (options.sessions) {
+    for (const session of extras.raw?.sessions ?? []) {
+      if (!session.id || !/^[A-Za-z0-9_-]{1,128}$/.test(session.id)) continue;
+      const move = (text: string) => moveTranscript(text, manifest.project?.path, target);
+      const before = copies.length;
+      await plan(inside(session.file), path.join(projectStore, `${session.id}.jsonl`), `session ${session.id}`, move);
+      if (copies.length > before) placedTranscripts = true;
+      for (const sub of session.subagents ?? []) {
+        await plan(
+          inside(sub),
+          path.join(projectStore, session.id, 'subagents', path.basename(sub)),
+          `subagent transcript ${path.basename(sub)}`,
+          move,
+        );
+      }
+    }
+    if (!extras.raw?.sessions?.length) {
+      changes.push({
+        path: projectStore,
+        action: 'skip',
+        message: 'The bundle has no transcripts: export it with --raw.',
+      });
+    }
+  }
+  if (options.memory) {
+    for (const rel of extras.raw?.memory ?? []) {
+      await plan(inside(rel), path.join(projectStore, 'memory', path.basename(rel)), `memory ${path.basename(rel)}`);
+    }
+  }
+
   const claudeMd = path.join(target, 'CLAUDE.md');
-  const current = await fs.readFile(claudeMd, 'utf8').catch(() => undefined);
+  const existing = await fs.readFile(claudeMd, 'utf8').catch(() => undefined);
+  const current = existing ?? bundledClaudeMd;
   const block = claudeMdBlock(name);
   let nextClaudeMd: string | undefined;
   if (current === undefined) {
     nextClaudeMd = `${block}\n`;
     changes.push({ path: claudeMd, action: 'create', message: 'Create CLAUDE.md that imports .handover/HANDOVER.md.' });
   } else if (current.includes(CLAUDE_MD_START)) {
-    changes.push({ path: claudeMd, action: 'unchanged', message: 'CLAUDE.md already imports the handover.' });
+    if (existing === undefined) nextClaudeMd = current;
+    changes.push({
+      path: claudeMd,
+      action: existing === undefined ? 'create' : 'unchanged',
+      message: existing === undefined ? 'Add the bundled CLAUDE.md.' : 'CLAUDE.md already imports the handover.',
+    });
   } else {
     nextClaudeMd = `${current.replace(/\s*$/, '')}\n\n${block}\n`;
     changes.push({
       path: claudeMd,
-      action: 'update',
-      message: 'Add a Handover block to the end of CLAUDE.md (backed up first).',
+      action: existing === undefined ? 'create' : 'update',
+      message:
+        existing === undefined
+          ? 'Add the bundled CLAUDE.md with a Handover block.'
+          : 'Add a Handover block to the end of CLAUDE.md (backed up first).',
     });
   }
 
   const backups: string[] = [];
   if (apply) {
-    const stamp = now.toISOString().replace(/[:.]/g, '-');
+    const stamp = (options.now ?? new Date()).toISOString().replace(/[:.]/g, '-');
     if (hadHandover) {
       const aside = path.join(target, `.handover.${stamp}`);
       await fs.rename(handoverDir, aside);
@@ -235,13 +382,27 @@ export async function prepareForClaudeCode(
     }
     await fs.cp(handover.dir, handoverDir, { recursive: true });
     if (nextClaudeMd !== undefined) {
-      if (current !== undefined) {
+      if (existing !== undefined) {
         const backup = `${claudeMd}.agent-handoff-${stamp}.bak`;
         await fs.copyFile(claudeMd, backup);
         backups.push(backup);
       }
       await fs.writeFile(claudeMd, nextClaudeMd, 'utf8');
     }
+    for (const copy of copies) {
+      await fs.mkdir(path.dirname(copy.to), { recursive: true });
+      // 'wx': never replace a file that appeared since planning.
+      await fs.writeFile(copy.to, await copy.content(), { encoding: 'utf8', flag: 'wx' }).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      });
+    }
   }
-  return { folder: target, applied: apply, changes, backups, handoverIsTemplate: handover.isTemplate };
+  return {
+    folder: target,
+    applied: apply,
+    changes,
+    backups,
+    handoverIsTemplate: handover.isTemplate,
+    ...(placedTranscripts && extras.redacted === false ? { unredactedTranscripts: true } : {}),
+  };
 }

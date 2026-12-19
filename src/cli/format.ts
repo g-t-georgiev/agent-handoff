@@ -194,6 +194,9 @@ export function formatPrepare(result: Awaited<ReturnType<typeof prepareCommand>>
   return [
     ...result.changes.map((c) => `${c.action.padEnd(9)} ${c.message}\n          ${c.path}`),
     ...result.backups.map((b) => `backup    ${b}`),
+    ...(result.unredactedTranscripts
+      ? ['Warning: these transcripts were exported with --no-redact and hold everything verbatim, secrets included.']
+      : []),
     result.applied
       ? 'Done. New Claude Code sessions in this folder start from the handover.'
       : 'Dry run: nothing was written. Add --apply to make these changes.',

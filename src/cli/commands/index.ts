@@ -74,6 +74,12 @@ export interface ExportInput {
   sessionIds?: string[];
   outDir?: string;
   redact?: boolean;
+  /** Also carry Claude Code transcripts (JSONL), subagent transcripts and memory files. */
+  raw?: boolean;
+  /** Also carry the project's Claude Code configuration (CLAUDE.md, .claude/, .mcp.json). */
+  config?: boolean;
+  /** Also carry ~/.claude configuration (CLAUDE.md, rules, skills, agents, commands). */
+  userConfig?: boolean;
 }
 
 /** `export`: write handover bundles. Sessions given without a project export their own projects. */
@@ -94,6 +100,9 @@ export async function exportCommand(env: Environment, input: ExportInput, cwd = 
     ...(input.sessionIds?.length ? { sessionIds: input.sessionIds } : {}),
     outDir,
     redact: input.redact !== false,
+    includeRaw: input.raw === true,
+    includeProjectConfig: input.config === true,
+    includeUserConfig: input.userConfig === true,
   });
   if (result.missing.length) throw new NotFoundError(`Unknown project: ${result.missing.join(', ')}`);
   return result;
@@ -338,6 +347,14 @@ export interface PrepareInput {
   out?: string;
   /** Claude Code only: make the changes. Without it the command only reports them. */
   apply?: boolean;
+  /** Claude Code only: place the bundle's transcripts so `claude --resume` lists them. */
+  sessions?: boolean;
+  /** Claude Code only: place the bundle's auto memory files. */
+  memory?: boolean;
+  /** Claude Code only: copy the bundle's project configuration into the folder. */
+  config?: boolean;
+  /** Claude Code only: copy the bundle's user configuration into ~/.claude. */
+  userConfig?: boolean;
 }
 
 /**
@@ -345,6 +362,7 @@ export interface PrepareInput {
  * what a new Claude needs, since neither claude.ai nor Claude Code can import one.
  */
 export async function prepareCommand(
+  env: Environment,
   input: PrepareInput,
   cwd = process.cwd(),
 ): Promise<({ target: 'claude-ai' } & ClaudeAiPrepared) | ({ target: 'claude-code' } & ClaudeCodePrepared)> {
@@ -361,7 +379,14 @@ export async function prepareCommand(
         throw new UsageError('Give the project folder: prepare <bundle> --for claude-code --out <folder>');
       return {
         target: 'claude-code',
-        ...(await prepareForClaudeCode(bundle, path.resolve(cwd, input.out), input.apply)),
+        ...(await prepareForClaudeCode(bundle, path.resolve(cwd, input.out), {
+          apply: input.apply === true,
+          claudeDir: env.claudeDir,
+          sessions: input.sessions === true,
+          memory: input.memory === true,
+          config: input.config === true,
+          userConfig: input.userConfig === true,
+        })),
       };
     }
   } catch (error) {

@@ -105,7 +105,13 @@ agent-handoff prepare handoff-output/racing-game --for claude-ai
 agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game          # preview
 agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game --apply  # write
 # -> copies the bundle into .handover/ and adds a block to CLAUDE.md that imports .handover/HANDOVER.md
+
+# Everything, so the new machine can `claude --resume` the old sessions
+agent-handoff export --project <key> --raw --config --user-config
+agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game --sessions --memory --config --user-config --apply
 ```
+
+`--raw` adds Claude Code's transcripts (JSONL, every string redacted), subagent transcripts and memory files; `--config` the project's `CLAUDE.md`, `.claude/` (settings, rules, skills, agents, commands) and `.mcp.json`; `--user-config` the same from `~/.claude`. `CLAUDE.local.md`, `settings.local.json`, `.env` and credential files are never included, and values of secret-looking JSON keys are blanked. On the other side, `prepare` places the transcripts under the new folder's `~/.claude/projects/` entry (paths rewritten to the new folder) and never replaces a file that exists.
 
 Fill in `HANDOVER.md` first: it is what the new Claude reads first. In the app, **Prepare for a new claude.ai Project** appears after an export. The Claude Code variant backs up `CLAUDE.md` and keeps an older `.handover/` aside; consider adding `.handover/` to the project's `.gitignore`.
 

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { findProject, listProjects, readSession } from '../discovery.ts';
 import type { Environment } from '../env.ts';
 import { redact } from '../redact.ts';
+import { type CarriedFile, projectConfigFiles, readConfigFile, redactJsonl, userConfigFiles } from './claude-extras.ts';
 import type { ProjectGroup, SessionDetail } from '../types.ts';
 
 /** Bumped when the manifest shape changes in a way readers must handle. */
@@ -26,6 +27,17 @@ export interface ExportOptions {
   outDir: string;
   /** Replace likely secrets. On unless explicitly turned off. */
   redact?: boolean;
+  /**
+   * Also carry Claude Code's own files under `raw/claude-code/`: session
+   * transcripts as JSONL (every string redacted unless `redact` is off), their
+   * subagent transcripts and the auto memory files, so `prepare --for
+   * claude-code` can put them back for `claude --resume`.
+   */
+  includeRaw?: boolean;
+  /** Also carry the project's Claude Code configuration under `config/project/`. */
+  includeProjectConfig?: boolean;
+  /** Also carry `~/.claude` configuration (CLAUDE.md, rules, skills, agents, commands) under `config/user/`. */
+  includeUserConfig?: boolean;
   /** Fixed timestamp for reproducible output in tests. */
   now?: Date;
 }
@@ -275,6 +287,21 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
       }
     }
 
+    const raw = options.includeRaw
+      ? await writeRawClaudeCode(env, project, sessionEntries, projectDir, scrub)
+      : undefined;
+    const config = {
+      project:
+        options.includeProjectConfig && project.path
+          ? await writeConfig(await projectConfigFiles(project.path), projectDir, 'config/project', scrub)
+          : [],
+      user: options.includeUserConfig
+        ? await writeConfig(await userConfigFiles(env.claudeDir), projectDir, 'config/user', scrub)
+        : [],
+    };
+    if (raw) written.push(...raw.files);
+    written.push(...config.project, ...config.user);
+
     // Never overwrite a handover an agent has already filled in.
     const handoverPath = path.join(projectDir, 'HANDOVER.md');
     try {
@@ -304,6 +331,8 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
       },
       sessions: sessionEntries,
       notes: noteFiles,
+      ...(raw ? { raw: raw.manifest } : {}),
+      ...(config.project.length || config.user.length ? { config } : {}),
       redacted: scrubOn,
       redactions,
     };
@@ -321,4 +350,77 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
   }
 
   return { outDir, projects, missing };
+}
+
+/** What `raw/claude-code/` holds, as listed in the manifest. */
+export interface RawClaudeCodeManifest {
+  /** Transcripts: bundle-relative file, the session's native id and its subagent transcripts. */
+  sessions: Array<{ id: string; file: string; subagents: string[] }>;
+  /** Auto memory files, with their original names. */
+  memory: string[];
+}
+
+async function writeRawClaudeCode(
+  env: Environment,
+  project: ProjectGroup,
+  exported: Array<{ id: string }>,
+  projectDir: string,
+  scrub: (text: string) => string,
+): Promise<{ manifest: RawClaudeCodeManifest; files: string[] }> {
+  const files: string[] = [];
+  const manifest: RawClaudeCodeManifest = { sessions: [], memory: [] };
+  const put = async (rel: string, content: string) => {
+    await fs.mkdir(path.dirname(path.join(projectDir, rel)), { recursive: true });
+    await fs.writeFile(path.join(projectDir, rel), content, 'utf8');
+    files.push(rel);
+  };
+  const exportedIds = new Set(exported.map((s) => s.id));
+  for (const session of project.sessions) {
+    if (session.agent !== 'claude-code' || !exportedIds.has(session.id)) continue;
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(session.nativeId)) continue;
+    const text = redactJsonl(await fs.readFile(session.sourceFile, 'utf8').catch(() => ''), scrub);
+    if (!text) continue;
+    const file = `raw/claude-code/${session.nativeId}.jsonl`;
+    await put(file, text);
+    const subagents: string[] = [];
+    const subDir = path.join(path.dirname(session.sourceFile), session.nativeId, 'subagents');
+    for (const name of (await fs.readdir(subDir).catch(() => [] as string[])).sort()) {
+      if (!/^[A-Za-z0-9_.-]{1,160}\.jsonl$/.test(name)) continue;
+      const sub = redactJsonl(await fs.readFile(path.join(subDir, name), 'utf8').catch(() => ''), scrub);
+      if (!sub) continue;
+      const subFile = `raw/claude-code/${session.nativeId}/subagents/${name}`;
+      await put(subFile, sub);
+      subagents.push(subFile);
+    }
+    manifest.sessions.push({ id: session.nativeId, file, subagents });
+  }
+  const memoryRoot = path.join(env.claudeDir, 'projects') + path.sep;
+  for (const note of project.notes) {
+    const dir = path.dirname(note.path);
+    if (!note.path.startsWith(memoryRoot) || path.basename(dir) !== 'memory') continue;
+    if (!/^[A-Za-z0-9_.-]{1,160}\.md$/.test(note.name)) continue;
+    const file = `raw/claude-code/memory/${note.name}`;
+    if (files.includes(file)) continue;
+    await put(file, scrub(note.content));
+    manifest.memory.push(file);
+  }
+  return { manifest, files };
+}
+
+async function writeConfig(
+  carried: CarriedFile[],
+  projectDir: string,
+  prefix: string,
+  scrub: (text: string) => string,
+): Promise<string[]> {
+  const files: string[] = [];
+  for (const file of carried) {
+    const content = await readConfigFile(file.source, scrub);
+    if (content === undefined) continue;
+    const rel = `${prefix}/${file.rel}`;
+    await fs.mkdir(path.dirname(path.join(projectDir, rel)), { recursive: true });
+    await fs.writeFile(path.join(projectDir, rel), content, 'utf8');
+    files.push(rel);
+  }
+  return files;
 }

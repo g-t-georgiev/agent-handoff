@@ -134,7 +134,7 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
         return json(await importCommand(env, { parts }));
       }
       if (request.method === 'POST' && route === 'prepare') {
-        return json(await prepareCommand(await readJson<PrepareInput>(request)));
+        return json(await prepareCommand(env, await readJson<PrepareInput>(request)));
       }
       if (request.method === 'GET' && route === 'links') return json(await linksCommand(env));
       if (request.method === 'POST' && route === 'link') {
