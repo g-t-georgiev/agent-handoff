@@ -25,7 +25,7 @@ describe('exportMeshyCatalog', () => {
   it('downloads the default formats and thumbnails, without sending the key', async () => {
     const out = path.join(dir, 'catalog');
     const result = await exportMeshyCatalog(client(), { outDir: out });
-    expect(result).toMatchObject({ tasks: 3, downloaded: 9, problems: [] });
+    expect(result).toMatchObject({ tasks: 3, downloaded: 15, problems: [] });
     const catalog = await readMeshyCatalog(out);
     expect(catalog?.tasks[0]).toMatchObject({
       id: 'task-000',
@@ -36,12 +36,16 @@ describe('exportMeshyCatalog', () => {
         fbx: 'models/task-000/model.fbx',
         thumbnail: 'models/task-000/thumbnail.png',
       },
+      textures: {
+        base_color: 'models/task-000/textures/base_color.png',
+        normal: 'models/task-000/textures/normal.png',
+      },
     });
     expect(catalog?.tasks[0]?.files.obj).toBeUndefined();
     expect(await fs.readFile(path.join(out, 'models', 'task-000', 'model.glb'), 'utf8')).toBe('fake task-0.glb');
     expect(await fs.readFile(path.join(out, 'CATALOG.md'), 'utf8')).toContain('race car 0');
     const assetCalls = mock.requests.filter((r) => r.path.startsWith('/assets/'));
-    expect(assetCalls).toHaveLength(9);
+    expect(assetCalls).toHaveLength(15);
     expect(assetCalls.every((r) => r.auth === undefined)).toBe(true);
     expect(await fs.readFile(path.join(out, 'catalog.json'), 'utf8')).not.toContain(MOCK_KEY);
   });
@@ -51,7 +55,7 @@ describe('exportMeshyCatalog', () => {
     expect(links).toMatchObject({ tasks: 1, downloaded: 0 });
     expect((await readMeshyCatalog(path.join(dir, 'links')))?.tasks[0]?.links.glb).toContain('/assets/task-0.glb');
     const all = await exportMeshyCatalog(client(), { outDir: path.join(dir, 'all'), formats: 'all', limit: 1 });
-    expect(all.downloaded).toBe(4);
+    expect(all.downloaded).toBe(6);
   });
 
   it('notes expired links and failed tasks instead of failing, and refuses a non-empty folder', async () => {

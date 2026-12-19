@@ -165,7 +165,7 @@ describe('agent-handoff CLI', () => {
       try {
         const saved = await run(MOCK_KEY, 'meshy', 'export', '--out', path.join(out, 'catalog'), '--formats', 'glb');
         expect(saved.status).toBe(0);
-        expect(JSON.parse(saved.stdout)).toMatchObject({ tasks: 3, downloaded: 6 });
+        expect(JSON.parse(saved.stdout)).toMatchObject({ tasks: 3, downloaded: 12 });
         const bundle = await run(
           MOCK_KEY,
           '--home',

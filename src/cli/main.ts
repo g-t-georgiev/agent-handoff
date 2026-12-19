@@ -172,6 +172,8 @@ Commands:
   meshy import <catalog> Bring a meshy export into the account whose key is in MESHY_TARGET_API_KEY
       --mode rehost        Remesh each saved GLB, 5 credits each (default)
       --mode recreate      Run each saved prompt again, 20 to 35 credits each, a new result
+      --textures           With rehost: retexture from the saved texture maps (10 credits each)
+                           Keeps import-map.json (old → new ids) in --out; run again to resume
                            (a preview unless --apply --max-credits <n> --out <dir>)
       --type <type>        Only this task type (text-to-3d, image-to-3d, remesh, rig, ...)
       --since <date>       Only tasks created since this date
@@ -251,6 +253,7 @@ async function main(argv: string[]): Promise<number> {
         prompt: { type: 'string' },
         from: { type: 'string' },
         mode: { type: 'string' },
+        textures: { type: 'boolean', default: false },
         sessions: { type: 'boolean', default: false },
         memory: { type: 'boolean', default: false },
         port: { type: 'string' },
@@ -515,6 +518,7 @@ async function main(argv: string[]): Promise<number> {
               {
                 ...(rest[1] ? { catalog: rest[1] } : {}),
                 ...(values.mode ? { mode: values.mode } : {}),
+                textures: values.textures,
                 apply: values.apply,
                 ...(values['max-credits'] !== undefined ? { maxCredits: Number(values['max-credits']) } : {}),
                 ...(values.out ? { out: values.out } : {}),

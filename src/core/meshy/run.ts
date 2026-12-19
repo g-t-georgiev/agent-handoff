@@ -46,6 +46,8 @@ export interface SpecTask {
   texture?: boolean;
   image?: string;
   model?: ModelRef;
+  /** retexture: an image to copy the look from (a local PNG/JPEG/WebP, a URL or a data URI). */
+  styleImage?: string;
   /** Extra API fields, passed as they are. */
   options?: Record<string, unknown>;
   /** text-to-3d: extra fields for the refine step. */
@@ -121,7 +123,13 @@ export async function readSpec(file: string): Promise<MeshySpec> {
     if (t.type === 'image-to-3d' && !t.image) throw new MeshySpecError(`${where}: needs an "image".`);
     if (['remesh', 'retexture', 'rigging'].includes(t.type) && !t.model)
       throw new MeshySpecError(`${where}: needs a "model".`);
-    if (t.type === 'retexture' && !t.prompt && !t.options?.image_style_url && !t.options?.multiview_image_urls) {
+    if (
+      t.type === 'retexture' &&
+      !t.prompt &&
+      !t.styleImage &&
+      !t.options?.image_style_url &&
+      !t.options?.multiview_image_urls
+    ) {
       throw new MeshySpecError(`${where}: needs a "prompt" (or options.image_style_url).`);
     }
     if (t.options !== undefined && (typeof t.options !== 'object' || Array.isArray(t.options))) {
@@ -139,6 +147,15 @@ async function inline(file: string, max: number, mime: string): Promise<string> 
   if (stat.size > max)
     throw new MeshySpecError(`${file} is over ${max / 1024 / 1024} MB, Meshy's limit for an uploaded file.`);
   return `data:${mime};base64,${(await fs.readFile(file)).toString('base64')}`;
+}
+
+/** An image as Meshy takes it: a URL as it is, a local file as a data URI. */
+async function imageUrl(image: string, baseDir: string): Promise<string> {
+  if (isUrl(image)) return image;
+  const file = path.resolve(baseDir, image);
+  const mime = IMAGE_TYPES[path.extname(file).toLowerCase()];
+  if (!mime) throw new MeshySpecError(`Meshy takes PNG, JPEG or WebP images: ${image}`);
+  return inline(file, MAX_IMAGE_BYTES, mime);
 }
 
 /** The model fields of a remesh, retexture or rigging body. */
@@ -163,18 +180,13 @@ export async function requestBody(task: SpecTask, baseDir: string): Promise<Reco
   switch (task.type) {
     case 'text-to-3d':
       return { ...options, mode: 'preview', prompt: task.prompt };
-    case 'image-to-3d': {
-      const image = task.image!;
-      if (isUrl(image)) return { ...options, image_url: image };
-      const file = path.resolve(baseDir, image);
-      const mime = IMAGE_TYPES[path.extname(file).toLowerCase()];
-      if (!mime) throw new MeshySpecError(`Meshy takes PNG, JPEG or WebP images: ${image}`);
-      return { ...options, image_url: await inline(file, MAX_IMAGE_BYTES, mime) };
-    }
+    case 'image-to-3d':
+      return { ...options, image_url: await imageUrl(task.image!, baseDir) };
     case 'retexture':
       return {
         ...options,
         ...(task.prompt ? { text_style_prompt: task.prompt } : {}),
+        ...(task.styleImage ? { image_style_url: await imageUrl(task.styleImage, baseDir) } : {}),
         ...(await modelFields(task, baseDir)),
       };
     case 'remesh':
@@ -228,7 +240,14 @@ export interface MeshyRunOptions {
   sleep?: (ms: number) => Promise<void>;
   fetch?: typeof fetch;
   onProgress?: (message: string) => void;
+  /** Called when a task is created and when it ends, so a caller can record it (resumable imports). */
+  onTask?: (index: number, run: RunTask) => void | Promise<void>;
+  /** Save results into an existing catalog in `outDir` instead of replacing it. */
+  mergeResults?: boolean;
 }
+
+/** The route a task's status is read from. */
+export const statusRoute = (type: SpecType) => (type === 'text-to-3d' ? '/openapi/v2/tasks' : ROUTES[type]);
 
 const describeInput = (task: SpecTask) =>
   task.prompt
@@ -253,14 +272,19 @@ export function normalizeTask(task: MeshyTask & Record<string, unknown>, type: s
     }
   }
   const thumbnail = typeof task.thumbnail_url === 'string' ? task.thumbnail_url : undefined;
+  const textures = Array.isArray(task.texture_urls) ? (task.texture_urls as Array<Record<string, string>>) : undefined;
   return {
     ...task,
     type: task.type ?? type,
-    output: { model_urls: urls, ...(thumbnail ? { thumbnail_url: thumbnail } : {}) },
+    output: {
+      model_urls: urls,
+      ...(thumbnail ? { thumbnail_url: thumbnail } : {}),
+      ...(textures ? { texture_urls: textures } : {}),
+    },
   };
 }
 
-async function waitFor(
+export async function waitFor(
   client: MeshyClient,
   route: string,
   id: string,
@@ -329,11 +353,14 @@ export async function runMeshySpec(
     try {
       const id = await client.createTask(route, bodies[i]!);
       run.taskIds.push(id);
+      run.status = 'CREATED';
+      await options.onTask?.(i, run);
       options.onProgress?.(`${plan.name}: created ${id}`);
       let done = await waitFor(client, task.type === 'text-to-3d' ? '/openapi/v2/tasks' : route, id, options);
       if (task.type === 'text-to-3d' && done.status === 'SUCCEEDED' && task.texture !== false) {
         const refineId = await client.createTask(route, { ...task.refine, mode: 'refine', preview_task_id: id });
         run.taskIds.push(refineId);
+        await options.onTask?.(i, run);
         options.onProgress?.(`${plan.name}: texturing ${refineId}`);
         done = await waitFor(client, '/openapi/v2/tasks', refineId, options);
       }
@@ -342,9 +369,11 @@ export async function runMeshySpec(
       if (done.task_error?.message) run.error = done.task_error.message;
       finished.push(normalizeTask(done, task.type));
     } catch (error) {
-      run.status = 'FAILED';
+      // A task that was created but not waited out may still finish: keep it resumable.
+      run.status = run.taskIds.length && /did not finish in time/.test((error as Error).message) ? 'PENDING' : 'FAILED';
       run.error = (error as Error).message;
     }
+    await options.onTask?.(i, run);
     spent += run.creditsUsed ?? plan.credits;
   }
   const saved = await saveMeshyTasks(finished, {
@@ -352,6 +381,7 @@ export async function runMeshySpec(
     ...(options.linksOnly ? { linksOnly: true } : {}),
     formats: 'all',
     ...(options.fetch ? { fetch: options.fetch } : {}),
+    ...(options.mergeResults ? { merge: true } : {}),
   });
   return {
     applied: true,

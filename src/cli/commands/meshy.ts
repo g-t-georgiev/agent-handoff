@@ -6,17 +6,40 @@ import {
   MeshyError,
   summarizeTask,
   type MeshyClient,
+  type MeshyTask,
   type MeshyTaskSummary,
 } from '../../core/meshy/client.ts';
 import {
   exportMeshyCatalog,
   MeshyExportConflictError,
   readMeshyCatalog,
+  saveMeshyTasks,
+  type MeshyCatalog,
   type MeshyExportResult,
 } from '../../core/meshy/export.ts';
-import { catalogToSpec, type ImportMode, type ImportSkip } from '../../core/meshy/import.ts';
+import {
+  IMPORT_MAP,
+  catalogToSpec,
+  readImportMap,
+  recordRun,
+  writeImportMap,
+  type ImportMode,
+  type ImportSkip,
+} from '../../core/meshy/import.ts';
 import path from 'node:path';
-import { MeshySpecError, readSpec, runMeshySpec, type MeshyRunResult, type MeshySpec } from '../../core/meshy/run.ts';
+import {
+  MeshySpecError,
+  normalizeTask,
+  readSpec,
+  runMeshySpec,
+  statusRoute,
+  waitFor,
+  type MeshyRunOptions,
+  type MeshyRunResult,
+  type MeshySpec,
+  type RunTask,
+  type SpecType,
+} from '../../core/meshy/run.ts';
 import { zipFolder } from '../../core/export/zip.ts';
 import { UsageError } from './errors.ts';
 
@@ -203,44 +226,112 @@ export async function meshyRunCommand(
 export interface MeshyImportInput {
   /** A catalog folder written by `meshy export` (or a bundle's meshy/). */
   catalog?: string;
-  /** rehost (default): remesh each saved GLB, 5 credits. recreate: run each prompt again, 20 to 35 credits. */
+  /** rehost (default): keep each saved GLB, 5 credits. recreate: run each prompt again, 20 to 35 credits. */
   mode?: string;
+  /** rehost: retexture from the saved texture maps instead (10 credits each). */
+  textures?: boolean;
   apply?: boolean;
   maxCredits?: number;
   out?: string;
   linksOnly?: boolean;
 }
 
+export interface MeshyImportResult extends MeshyRunResult {
+  mode: ImportMode;
+  skipped: ImportSkip[];
+  /** Source tasks already moved by an earlier run, with their new ids. */
+  done: Array<{ id: string; newTaskIds: string[] }>;
+  /** Tasks from an earlier run that were still running, and how they ended now. */
+  resumed: Array<{ id: string; status: string }>;
+  map?: string;
+}
+
 /**
  * `meshy import <catalog>`: bring an exported catalog's models into the account
  * whose key is in MESHY_TARGET_API_KEY. A preview unless --apply --max-credits.
+ * Writes import-map.json (old id → new ids, names, prompts, settings) in --out
+ * after every task; running it again skips what was moved and finishes what was
+ * still running, so it never pays twice for a model.
  */
 export async function meshyImportCommand(
   input: MeshyImportInput,
   client = meshyFromEnv(process.env, MESHY_TARGET_KEY_ENV),
   cwd = process.cwd(),
   onProgress?: (message: string) => void,
-): Promise<MeshyRunResult & { mode: ImportMode; skipped: ImportSkip[] }> {
+  runOptions: Pick<MeshyRunOptions, 'sleep' | 'pollSeconds' | 'fetch'> = {},
+): Promise<MeshyImportResult> {
   if (!input.catalog) throw new UsageError('Give the catalog folder, for example: meshy import meshy-export');
   const mode = (input.mode ?? 'rehost') as ImportMode;
   if (mode !== 'rehost' && mode !== 'recreate') throw new UsageError('--mode must be rehost or recreate.');
+  if (input.textures && mode !== 'rehost') throw new UsageError('--textures goes with --mode rehost.');
   const dir = path.resolve(cwd, input.catalog);
   const catalog = await readMeshyCatalog(dir);
   if (!catalog) throw new UsageError(`${dir} holds no Meshy catalog (catalog.json from meshy export).`);
-  const { spec, skipped } = catalogToSpec(catalog, mode);
-  if (spec.tasks.length === 0) {
-    return { applied: false, tasks: [], estimatedCredits: 0, mode, skipped };
+  const out = input.out ? path.resolve(cwd, input.out) : undefined;
+  const map = out ? await readImportMap(out, dir) : undefined;
+  const byId = new Map(catalog.tasks.map((t) => [t.id, t]));
+
+  const done: MeshyImportResult['done'] = [];
+  const resumed: MeshyImportResult['resumed'] = [];
+  const pending = new Set<string>();
+  for (const [id, entry] of Object.entries(map?.entries ?? {})) {
+    if (entry.status === 'SUCCEEDED') done.push({ id, newTaskIds: entry.newTaskIds });
+    else if (['CREATED', 'PENDING', 'IN_PROGRESS'].includes(entry.status) && entry.newTaskIds.length) pending.add(id);
   }
+
+  // Finish what an earlier run left running, without creating anything new.
+  if (input.apply && out && map && pending.size) {
+    const finished: MeshyTask[] = [];
+    for (const id of pending) {
+      const entry = map.entries[id]!;
+      const last = entry.newTaskIds.at(-1)!;
+      try {
+        const task = await waitFor(client, statusRoute(entry.type as SpecType), last, {
+          baseDir: dir,
+          ...runOptions,
+          ...(onProgress ? { onProgress } : {}),
+        });
+        entry.status = String(task.status ?? 'UNKNOWN');
+        if (task.task_error?.message) entry.error = task.task_error.message;
+        finished.push(normalizeTask(task, entry.type));
+      } catch (error) {
+        entry.error = (error as Error).message;
+      }
+      entry.updatedAt = new Date().toISOString();
+      resumed.push({ id, status: entry.status });
+      if (entry.status === 'SUCCEEDED') done.push({ id, newTaskIds: entry.newTaskIds });
+      await writeImportMap(out, map);
+    }
+    if (finished.length) {
+      await saveMeshyTasks(finished, { outDir: out, merge: true, formats: 'all', linksOnly: input.linksOnly === true });
+    }
+  }
+
+  const skipIds = new Set([...done.map((d) => d.id), ...pending]);
+  const todo: MeshyCatalog = { ...catalog, tasks: catalog.tasks.filter((t) => !skipIds.has(t.id)) };
+  const { spec, sources, skipped } = catalogToSpec(todo, mode, input.textures ? { textures: true } : {});
+  const base = { mode, skipped, done, resumed, ...(out && map ? { map: path.join(out, IMPORT_MAP) } : {}) };
+  if (spec.tasks.length === 0) return { applied: input.apply === true, tasks: [], estimatedCredits: 0, ...base };
   try {
     const result = await runMeshySpec(client, spec, {
       baseDir: dir,
       apply: input.apply === true,
       ...(input.maxCredits !== undefined ? { maxCredits: input.maxCredits } : {}),
-      ...(input.out ? { outDir: path.resolve(cwd, input.out) } : {}),
+      ...(out ? { outDir: out } : {}),
       linksOnly: input.linksOnly === true,
+      mergeResults: true,
+      ...runOptions,
       ...(onProgress ? { onProgress } : {}),
+      ...(out && map
+        ? {
+            onTask: async (index: number, run: RunTask) => {
+              recordRun(map, sources[index]!, byId.get(sources[index]!), spec.tasks[index]!, mode, run);
+              await writeImportMap(out, map);
+            },
+          }
+        : {}),
     });
-    return { ...result, mode, skipped };
+    return { ...result, ...base };
   } catch (error) {
     if (error instanceof MeshySpecError) throw new UsageError(error.message);
     throw error;

@@ -32,6 +32,7 @@ export function mockTasks(count: number, assets = 'https://assets.example'): Mes
         obj: `${assets}/task-${i}.obj`,
       },
       thumbnail_url: `${assets}/task-${i}.png`,
+      texture_urls: [{ base_color: `${assets}/task-${i}-base_color.png`, normal: `${assets}/task-${i}-normal.png` }],
     },
   }));
 }
