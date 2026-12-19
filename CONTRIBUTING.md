@@ -13,12 +13,12 @@ Never commit directly to `dev` or `main`.
 
 Name work branches `<type>/<description>`:
 
-| Type                    | For                                                    | Base   |
-| ----------------------- | ------------------------------------------------------ | ------ |
-| `feat/` or `feature/`   | New features                                           | `dev`  |
-| `fix/` or `bugfix/`     | Bug fixes                                              | `dev`  |
-| `chore/`                | Maintenance, dependencies, docs, tooling, refactoring  | `dev`  |
-| `hotfix/`               | Urgent fixes to a release                              | `main` |
+| Type                  | For                                                   | Base   |
+| --------------------- | ----------------------------------------------------- | ------ |
+| `feat/` or `feature/` | New features                                          | `dev`  |
+| `fix/` or `bugfix/`   | Bug fixes                                             | `dev`  |
+| `chore/`              | Maintenance, dependencies, docs, tooling, refactoring | `dev`  |
+| `hotfix/`             | Urgent fixes to a release                             | `main` |
 
 - The description uses lowercase letters, numbers and hyphens only, 3 to 5 words, with an issue number right after the slash when there is one: `fix/42-null-session-title`.
 - Do not use `release/` or agent prefixes such as `claude/`. Rename such a branch before its first push.
