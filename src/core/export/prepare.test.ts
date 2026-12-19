@@ -177,3 +177,15 @@ describe('other agents', () => {
     expect(Object.keys(unzipSync(await fs.readFile(zip)))).toContain('zip-me/INSTRUCTIONS.md');
   });
 });
+
+describe('bundle folder', () => {
+  it("accepts export's --out folder when it holds one bundle, and lists them when it holds several", async () => {
+    const outRoot = path.join(home, 'out');
+    const result = await prepareUploadFolder(outRoot, path.join(home, 'for-chatgpt'), 'chatgpt');
+    expect(result.files).toContain('HOW_TO_IMPORT.md');
+    await fs.cp(bundle, path.join(outRoot, 'second-project'), { recursive: true });
+    await expect(prepareUploadFolder(outRoot, path.join(home, 'again'), 'chatgpt')).rejects.toThrow(
+      /holds 2 bundles, one per project/,
+    );
+  });
+});

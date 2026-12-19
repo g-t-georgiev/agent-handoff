@@ -14,7 +14,7 @@ The first release.
 
 ### Handing over to another agent
 
-- `prepare` for claude.ai, the Claude desktop app, Claude Code (resume old sessions with `--sessions`), Codex/Cursor/Copilot (AGENTS.md), Gemini CLI (GEMINI.md), ChatGPT projects and Gemini Gems (#13, #14, #15, #16).
+- `prepare` for claude.ai, the Claude desktop app, Claude Code (resume old sessions with `--sessions`), Codex/Cursor/Copilot (AGENTS.md), Gemini CLI (GEMINI.md), ChatGPT projects and Gemini Gems (#13, #14, #15, #16). `prepare` and `handover` also accept `export`'s output folder when it holds one project, and GUIDE walks through Claude → Gemini and OpenAI step by step (#24).
 
 ### Connecting agents
 
