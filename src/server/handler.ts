@@ -6,6 +6,7 @@
 //   GET  /api/projects
 //   GET  /api/sessions/<id>
 //   POST /api/export        body: ExportInput
+//   POST /api/prepare       body: PrepareInput
 //   POST /api/import        multipart form, one or more `file` fields: claude.ai export zips
 //   GET  /api/links
 //   POST /api/link          body: LinkInput
@@ -27,6 +28,7 @@ import {
   importCommand,
   linkCommand,
   linksCommand,
+  prepareCommand,
   unlinkCommand,
   mcpAddCommand,
   mcpInstallCommand,
@@ -42,6 +44,7 @@ import {
   UsageError,
   type ExportInput,
   type LinkInput,
+  type PrepareInput,
   type McpAddInput,
   type McpInstallInput,
   type McpRemoveInput,
@@ -129,6 +132,9 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
             .map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })),
         );
         return json(await importCommand(env, { parts }));
+      }
+      if (request.method === 'POST' && route === 'prepare') {
+        return json(await prepareCommand(await readJson<PrepareInput>(request)));
       }
       if (request.method === 'GET' && route === 'links') return json(await linksCommand(env));
       if (request.method === 'POST' && route === 'link') {

@@ -1,6 +1,6 @@
 // Human-readable output for the terminal. `--json` bypasses all of this.
 
-import type { LinkInfo, McpAddResult } from './commands/index.ts';
+import type { LinkInfo, McpAddResult, prepareCommand } from './commands/index.ts';
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type {
   AgentInfo,
@@ -177,4 +177,26 @@ export function formatMeshyTasks(tasks: MeshyTaskSummary[]): string {
       return `${head}${expiry}${detail.length ? `\n  ${detail.join('  ·  ')}` : ''}${t.error ? `\n  error: ${t.error}` : ''}`;
     })
     .join('\n');
+}
+
+/** Formats the `prepare` result. */
+export function formatPrepare(result: Awaited<ReturnType<typeof prepareCommand>>): string {
+  const warning = result.handoverIsTemplate
+    ? ['Note: HANDOVER.md is still the blank template. Fill it in first for the best start.']
+    : [];
+  if (result.target === 'claude-ai') {
+    return [
+      `Wrote ${result.files.length} files to ${result.outDir}`,
+      'Open HOW_TO_IMPORT.md there: paste PROJECT_INSTRUCTIONS.md into the new Project and upload knowledge/.',
+      ...warning,
+    ].join('\n');
+  }
+  return [
+    ...result.changes.map((c) => `${c.action.padEnd(9)} ${c.message}\n          ${c.path}`),
+    ...result.backups.map((b) => `backup    ${b}`),
+    result.applied
+      ? 'Done. New Claude Code sessions in this folder start from the handover.'
+      : 'Dry run: nothing was written. Add --apply to make these changes.',
+    ...warning,
+  ].join('\n');
 }

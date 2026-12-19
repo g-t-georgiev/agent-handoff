@@ -8,6 +8,8 @@ import type {
   McpAddResult,
   McpInstallInput,
   McpRemoveInput,
+  PrepareInput,
+  prepareCommand,
 } from '../cli/commands/index.ts';
 import type {
   AgentInfo,
@@ -72,6 +74,10 @@ export const importExport = (files: File[]) => {
   for (const file of files) form.append('file', file, file.name);
   return request<ImportResult>('/api/import', { method: 'POST', body: form });
 };
+
+/** Same as `agent-handoff prepare <bundle> --for ...`. */
+export const prepareBundle = (input: PrepareInput) =>
+  post<Awaited<ReturnType<typeof prepareCommand>>>('/api/prepare', input);
 
 /** Same as `agent-handoff link <key> <folder>`. */
 export const linkProject = (key: string, folder: string) => post<LinkInfo>('/api/link', { key, folder });

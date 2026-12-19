@@ -4,6 +4,7 @@ import {
   getMcpStatus,
   getProjects,
   getSession,
+  prepareBundle,
   runExport,
   type AgentInfo,
   type ExportResult,
@@ -127,11 +128,33 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ExportResult>();
   const [error, setError] = useState<string>();
+  const [prepared, setPrepared] = useState<string>();
+
+  const prepareClaudeAi = async (dir: string) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      // A fresh folder each time, so a second click never trips over the first one.
+      const out = `${dir}-claude-ai-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
+      const done = await prepareBundle({ bundle: dir, target: 'claude-ai', out });
+      if (done.target === 'claude-ai') {
+        setPrepared(
+          `Wrote ${done.files.length} files to ${done.outDir}. Follow HOW_TO_IMPORT.md there.` +
+            (done.handoverIsTemplate ? ' HANDOVER.md is still blank: fill it in first for the best start.' : ''),
+        );
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const exportNow = async () => {
     setBusy(true);
     setError(undefined);
     setResult(undefined);
+    setPrepared(undefined);
     try {
       const all = chosen.size === 0 || chosen.size === project.sessions.length;
       setResult(
@@ -166,9 +189,13 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
       {error ? <p className="error">{error}</p> : null}
       {result?.projects.map((p) => (
         <p key={p.key} className="done">
-          Wrote {p.files.length} files to <code>{p.dir}</code>
+          Wrote {p.files.length} files to <code>{p.dir}</code>{' '}
+          <button type="button" disabled={busy} onClick={() => prepareClaudeAi(p.dir)}>
+            Prepare for a new claude.ai Project
+          </button>
         </p>
       ))}
+      {prepared ? <p className="done">{prepared}</p> : null}
     </div>
   );
 }

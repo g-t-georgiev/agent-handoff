@@ -1,0 +1,98 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import { PROJECT_UUID, sampleZip, writeClaudeCodeSession } from '../../../tests/claude-ai-export.ts';
+import { importClaudeExport } from '../claude-ai/import.ts';
+import { resolveEnvironment, type Environment } from '../env.ts';
+import { setLink } from '../links.ts';
+import { exportBundle } from './bundle.ts';
+import { writeHandover } from './handover.ts';
+import { CLAUDE_MD_START, PrepareConflictError, prepareForClaudeAi, prepareForClaudeCode } from './prepare.ts';
+
+let home: string;
+let env: Environment;
+let bundle: string;
+
+beforeEach(async () => {
+  home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-prepare-'));
+  env = resolveEnvironment({ homeDir: home, platform: 'linux' });
+  const folder = path.join(home, 'racing-game');
+  await fs.mkdir(folder);
+  await writeClaudeCodeSession(home, folder);
+  await importClaudeExport(env, [{ name: 'data.zip', data: sampleZip() }]);
+  await setLink(env, `claude-ai:${PROJECT_UUID}`, folder);
+  const result = await exportBundle(env, {
+    projectKeys: [`claude-ai:${PROJECT_UUID}`],
+    outDir: path.join(home, 'out'),
+  });
+  bundle = result.projects[0]!.dir;
+});
+
+afterEach(async () => {
+  await fs.rm(home, { recursive: true, force: true });
+});
+
+const read = (...parts: string[]) => fs.readFile(path.join(...parts), 'utf8');
+
+describe('prepareForClaudeAi', () => {
+  it('writes instructions to paste, knowledge to upload and how-to steps', async () => {
+    await writeHandover(bundle, '# Handover: racing-game\n\n## Objective\n\nShip the drift demo.\n');
+    const out = path.join(home, 'for-claude-ai');
+    const result = await prepareForClaudeAi(bundle, out);
+    expect(result.handoverIsTemplate).toBe(false);
+    expect(result.files.sort()).toEqual([
+      'HOW_TO_IMPORT.md',
+      'PROJECT_INSTRUCTIONS.md',
+      'knowledge/HANDOVER.md',
+      'knowledge/claude-ai-doc-design.md',
+      'knowledge/sessions-1.md',
+    ]);
+    const instructions = await read(out, 'PROJECT_INSTRUCTIONS.md');
+    expect(instructions).toContain('Always answer in British English.');
+    expect(instructions).toContain('Read HANDOVER.md in the project knowledge');
+    expect(instructions).not.toContain('sk-ant-api03');
+    const digest = await read(out, 'knowledge', 'sessions-1.md');
+    expect(digest).toContain('Add drift scoring');
+    expect(digest).toContain('Tire model brainstorm');
+  });
+
+  it('leaves out a blank handover and says so, and never writes into a non-empty folder', async () => {
+    const out = path.join(home, 'first');
+    const result = await prepareForClaudeAi(bundle, out);
+    expect(result.handoverIsTemplate).toBe(true);
+    expect(result.files).not.toContain('knowledge/HANDOVER.md');
+    expect(await read(out, 'HOW_TO_IMPORT.md')).toContain('blank template');
+    await expect(prepareForClaudeAi(bundle, out)).rejects.toThrow(PrepareConflictError);
+  });
+});
+
+describe('prepareForClaudeCode', () => {
+  it('plans first, then copies the bundle and adds an import to CLAUDE.md with a backup', async () => {
+    const project = path.join(home, 'new-machine-project');
+    await fs.mkdir(project);
+    await fs.writeFile(path.join(project, 'CLAUDE.md'), '# Rules\n\nUse tabs.\n');
+
+    const plan = await prepareForClaudeCode(bundle, project);
+    expect(plan.changes.map((c) => c.action)).toEqual(['create', 'update']);
+    await expect(fs.access(path.join(project, '.handover'))).rejects.toThrow();
+
+    const done = await prepareForClaudeCode(bundle, project, true, new Date('2026-12-20T00:00:00Z'));
+    expect(done.backups).toHaveLength(1);
+    const claudeMd = await read(project, 'CLAUDE.md');
+    expect(claudeMd.startsWith('# Rules\n\nUse tabs.\n\n')).toBe(true);
+    expect(claudeMd).toContain('@.handover/HANDOVER.md');
+    await expect(fs.access(path.join(project, '.handover', 'HANDOVER.md'))).resolves.toBeUndefined();
+    expect(await read(done.backups[0]!)).toBe('# Rules\n\nUse tabs.\n');
+
+    // Running again replaces .handover/ (old one kept aside) and leaves CLAUDE.md alone.
+    const again = await prepareForClaudeCode(bundle, project, true, new Date('2026-12-21T00:00:00Z'));
+    expect(again.changes.map((c) => c.action)).toEqual(['replace', 'unchanged']);
+    expect((await read(project, 'CLAUDE.md')).split(CLAUDE_MD_START)).toHaveLength(2);
+    expect((await fs.readdir(project)).filter((n) => n.startsWith('.handover.'))).toHaveLength(1);
+  });
+
+  it('refuses a folder that does not exist', async () => {
+    await expect(prepareForClaudeCode(bundle, path.join(home, 'missing'))).rejects.toThrow(/Not a folder/);
+  });
+});

@@ -43,10 +43,24 @@ Also commit or push what is in progress. The latest commit is rarely the whole s
 
 ## 4. Set up the new account or agent
 
-1. Create the project in the new account, and connect the same repository and local folder.
-2. Copy the standing instructions: the claude.ai Project's custom instructions (in the bundle's `notes/claude-ai-instructions.md`), `CLAUDE.md` / `AGENTS.md`, and `.claude/` (skills, rules, agents).
-3. Add the bundle as project knowledge, or put it in the repository folder.
-4. Start with: "Read START_HERE.md, then HANDOVER.md, then check the repository before trusting either. List what is done, what is open and what conflicts."
+**A new claude.ai Project** (in this or another account):
+
+```sh
+agent-handoff prepare <bundle folder> --for claude-ai
+```
+
+Then follow `HOW_TO_IMPORT.md` in the folder it writes: create the Project, paste `PROJECT_INSTRUCTIONS.md` into its custom instructions, and upload `knowledge/`.
+
+**Claude Code on another machine or clone:**
+
+```sh
+agent-handoff prepare <bundle folder> --for claude-code --out <project folder>          # preview
+agent-handoff prepare <bundle folder> --for claude-code --out <project folder> --apply
+```
+
+That copies the bundle into `.handover/` and makes `CLAUDE.md` import `.handover/HANDOVER.md`, so every new session starts from it. Also copy `.claude/` (skills, rules, agents) and `AGENTS.md` if the repository does not carry them.
+
+**Any other agent:** give it the bundle folder and ask it to read `START_HERE.md`, then `HANDOVER.md`, and to check the repository before trusting either.
 
 Never copy login files (`~/.claude/.credentials.json`, `~/.codex/auth.json` and the like) to another account. Two personal accounts cannot share a Project; only members of one Team or Enterprise organization can.
 
