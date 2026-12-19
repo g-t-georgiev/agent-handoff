@@ -1,11 +1,14 @@
-// Known agents and where they leave traces on disk. Probes only check whether
-// a path exists; they never read the files. Paths marked `verified: false`
-// are educated guesses that still need checking on a real install.
-// TODO(bridge): verify the unverified probes on Windows, macOS and Linux.
+// Known agents: where they leave traces on disk, where they keep sessions,
+// and where their MCP configuration lives. Probes only check whether a path
+// exists; they never read the files.
+//
+// Sources and dates are in docs/agent-data-locations.md. `verified: true`
+// means the path is documented by the vendor or was seen on a real install;
+// `false` means it is still a guess.
 
 import path from 'node:path';
 import type { Environment } from '../env.ts';
-import type { AgentKind } from '../types.ts';
+import type { AgentKind, McpConfigFormat, McpConfigLocation } from '../types.ts';
 
 /** A path that, if present, shows an agent is installed. */
 export interface Probe {
@@ -18,12 +21,25 @@ export interface AgentDefinition {
   id: string;
   name: string;
   kind: AgentKind;
+  /** The agent can connect to MCP servers, so the bridge can give it tools. */
   mcpClient: boolean;
+  /** A hosted MCP server the vendor runs, for agents that are tools rather than clients. */
+  mcpServerUrl?: string;
   probes(env: Environment): Probe[];
+  /** Where the agent keeps session history. Informational until an adapter reads it. */
+  sessionStore?(env: Environment): string;
+  /** User-scope MCP config files. Project-scope files are relative to a project root. */
+  mcpConfigs?(env: Environment): McpConfigLocation[];
 }
 
 const v = (p: string): Probe => ({ path: p, verified: true });
 const guess = (p: string): Probe => ({ path: p, verified: false });
+const userMcp = (p: string, format: McpConfigFormat, verified = true): McpConfigLocation => ({
+  path: p,
+  format,
+  scope: 'user',
+  verified,
+});
 
 /** Every agent the tool knows about. Add new agents here. */
 export const AGENTS: readonly AgentDefinition[] = [
@@ -33,27 +49,40 @@ export const AGENTS: readonly AgentDefinition[] = [
     kind: 'cli',
     mcpClient: true,
     probes: (env) => [v(env.claudeDir), v(path.join(env.homeDir, '.claude.json'))],
+    sessionStore: (env) => path.join(env.claudeDir, 'projects'),
+    // Personal servers live in ~/.claude.json; team servers in <project>/.mcp.json.
+    mcpConfigs: (env) => [userMcp(path.join(env.homeDir, '.claude.json'), 'json-mcpServers')],
   },
   {
     id: 'claude-desktop',
     name: 'Claude Desktop',
     kind: 'desktop',
     mcpClient: true,
+    // Code tab sessions are Claude Code sessions (transcripts in ~/.claude/projects).
+    // Chat and Cowork sessions live in <appData>/Claude/local-agent-mode-sessions/.
     probes: (env) => [v(path.join(env.appDataDir, 'Claude'))],
+    sessionStore: (env) => path.join(env.appDataDir, 'Claude', 'local-agent-mode-sessions'),
+    mcpConfigs: (env) => [
+      userMcp(path.join(env.appDataDir, 'Claude', 'claude_desktop_config.json'), 'json-mcpServers'),
+    ],
   },
   {
-    id: 'claude-code-vscode',
-    name: 'Claude Code for VS Code',
-    kind: 'ide-extension',
+    id: 'github-copilot-cli',
+    name: 'GitHub Copilot CLI',
+    kind: 'cli',
     mcpClient: true,
-    probes: (env) => [guess(path.join(env.homeDir, '.vscode', 'extensions'))],
+    probes: (env) => [v(path.join(env.homeDir, '.copilot'))],
+    sessionStore: (env) => path.join(env.homeDir, '.copilot', 'session-state'),
+    mcpConfigs: (env) => [userMcp(path.join(env.homeDir, '.copilot', 'mcp-config.json'), 'json-mcpServers')],
   },
   {
-    id: 'github-copilot',
-    name: 'GitHub Copilot (VS Code)',
+    id: 'vscode',
+    name: 'VS Code (Copilot Chat and extensions)',
     kind: 'ide-extension',
     mcpClient: true,
-    probes: (env) => [guess(path.join(env.appDataDir, 'Code', 'User', 'globalStorage', 'github.copilot-chat'))],
+    probes: (env) => [v(path.join(env.homeDir, '.vscode')), v(path.join(env.appDataDir, 'Code'))],
+    // Workspace servers: <project>/.vscode/mcp.json with a top-level "servers" key.
+    mcpConfigs: (env) => [userMcp(path.join(env.appDataDir, 'Code', 'User', 'mcp.json'), 'json-servers', false)],
   },
   {
     id: 'cursor',
@@ -61,13 +90,17 @@ export const AGENTS: readonly AgentDefinition[] = [
     kind: 'desktop',
     mcpClient: true,
     probes: (env) => [v(path.join(env.homeDir, '.cursor')), guess(path.join(env.appDataDir, 'Cursor'))],
+    mcpConfigs: (env) => [userMcp(path.join(env.homeDir, '.cursor', 'mcp.json'), 'json-mcpServers')],
   },
   {
     id: 'windsurf',
     name: 'Windsurf',
     kind: 'desktop',
     mcpClient: true,
-    probes: (env) => [guess(path.join(env.homeDir, '.codeium', 'windsurf'))],
+    probes: (env) => [v(path.join(env.homeDir, '.codeium', 'windsurf'))],
+    mcpConfigs: (env) => [
+      userMcp(path.join(env.homeDir, '.codeium', 'windsurf', 'mcp_config.json'), 'json-mcpServers'),
+    ],
   },
   {
     id: 'codex',
@@ -75,6 +108,8 @@ export const AGENTS: readonly AgentDefinition[] = [
     kind: 'cli',
     mcpClient: true,
     probes: (env) => [v(path.join(env.homeDir, '.codex'))],
+    sessionStore: (env) => path.join(env.homeDir, '.codex', 'sessions'),
+    mcpConfigs: (env) => [userMcp(path.join(env.homeDir, '.codex', 'config.toml'), 'toml-mcp_servers')],
   },
   {
     id: 'gemini-cli',
@@ -82,15 +117,22 @@ export const AGENTS: readonly AgentDefinition[] = [
     kind: 'cli',
     mcpClient: true,
     probes: (env) => [v(path.join(env.homeDir, '.gemini'))],
+    sessionStore: (env) => path.join(env.homeDir, '.gemini', 'tmp'),
+    mcpConfigs: (env) => [userMcp(path.join(env.homeDir, '.gemini', 'settings.json'), 'json-mcpServers')],
   },
   {
     id: 'meshy',
     name: 'Meshy',
     kind: 'desktop',
+    // Meshy is a tool for agents, not an agent that calls tools. Agents reach it
+    // through Meshy's hosted MCP server; the desktop app exposes no local MCP server.
     mcpClient: false,
+    mcpServerUrl: 'https://mcp.meshy.ai/mcp',
+    // Seen on a Windows install, Dec 2026.
     probes: (env) => [
-      guess(path.join(env.localAppDataDir, 'Programs', 'Meshy')),
-      guess(path.join(env.appDataDir, 'Meshy')),
+      v(path.join(env.homeDir, '.meshy-desktop')),
+      v(path.join(env.appDataDir, 'Meshy Desktop')),
+      v(path.join(env.localAppDataDir, 'Programs', 'Meshy')),
     ],
   },
 ];

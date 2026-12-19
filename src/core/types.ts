@@ -4,6 +4,23 @@ export type AgentId = string;
 /** How an agent is delivered. Decides where its data and MCP config live. */
 export type AgentKind = 'cli' | 'desktop' | 'ide-extension' | 'web';
 
+/** How an agent's MCP config file is shaped, so the bridge can write to it. */
+export type McpConfigFormat =
+  /** `{ "mcpServers": { name: {...} } }`: Claude, Cursor, Windsurf, Gemini CLI, Copilot CLI. */
+  | 'json-mcpServers'
+  /** `{ "servers": { name: {...} } }`: VS Code. */
+  | 'json-servers'
+  /** `[mcp_servers.<name>]` tables: Codex. */
+  | 'toml-mcp_servers';
+
+/** One MCP config file an agent reads. */
+export interface McpConfigLocation {
+  path: string;
+  format: McpConfigFormat;
+  scope: 'user' | 'project';
+  verified: boolean;
+}
+
 /** Result of probing the machine for one agent. */
 export interface AgentInfo {
   id: AgentId;
@@ -14,6 +31,12 @@ export interface AgentInfo {
   foundPaths: string[];
   /** Whether the agent can act as an MCP client, so the bridge can wire it up. */
   mcpClient: boolean;
+  /** Hosted MCP server the vendor runs, for tools such as Meshy that agents call. */
+  mcpServerUrl?: string;
+  /** Where the agent keeps session history, whether or not this tool can read it yet. */
+  sessionStore?: string;
+  /** User-scope MCP config files the agent reads. */
+  mcpConfigs: McpConfigLocation[];
   /** Whether this tool can read the agent's sessions yet. */
   sessionsSupported: boolean;
   /** Caveats, such as probe paths that have not been confirmed on a real install. */

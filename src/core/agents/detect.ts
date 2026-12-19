@@ -28,8 +28,11 @@ export async function detectAgents(env: Environment): Promise<AgentInfo[]> {
         installed: foundProbes.length > 0,
         foundPaths: foundProbes.map((p) => p.path),
         mcpClient: agent.mcpClient,
+        ...(agent.mcpServerUrl ? { mcpServerUrl: agent.mcpServerUrl } : {}),
+        ...(agent.sessionStore ? { sessionStore: agent.sessionStore(env) } : {}),
+        mcpConfigs: agent.mcpConfigs?.(env) ?? [],
         sessionsSupported: adapterFor(agent.id) !== undefined,
-        ...(unverified ? { notes: 'Some install paths for this agent are not yet verified.' } : {}),
+        ...(unverified ? { notes: 'Some install paths for this agent are not verified yet.' } : {}),
       };
     }),
   );
