@@ -1,7 +1,15 @@
 // Human-readable output for the terminal. `--json` bypasses all of this.
 
 import type { McpAddResult } from './commands/index.ts';
-import type { AgentInfo, ExportResult, McpConfigState, ProjectGroup, SessionDetail } from '../core/index.ts';
+import type {
+  AgentInfo,
+  ExportResult,
+  HandoverContent,
+  HandoverWriteResult,
+  McpConfigState,
+  ProjectGroup,
+  SessionDetail,
+} from '../core/index.ts';
 
 function date(iso?: string): string {
   return iso ? iso.slice(0, 16).replace('T', ' ') : '-';
@@ -81,4 +89,22 @@ export function formatMcpAdd(result: McpAddResult): string {
     ? `Wrote ${result.result?.written.length ?? 0} file(s). Restart the agents to load the server.`
     : 'Dry run: nothing was written. Add --apply to make these changes.';
   return [...rows, ...backups, footer].join('\n');
+}
+
+/** Formats the `handover read` result. */
+export function formatHandover(content: HandoverContent): string {
+  const state = content.isTemplate ? 'HANDOVER.md is still the blank template.' : 'HANDOVER.md is filled in.';
+  return [`Bundle: ${content.dir}`, state, '', content.startHere.trim(), '', '---', '', content.handover.trim()].join(
+    '\n',
+  );
+}
+
+/** Formats the `handover write` result. */
+export function formatHandoverWrite(result: HandoverWriteResult): string {
+  const redacted = Object.values(result.redactions).reduce((a, b) => a + b, 0);
+  return [
+    `Wrote ${result.file}`,
+    ...(result.backup ? [`Previous version kept as ${result.backup}`] : []),
+    ...(redacted ? [`Redacted ${redacted} likely secret(s).`] : []),
+  ].join('\n');
 }

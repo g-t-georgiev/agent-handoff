@@ -8,11 +8,13 @@
 //   POST /api/export        body: ExportInput
 //   GET  /api/mcp
 //   POST /api/mcp/add       body: McpAddInput
+//   POST /api/mcp/install   body: McpInstallInput (adds agent-handoff's own MCP server)
 
 import {
   agentsCommand,
   exportCommand,
   mcpAddCommand,
+  mcpInstallCommand,
   mcpListCommand,
   NotFoundError,
   projectsCommand,
@@ -20,6 +22,7 @@ import {
   UsageError,
   type ExportInput,
   type McpAddInput,
+  type McpInstallInput,
 } from '../cli/commands/index.ts';
 import type { Environment } from '../core/index.ts';
 
@@ -76,6 +79,9 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       if (request.method === 'GET' && route === 'mcp') return json(await mcpListCommand(env));
       if (request.method === 'POST' && route === 'mcp/add') {
         return json(await mcpAddCommand(env, await readJson<McpAddInput>(request)));
+      }
+      if (request.method === 'POST' && route === 'mcp/install') {
+        return json(await mcpInstallCommand(env, await readJson<McpInstallInput>(request)));
       }
       return json({ error: `No route for ${request.method} ${url.pathname}` }, 404);
     } catch (error) {

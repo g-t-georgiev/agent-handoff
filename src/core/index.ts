@@ -13,6 +13,19 @@ export { detectAgents } from './agents/detect.ts';
 export { AGENTS } from './agents/registry.ts';
 export { listProjects, listSessions, readSession } from './discovery.ts';
 export { resolveEnvironment, type Environment, type EnvironmentOptions } from './env.ts';
-export { exportBundle, type ExportOptions, type ExportResult } from './export/bundle.ts';
+export {
+  exportBundle,
+  HANDOVER_SECTIONS,
+  renderSessionMarkdown,
+  type ExportOptions,
+  type ExportResult,
+} from './export/bundle.ts';
+export {
+  NotABundleError,
+  readHandover,
+  writeHandover,
+  type HandoverContent,
+  type HandoverWriteResult,
+} from './export/handover.ts';
 export { redact } from './redact.ts';
 export type * from './types.ts';

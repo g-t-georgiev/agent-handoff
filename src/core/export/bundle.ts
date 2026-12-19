@@ -70,6 +70,12 @@ function sessionFileName(session: SessionDetail, safeTitle: string): string {
   return `${date}-${slugify(safeTitle, 'session')}-${session.nativeId.slice(0, 8)}.md`;
 }
 
+/** A session as Markdown with likely secrets redacted, the same as in a bundle's `sessions/` folder. */
+export function renderSessionMarkdown(session: SessionDetail): string {
+  const scrub = (text: string): string => redact(text).text;
+  return renderSession(session, scrub(session.title), scrub);
+}
+
 function renderSession(session: SessionDetail, safeTitle: string, scrub: (s: string) => string): string {
   const lines = [
     `# ${safeTitle}`,
@@ -93,6 +99,18 @@ function renderSession(session: SessionDetail, safeTitle: string, scrub: (s: str
   }
   return lines.join('\n');
 }
+
+/** Headings every HANDOVER.md has, in order. */
+export const HANDOVER_SECTIONS = [
+  'Objective',
+  'Current state',
+  'Findings',
+  'Decisions (and why)',
+  'Approaches tried and rejected',
+  'Blockers and open questions',
+  'Next steps',
+  'Dependencies between sessions or workstreams',
+] as const;
 
 function renderHandoverTemplate(project: ProjectGroup): string {
   return `# Handover: ${project.name}

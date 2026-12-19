@@ -2,19 +2,32 @@
 // agent-handoff CLI. The headless way to run every operation; the UI and the
 // end-to-end tests use the same commands.
 
+import fs from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { resolveEnvironment, type McpServerSpec } from '../core/index.ts';
 import {
   agentsCommand,
   exportCommand,
+  handoverReadCommand,
+  handoverWriteCommand,
   mcpAddCommand,
+  mcpInstallCommand,
   mcpListCommand,
   NotFoundError,
   projectsCommand,
   sessionCommand,
   UsageError,
 } from './commands/index.ts';
-import { formatAgents, formatExport, formatMcpAdd, formatMcpList, formatProjects, formatSession } from './format.ts';
+import {
+  formatAgents,
+  formatExport,
+  formatHandover,
+  formatHandoverWrite,
+  formatMcpAdd,
+  formatMcpList,
+  formatProjects,
+  formatSession,
+} from './format.ts';
 
 const VERSION = '0.1.0';
 const DEFAULT_PORT = 4317;
@@ -34,6 +47,9 @@ Commands:
       --session <id>       Session id to export (repeatable)
       --out <dir>          Output directory (default: ./handoff-output)
       --no-redact          Keep likely secrets instead of redacting them
+  handover read <dir>    Show a bundle's START_HERE.md and HANDOVER.md
+  handover write <dir>   Replace a bundle's HANDOVER.md (old one backed up)
+      --file <path>        Markdown to write; standard input when omitted
   mcp list               Show the MCP servers each installed agent uses
   mcp add <name>         Add an MCP server to agents (a dry run unless --apply)
       --url <url>          Remote server URL (Streamable HTTP)
@@ -42,6 +58,10 @@ Commands:
       --arg <arg>          Argument for --command (repeatable)
       --agent <id>         Only this agent (repeatable; default: every installed MCP client)
       --apply              Write the changes; each changed file is backed up first
+  mcp install            Add agent-handoff's own MCP server to agents (a dry run unless --apply)
+      --agent <id>         Only this agent (repeatable)
+      --apply              Write the changes
+  mcp serve              Run agent-handoff as an MCP server on standard input/output
   serve                  Start the API and web UI on localhost
       --port <n>           Port (default: ${DEFAULT_PORT})
 
@@ -76,6 +96,12 @@ function buildSpec(
   throw new UsageError('mcp add needs --url for a remote server or --command for a local one.');
 }
 
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array));
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 async function main(argv: string[]): Promise<number> {
   let parsed;
   try {
@@ -97,6 +123,7 @@ async function main(argv: string[]): Promise<number> {
         command: { type: 'string' },
         arg: { type: 'string', multiple: true },
         agent: { type: 'string', multiple: true },
+        file: { type: 'string' },
         apply: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
         version: { type: 'boolean', short: 'v', default: false },
@@ -149,13 +176,37 @@ async function main(argv: string[]): Promise<number> {
           formatExport,
         );
         return 0;
+      case 'handover': {
+        const [sub, dir] = rest;
+        if (sub === 'read') {
+          print(await handoverReadCommand(dir), formatHandover);
+          return 0;
+        }
+        if (sub !== 'write') throw new UsageError('Use "handover read <dir>" or "handover write <dir>".');
+        const markdown = values.file ? await fs.readFile(values.file, 'utf8') : await readStdin();
+        print(await handoverWriteCommand(dir, markdown), formatHandoverWrite);
+        return 0;
+      }
       case 'mcp': {
         const [sub, name] = rest;
         if (sub === 'list') {
           print(await mcpListCommand(env), formatMcpList);
           return 0;
         }
-        if (sub !== 'add') throw new UsageError('Use "mcp list" or "mcp add <name>".');
+        if (sub === 'serve') {
+          // Standard output carries the protocol, so nothing else may print to it.
+          const { serveStdio } = await import('../mcp/stdio.ts');
+          await serveStdio(env, VERSION);
+          return await new Promise<number>(() => {});
+        }
+        if (sub === 'install') {
+          print(
+            await mcpInstallCommand(env, { ...(values.agent ? { agents: values.agent } : {}), apply: values.apply }),
+            formatMcpAdd,
+          );
+          return 0;
+        }
+        if (sub !== 'add') throw new UsageError('Use "mcp list", "mcp add <name>", "mcp install" or "mcp serve".');
         print(
           await mcpAddCommand(env, {
             spec: buildSpec(name, values),

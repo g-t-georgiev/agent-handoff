@@ -16,8 +16,13 @@ import {
   type McpServerSpec,
   exportBundle,
   listProjects,
+  readHandover,
   readSession,
+  writeHandover,
+  NotABundleError,
   type AgentInfo,
+  type HandoverContent,
+  type HandoverWriteResult,
   type Environment,
   type ExportResult,
   type ProjectGroup,
@@ -109,4 +114,51 @@ export async function mcpAddCommand(env: Environment, input: McpAddInput): Promi
   if (changes.length === 0) throw new NotFoundError('No matching MCP client agents were found on this computer.');
   if (!input.apply) return { applied: false, changes };
   return { applied: true, changes, result: await applyMcpPlan(changes) };
+}
+
+/** `handover read <dir>`: a bundle's START_HERE.md and HANDOVER.md. */
+export async function handoverReadCommand(dir: string | undefined): Promise<HandoverContent> {
+  if (!dir) throw new UsageError('A bundle folder is required, for example handoff-output/racing-game');
+  try {
+    return await readHandover(dir);
+  } catch (error) {
+    throw error instanceof NotABundleError ? new NotFoundError(error.message) : error;
+  }
+}
+
+/** `handover write <dir>`: replace a bundle's HANDOVER.md (the old one is backed up unless it was the template). */
+export async function handoverWriteCommand(
+  dir: string | undefined,
+  markdown: string | undefined,
+): Promise<HandoverWriteResult> {
+  if (!dir) throw new UsageError('A bundle folder is required.');
+  if (!markdown?.trim()) throw new UsageError('The handover text is empty.');
+  try {
+    return await writeHandover(dir, markdown);
+  } catch (error) {
+    throw error instanceof NotABundleError ? new NotFoundError(error.message) : error;
+  }
+}
+
+/** Server name agents see for agent-handoff's own MCP server. */
+export const SELF_SERVER_NAME = 'agent-handoff';
+
+/**
+ * How an agent starts agent-handoff's MCP server: the running Bun binary on
+ * this CLI's entry file, as absolute paths so the agent needs nothing on its PATH.
+ */
+export function selfServerSpec(entry = path.resolve(import.meta.dirname, '..', 'main.ts')): McpServerSpec {
+  const bun = process.versions.bun ? process.execPath : 'bun';
+  return { name: SELF_SERVER_NAME, transport: 'stdio', command: bun, args: [entry, 'mcp', 'serve'] };
+}
+
+/** Input of the `mcp install` command. */
+export interface McpInstallInput {
+  agents?: string[];
+  apply?: boolean;
+}
+
+/** `mcp install`: add agent-handoff's own MCP server to agents. A dry run unless `apply` is set. */
+export function mcpInstallCommand(env: Environment, input: McpInstallInput): Promise<McpAddResult> {
+  return mcpAddCommand(env, { spec: selfServerSpec(), ...input });
 }
