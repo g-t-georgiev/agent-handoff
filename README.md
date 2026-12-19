@@ -27,6 +27,8 @@ The CLI is the source of truth. The UI and the tests call the same command funct
 
 ## Requirements
 
+To use the standalone binary, nothing. To run from the repo or build it:
+
 - [Bun](https://bun.sh) 1.3 or later
 - [Vite+](https://viteplus.dev) (installed as a dev dependency; the global `vp` CLI is optional)
 
@@ -37,6 +39,19 @@ bun install
 ```
 
 Run this once after cloning, and again after pulling changes that touch `package.json`.
+
+### The standalone binary
+
+agent-handoff also comes as one executable with the app built in, so it runs without Bun or the repo. Download it from the [Releases](https://github.com/g-t-georgiev/agent-handoff/releases) page (`agent-handoff-windows-x64.exe`, `-linux-x64`, `-darwin-arm64`, `-darwin-x64`; check it against `SHA256SUMS`), or build it yourself:
+
+```sh
+bun run compile        # this platform: dist/bin/agent-handoff[.exe]
+bun run compile:all    # every platform: dist/bin/agent-handoff-<platform>[.exe]
+```
+
+Rename it to `agent-handoff` (`agent-handoff.exe` on Windows) and put it somewhere permanent, for example `%LOCALAPPDATA%\Programs\agent-handoff\` on Windows or `~/.local/bin/` on macOS and Linux. Then use it in place of `bun run cli --` in every example below, and `agent-handoff serve` in place of `bun run start`.
+
+The binary matters for connecting agents: `mcp install` run from the binary writes the binary's own path into each agent's config (`agent-handoff mcp serve`), instead of a Bun path plus this repo's path. That entry keeps working when the repo moves or Bun is updated. If you move the binary, run `agent-handoff mcp install` again to repair the entries. When the binary is on your PATH and every agent sees that PATH, `--bin agent-handoff` (or the `AGENT_HANDOFF_BIN` variable) writes just the command name.
 
 ## Using it
 
@@ -102,7 +117,7 @@ bun run cli -- mcp uninstall          # preview disconnecting them
 bun run cli -- mcp uninstall --apply  # remove the entries
 ```
 
-`mcp status` shows each agent as **connected**, **stale** (an `agent-handoff` entry exists but starts it from somewhere else, for example after the repo moved), **not connected**, **unsupported**, or **error** (a config file that could not be parsed; it is never rewritten). Each agent starts agent-handoff by itself (`bun <repo>/src/cli/main.ts mcp serve`), so after moving the repo run `mcp install` again: it repairs stale entries. In the app, use the **Agents** tab.
+`mcp status` shows each agent as **connected**, **stale** (an `agent-handoff` entry exists but starts it from somewhere else, for example after the repo moved), **not connected**, **unsupported**, or **error** (a config file that could not be parsed; it is never rewritten). Each agent starts agent-handoff by itself: `<binary> mcp serve` when you ran `mcp install` from the [standalone binary](#the-standalone-binary), otherwise `bun <repo>/src/cli/main.ts mcp serve`. After moving either one, run `mcp install` again: it repairs stale entries. In the app, use the **Agents** tab.
 
 agent-handoff never edits an agent's config on its own. Every change comes from a command with `--apply` or a confirmed button in the app, and the changed file is backed up first.
 
@@ -124,7 +139,11 @@ bun run dev       # API on :4317 and the UI with hot reload on http://localhost:
 bun run test      # unit and end-to-end tests
 bun run check     # format, lint and type check
 bun run build     # production build of the UI into dist/ui
+bun run compile   # standalone binary into dist/bin (see above)
+bun run smoke:binary dist/bin/agent-handoff.exe   # check a built binary
 ```
+
+Pushing a `v*` tag runs the release workflow, which builds every platform's binary and attaches them to a GitHub Release.
 
 During development, use http://localhost:5173, not :4317. The page reloads when you edit the UI, and the API restarts when you edit the CLI or core.
 

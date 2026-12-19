@@ -143,13 +143,44 @@ export async function handoverWriteCommand(
 /** Server name agents see for agent-handoff's own MCP server. */
 export const SELF_SERVER_NAME = 'agent-handoff';
 
+/** Environment variable naming the command agents should use to start agent-handoff (`--bin` sets it). */
+export const BIN_ENV = 'AGENT_HANDOFF_BIN';
+
+/** Whether this code runs inside a standalone binary built with `bun build --compile`. */
+export function isStandaloneBinary(url = import.meta.url): boolean {
+  // Bun serves a compiled binary's modules from a virtual root: /$bunfs/root (POSIX) or B:/~BUN/root (Windows).
+  return /\/\$bunfs\/|\/~BUN\//.test(decodeURIComponent(url));
+}
+
+/** Inputs of {@link selfServerSpec}, for tests. Each defaults to the running process. */
+export interface SelfSpecOptions {
+  /** This CLI's entry file, used when running from the repo. */
+  entry?: string;
+  /** Override from `--bin` or `AGENT_HANDOFF_BIN`, such as `agent-handoff` when it is on PATH. */
+  bin?: string;
+  standalone?: boolean;
+  execPath?: string;
+  /** Whether Bun runs this process. */
+  bun?: boolean;
+}
+
 /**
- * How an agent starts agent-handoff's MCP server: the running Bun binary on
- * this CLI's entry file, as absolute paths so the agent needs nothing on its PATH.
+ * How an agent starts agent-handoff's MCP server, in order of preference:
+ * the `--bin` / `AGENT_HANDOFF_BIN` override; the standalone binary that is
+ * running now; or the running Bun on this CLI's entry file. Paths are absolute
+ * so the agent needs nothing on its PATH, unless the override says otherwise.
  */
-export function selfServerSpec(entry = path.resolve(import.meta.dirname, '..', 'main.ts')): McpServerSpec {
-  const bun = process.versions.bun ? process.execPath : 'bun';
-  return { name: SELF_SERVER_NAME, transport: 'stdio', command: bun, args: [entry, 'mcp', 'serve'] };
+export function selfServerSpec(options: SelfSpecOptions = {}): McpServerSpec {
+  const bin = options.bin ?? process.env[BIN_ENV];
+  const args = ['mcp', 'serve'];
+  if (bin?.trim()) return { name: SELF_SERVER_NAME, transport: 'stdio', command: bin.trim(), args };
+  const execPath = options.execPath ?? process.execPath;
+  if (options.standalone ?? isStandaloneBinary()) {
+    return { name: SELF_SERVER_NAME, transport: 'stdio', command: execPath, args };
+  }
+  const entry = options.entry ?? path.resolve(import.meta.dirname, '..', 'main.ts');
+  const command = (options.bun ?? Boolean(process.versions.bun)) ? execPath : 'bun';
+  return { name: SELF_SERVER_NAME, transport: 'stdio', command, args: [entry, ...args] };
 }
 
 /** Input of the `mcp install` and `mcp uninstall` commands. */
