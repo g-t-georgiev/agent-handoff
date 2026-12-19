@@ -52,7 +52,7 @@ This builds the UI and starts the app at **http://127.0.0.1:4317**. Open that ad
 In the app:
 
 1. The bar at the top shows which agents were found on this computer. Hover over one to see where it was found.
-2. The left column lists your projects. Each one is a folder that agent sessions ran in, newest first.
+2. The left column lists your projects. Each one is a folder that agent sessions ran in, newest first. Sessions from Claude Code, Codex CLI and Gemini CLI in the same folder are grouped together.
 3. Pick a project to see its sessions. Click a session to read its transcript.
 4. Tick the sessions you want, or none for all of them. Choose an output folder and press **Export**.
 

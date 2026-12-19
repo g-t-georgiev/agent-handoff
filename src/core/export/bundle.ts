@@ -196,8 +196,14 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
     };
 
     const written: string[] = [];
-    const sessionEntries: Array<{ id: string; title: string; file: string; startedAt?: string; updatedAt?: string }> =
-      [];
+    const sessionEntries: Array<{
+      id: string;
+      agent: string;
+      title: string;
+      file: string;
+      startedAt?: string;
+      updatedAt?: string;
+    }> = [];
     for (const summary of project.sessions) {
       if (sessionFilter && !sessionFilter.has(summary.id)) continue;
       const session = await readSession(env, summary.id);
@@ -208,6 +214,7 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
       written.push(file);
       sessionEntries.push({
         id: session.id,
+        agent: session.agent,
         title: safeTitle,
         file,
         startedAt: session.startedAt,

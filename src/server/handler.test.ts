@@ -12,8 +12,8 @@ describe('API handler', () => {
     expect(res?.status).toBe(200);
     const projects = (await res!.json()) as Array<{ name: string; sessions: unknown[] }>;
     expect(projects.map((p) => [p.name, p.sessions.length])).toEqual([
-      ['racing-game', 2],
-      ['telemetry', 1],
+      ['racing-game', 4],
+      ['telemetry', 3],
     ]);
   });
 
