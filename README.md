@@ -176,8 +176,7 @@ During development, use http://localhost:5173, not :4317. The page reloads when 
 
 ## Docs
 
-- [Where agents keep their data](docs/agent-data-locations.md): session stores and MCP config files per agent, with sources.
-- [Moving a Claude project to another account or agent](docs/migration-guide.md)
+- [Guide: hand a project over to another account or agent](docs/GUIDE.md)
 
 ## Contributing
 

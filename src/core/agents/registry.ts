@@ -2,9 +2,16 @@
 // and where their MCP configuration lives. Probes only check whether a path
 // exists; they never read the files.
 //
-// Sources and dates are in docs/agent-data-locations.md. `verified: true`
-// means the path is documented by the vendor or was seen on a real install;
-// `false` means it is still a guess.
+// `verified: true` means the path is documented by the vendor or was seen on a
+// real install; `false` means it is still a guess. Sources, checked Dec 2026:
+//   Claude Code     https://code.claude.com/docs/en/claude-directory
+//   Claude Desktop  https://claude.com/docs/third-party/claude-desktop/data-storage
+//                   (third-party installs use `Claude-3p`; standard ones `Claude`) and a Windows install
+//   Codex CLI       https://github.com/openai/codex (codex-rs)
+//   Gemini CLI      https://github.com/google-gemini/gemini-cli (chatRecordingService.ts, projectRegistry.ts)
+//   Meshy           https://docs.meshy.ai/api/remote-mcp, https://github.com/meshy-dev/meshy-3d-agent
+//   MCP configs     each vendor's MCP docs; Copilot CLI, Cursor, Windsurf and VS Code as
+//                   listed in Meshy's per-client setup guide (docs.meshy.ai/api/remote-mcp)
 
 import path from 'node:path';
 import type { Environment } from '../env.ts';
