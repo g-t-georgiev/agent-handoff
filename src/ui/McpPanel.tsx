@@ -11,7 +11,7 @@ const PRESETS = [
  * Shows each agent's MCP servers and adds a server to chosen agents, preview first:
  * a remote one by URL, or agent-handoff's own local server.
  */
-export function McpPanel({ agents }: { agents: AgentInfo[] }) {
+export function McpPanel({ agents, onChanged }: { agents: AgentInfo[]; onChanged?: () => void }) {
   const clients = agents.filter((a) => a.installed && a.mcpClient);
   const [states, setStates] = useState<McpConfigState[]>();
   const [name, setName] = useState('');
@@ -47,6 +47,7 @@ export function McpPanel({ agents }: { agents: AgentInfo[] }) {
         setDone(result);
         setPreview(undefined);
         load();
+        onChanged?.();
       } else {
         setPreview(result);
       }
@@ -67,7 +68,7 @@ export function McpPanel({ agents }: { agents: AgentInfo[] }) {
     });
   };
 
-  const writable = preview?.changes.some((c) => c.status === 'add' || c.status === 'create');
+  const writable = preview?.changes.some((c) => ['add', 'create', 'update', 'remove'].includes(c.status));
 
   return (
     <section className="detail mcp">

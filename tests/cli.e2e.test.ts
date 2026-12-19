@@ -88,6 +88,27 @@ describe('agent-handoff CLI', () => {
     }
   });
 
+  it('connects and disconnects itself, reporting status in between', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-connect-'));
+    try {
+      await fs.mkdir(path.join(home, '.codex'));
+      const run = (...args: string[]) => {
+        const result = spawnSync('bun', [MAIN, '--home', home, 'mcp', ...args, '--json'], { encoding: 'utf8' });
+        expect(result.status).toBe(0);
+        return JSON.parse(result.stdout);
+      };
+      expect(run('status')).toMatchObject([{ agent: 'codex', state: 'not-connected' }]);
+      run('install', '--apply');
+      expect(run('status')).toMatchObject([{ agent: 'codex', state: 'connected' }]);
+      expect(run('install')).toMatchObject({ changes: [{ status: 'exists' }] });
+      run('uninstall', '--apply');
+      expect(run('status')).toMatchObject([{ agent: 'codex', state: 'not-connected' }]);
+      expect(await fs.readFile(path.join(home, '.codex', 'config.toml'), 'utf8')).toBe('');
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
   it('serves MCP over standard input/output', async () => {
     const transport = new StdioClientTransport({ command: 'bun', args: [MAIN, '--home', HOME, 'mcp', 'serve'] });
     const client = new Client({ name: 'e2e', version: '0' });

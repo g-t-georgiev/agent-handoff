@@ -1,15 +1,51 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   getAgents,
+  getMcpStatus,
   getProjects,
   getSession,
   runExport,
   type AgentInfo,
   type ExportResult,
+  type McpConnection,
   type ProjectGroup,
   type SessionDetail,
 } from './api.ts';
+import { AgentsPanel } from './AgentsPanel.tsx';
 import { McpPanel } from './McpPanel.tsx';
+
+type View = 'sessions' | 'agents' | 'mcp';
+const VIEWS: readonly View[] = ['sessions', 'agents', 'mcp'];
+const BANNER_KEY = 'agent-handoff:connect-banner-dismissed';
+
+function viewFromHash(): View {
+  const hash = location.hash.slice(1);
+  return VIEWS.includes(hash as View) ? (hash as View) : 'sessions';
+}
+
+/** First-run suggestion to connect the agents found. Dismissal is remembered in localStorage. */
+function ConnectBanner(props: { count: number; onOpen: () => void }) {
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(BANNER_KEY) === '1');
+  if (dismissed || props.count === 0) return null;
+  const dismiss = () => {
+    localStorage.setItem(BANNER_KEY, '1');
+    setDismissed(true);
+  };
+  return (
+    <div className="banner" role="status">
+      <span>
+        agent-handoff found {props.count} agent{props.count === 1 ? '' : 's'}. Connect them so they can read your
+        projects?
+      </span>
+      <button type="button" className="primary" onClick={props.onOpen}>
+        Review agents
+      </button>
+      <button type="button" aria-label="Dismiss" onClick={dismiss}>
+        Not now
+      </button>
+    </div>
+  );
+}
 
 function formatDate(iso?: string): string {
   return iso ? new Date(iso).toLocaleString() : 'unknown';
@@ -144,11 +180,18 @@ export function App() {
   const [selectedKey, setSelectedKey] = useState<string>();
   const [previewId, setPreviewId] = useState<string>();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [connections, setConnections] = useState<McpConnection[]>();
+  const [statusError, setStatusError] = useState<string>();
   // The view lives in the URL hash so a reload or a bookmark keeps it.
-  const [view, setViewState] = useState<'sessions' | 'mcp'>(() => (location.hash === '#mcp' ? 'mcp' : 'sessions'));
-  const setView = (next: 'sessions' | 'mcp') => {
+  const [view, setViewState] = useState<View>(viewFromHash);
+  const setView = (next: View) => {
     setViewState(next);
-    history.replaceState(null, '', next === 'mcp' ? '#mcp' : '#');
+    history.replaceState(null, '', next === 'sessions' ? '#' : `#${next}`);
+  };
+
+  const loadStatus = () => {
+    setStatusError(undefined);
+    getMcpStatus().then(setConnections, (e: Error) => setStatusError(e.message));
   };
 
   const load = () => {
@@ -161,8 +204,10 @@ export function App() {
       },
       (e: Error) => setError(e.message),
     );
+    loadStatus();
   };
   useEffect(load, []);
+  const connectable = connections?.filter((c) => c.state === 'not-connected' || c.state === 'stale').length ?? 0;
 
   const project = useMemo(() => projects?.find((p) => p.key === selectedKey), [projects, selectedKey]);
 
@@ -188,6 +233,9 @@ export function App() {
           <button type="button" className={view === 'sessions' ? 'active' : ''} onClick={() => setView('sessions')}>
             Sessions
           </button>
+          <button type="button" className={view === 'agents' ? 'active' : ''} onClick={() => setView('agents')}>
+            Agents
+          </button>
           <button type="button" className={view === 'mcp' ? 'active' : ''} onClick={() => setView('mcp')}>
             MCP servers
           </button>
@@ -197,8 +245,10 @@ export function App() {
         </button>
       </header>
       <AgentBar agents={agents} />
+      {view !== 'agents' ? <ConnectBanner count={connectable} onOpen={() => setView('agents')} /> : null}
       {error ? <p className="error">Could not reach the local API: {error}</p> : null}
-      {view === 'mcp' ? <McpPanel agents={agents} /> : null}
+      {view === 'agents' ? <AgentsPanel connections={connections} error={statusError} onChanged={loadStatus} /> : null}
+      {view === 'mcp' ? <McpPanel agents={agents} onChanged={loadStatus} /> : null}
       {view === 'sessions' ? (
         <main className="layout">
           <aside>

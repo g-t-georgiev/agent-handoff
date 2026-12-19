@@ -8,11 +8,14 @@ import {
   applyMcpPlan,
   detectAgents,
   listMcp,
+  mcpConnections,
   planMcpAdd,
+  planMcpRemove,
   validateSpec,
   type McpApplyResult,
   type McpChange,
   type McpConfigState,
+  type McpConnection,
   type McpServerSpec,
   exportBundle,
   listProjects,
@@ -98,7 +101,7 @@ export interface McpAddInput {
   apply?: boolean;
 }
 
-/** Result of the `mcp add` command. */
+/** Result of the `mcp add`, `mcp install`, `mcp remove` and `mcp uninstall` commands. */
 export interface McpAddResult {
   applied: boolean;
   changes: McpChange[];
@@ -110,10 +113,7 @@ export async function mcpAddCommand(env: Environment, input: McpAddInput): Promi
   if (!input.spec) throw new UsageError('A server is required: a name and either --url or --command.');
   const problem = validateSpec(input.spec);
   if (problem) throw new UsageError(problem);
-  const changes = await planMcpAdd(env, input.spec, input.agents);
-  if (changes.length === 0) throw new NotFoundError('No matching MCP client agents were found on this computer.');
-  if (!input.apply) return { applied: false, changes };
-  return { applied: true, changes, result: await applyMcpPlan(changes) };
+  return runPlan(await planMcpAdd(env, input.spec, input.agents), input.apply);
 }
 
 /** `handover read <dir>`: a bundle's START_HERE.md and HANDOVER.md. */
@@ -152,13 +152,52 @@ export function selfServerSpec(entry = path.resolve(import.meta.dirname, '..', '
   return { name: SELF_SERVER_NAME, transport: 'stdio', command: bun, args: [entry, 'mcp', 'serve'] };
 }
 
-/** Input of the `mcp install` command. */
+/** Input of the `mcp install` and `mcp uninstall` commands. */
 export interface McpInstallInput {
+  /** Agent ids. Every installed MCP client when omitted. */
   agents?: string[];
+  /** Write the changes. Without it the command only reports what it would do. */
   apply?: boolean;
 }
 
-/** `mcp install`: add agent-handoff's own MCP server to agents. A dry run unless `apply` is set. */
-export function mcpInstallCommand(env: Environment, input: McpInstallInput): Promise<McpAddResult> {
-  return mcpAddCommand(env, { spec: selfServerSpec(), ...input });
+async function runPlan(changes: McpChange[], apply: boolean | undefined): Promise<McpAddResult> {
+  if (changes.length === 0) throw new NotFoundError('No matching MCP client agents were found on this computer.');
+  if (!apply) return { applied: false, changes };
+  return { applied: true, changes, result: await applyMcpPlan(changes) };
+}
+
+/**
+ * `mcp install`: add agent-handoff's own MCP server to agents, and repair
+ * entries that start it from an old location (status `update`). A dry run
+ * unless `apply` is set.
+ */
+export async function mcpInstallCommand(
+  env: Environment,
+  input: McpInstallInput,
+  spec = selfServerSpec(),
+): Promise<McpAddResult> {
+  return runPlan(await planMcpAdd(env, spec, input.agents, { repair: true }), input.apply);
+}
+
+/** `mcp status`: whether each installed MCP client is set up to start agent-handoff's server. */
+export function mcpStatusCommand(env: Environment, spec = selfServerSpec()): Promise<McpConnection[]> {
+  return mcpConnections(env, spec);
+}
+
+/** Input of the `mcp remove` command. */
+export interface McpRemoveInput extends McpInstallInput {
+  name?: string;
+}
+
+/** `mcp remove <name>`: take one MCP server out of agents' configs. A dry run unless `apply` is set. */
+export async function mcpRemoveCommand(env: Environment, input: McpRemoveInput): Promise<McpAddResult> {
+  if (!input.name) throw new UsageError('mcp remove needs a server name, for example: mcp remove meshy');
+  const problem = validateSpec({ name: input.name, transport: 'stdio', command: 'x' });
+  if (problem) throw new UsageError(problem);
+  return runPlan(await planMcpRemove(env, input.name, input.agents), input.apply);
+}
+
+/** `mcp uninstall`: remove agent-handoff's own MCP server from agents. A dry run unless `apply` is set. */
+export function mcpUninstallCommand(env: Environment, input: McpInstallInput): Promise<McpAddResult> {
+  return mcpRemoveCommand(env, { ...input, name: SELF_SERVER_NAME });
 }

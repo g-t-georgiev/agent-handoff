@@ -57,6 +57,8 @@ In the app:
 3. Pick a project to see its sessions. Click a session to read its transcript.
 4. Tick the sessions you want, or none for all of them. Choose an output folder and press **Export**.
 
+The **Agents** tab lists every installed agent that can use MCP servers, and whether it is connected to agent-handoff (see [Letting agents use agent-handoff over MCP](#letting-agents-use-agent-handoff-over-mcp)). **Connect**, **Repair** and **Disconnect** first show the exact entry and file they would change; nothing is written until you press **Confirm**. On first start the app offers to connect the agents it found; **Not now** hides that offer for good.
+
 The export folder gets one subfolder per project. Open its `START_HERE.md` first. To pass the project on, give the folder to the next agent and ask it to read `START_HERE.md` and fill in `HANDOVER.md`.
 
 ### The command line
@@ -82,20 +84,27 @@ agent-handoff can add one MCP server to every installed agent at once, each in i
 bun run cli -- mcp list                                              # what each agent has now
 bun run cli -- mcp add meshy --url https://mcp.meshy.ai/mcp          # preview the changes
 bun run cli -- mcp add meshy --url https://mcp.meshy.ai/mcp --apply  # write them
+bun run cli -- mcp remove meshy                                      # preview taking it out again
+bun run cli -- mcp remove meshy --apply                              # remove it
 ```
 
-Use `--agent <id>` to pick agents, and `--header "Authorization: Bearer ..."` for servers that take an API key instead of a sign-in. Every changed file is backed up next to itself first, and an existing entry is never replaced. Restart the agents afterwards. In the app, the same thing is on the **MCP servers** tab. Wrap keys with spaces in quotes.
+Use `--agent <id>` to pick agents, and `--header "Authorization: Bearer ..."` for servers that take an API key instead of a sign-in. Every changed file is backed up next to itself first. `mcp add` never replaces an existing entry, and `mcp remove` takes out only the named entry and leaves the rest of the file alone. Restart the agents afterwards. In the app, the same thing is on the **MCP servers** tab. Wrap keys with spaces in quotes.
 
 ### Letting agents use agent-handoff over MCP
 
 agent-handoff is an MCP server too. Once it is added to an agent, that agent can list your projects and sessions, read a session, export a handover bundle, and read or fill in its `HANDOVER.md` without you copying files around.
 
 ```sh
-bun run cli -- mcp install          # preview adding agent-handoff to every installed agent
-bun run cli -- mcp install --apply  # write it
+bun run cli -- mcp status             # which agents are connected
+bun run cli -- mcp install            # preview connecting every installed agent
+bun run cli -- mcp install --apply    # write it
+bun run cli -- mcp uninstall          # preview disconnecting them
+bun run cli -- mcp uninstall --apply  # remove the entries
 ```
 
-Each agent then starts agent-handoff by itself (`bun <repo>/src/cli/main.ts mcp serve`), so keep the repo where it is, or run `mcp install` again after moving it. In the app, choose **agent-handoff** in the preset list on the **MCP servers** tab.
+`mcp status` shows each agent as **connected**, **stale** (an `agent-handoff` entry exists but starts it from somewhere else, for example after the repo moved), **not connected**, **unsupported**, or **error** (a config file that could not be parsed; it is never rewritten). Each agent starts agent-handoff by itself (`bun <repo>/src/cli/main.ts mcp serve`), so after moving the repo run `mcp install` again: it repairs stale entries. In the app, use the **Agents** tab.
+
+agent-handoff never edits an agent's config on its own. Every change comes from a command with `--apply` or a confirmed button in the app, and the changed file is backed up first.
 
 | Tool              | What it does                                                                 |
 | ----------------- | ---------------------------------------------------------------------------- |
