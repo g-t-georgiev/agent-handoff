@@ -70,13 +70,20 @@ Commands:
       --config             Also carry the project's CLAUDE.md, .claude/ and .mcp.json
       --user-config        Also carry ~/.claude's CLAUDE.md, rules, skills, agents and commands
       --account-memory     Also add the claude.ai account memory (from an imported export)
-  prepare <bundle>       Turn an exported bundle into a new Claude's starting point
-      --for claude-ai      Instructions to paste and knowledge files to upload (--out: new folder)
-      --for claude-desktop The same for a Project in the desktop app (its Code tab: --for claude-code)
-      --for claude-code    Copy into <folder>/.handover/ and import it from CLAUDE.md
-                           (--out <folder>; a dry run unless --apply). Add what the bundle carries:
-                           --sessions (resume old sessions), --memory, --config, --user-config.
-                           Existing files are never replaced.
+      --zip                Also write each bundle as <bundle>.zip
+  prepare <bundle>       Turn an exported bundle into another agent's starting point
+      --for claude-ai      claude.ai Project: instructions to paste, knowledge to upload
+      --for claude-desktop The same for the desktop app's Projects
+      --for chatgpt        ChatGPT project (or custom GPT): instructions and up to 5 files
+      --for gemini-web     Gemini Gem (or NotebookLM): instructions and up to 10 files
+                           (these four: --out <new folder>, --zip for one file to move)
+      --for claude-code    Copy into <folder>/.handover/ and import it from CLAUDE.md;
+                           add --sessions (resume old sessions), --memory, --config, --user-config
+      --for codex          Same with an AGENTS.md block (also read by Cursor and Copilot;
+                           aliases: agents-md, cursor, copilot)
+      --for gemini-cli     Same with a GEMINI.md block that imports the handover
+                           (these three: --out <project folder>; a dry run unless --apply;
+                           existing files are backed up or kept)
   import <zip>...        Import a claude.ai data export (Settings > Privacy > Export data)
   link [<key> <folder>]  Join a claude.ai Project with a local folder's project; no arguments lists links
   unlink <key>           Undo a link
@@ -174,6 +181,7 @@ async function main(argv: string[]): Promise<number> {
         config: { type: 'boolean', default: false },
         'user-config': { type: 'boolean', default: false },
         'account-memory': { type: 'boolean', default: false },
+        zip: { type: 'boolean', default: false },
         sessions: { type: 'boolean', default: false },
         memory: { type: 'boolean', default: false },
         port: { type: 'string' },
@@ -238,6 +246,7 @@ async function main(argv: string[]): Promise<number> {
             config: values.config,
             userConfig: values['user-config'],
             accountMemory: values['account-memory'],
+            zip: values.zip,
           }),
           formatExport,
         );
@@ -253,6 +262,7 @@ async function main(argv: string[]): Promise<number> {
             memory: values.memory,
             config: values.config,
             userConfig: values['user-config'],
+            zip: values.zip,
           }),
           formatPrepare,
         );

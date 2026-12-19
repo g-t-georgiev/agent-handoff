@@ -117,6 +117,19 @@ agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code
 
 Fill in `HANDOVER.md` first: it is what the new Claude reads first. In the app, **Prepare for a new claude.ai Project** appears after an export. The Claude Code variant backs up `CLAUDE.md` and keeps an older `.handover/` aside; consider adding `.handover/` to the project's `.gitignore`.
 
+### Handing a project to Gemini, OpenAI and other agents
+
+The same `prepare` writes what each agent reads:
+
+| `--for`                                    | Output                                                                           | You then                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `chatgpt`                                  | `INSTRUCTIONS.md`, `files/` (at most 5, the Free plan limit), `HOW_TO_IMPORT.md` | Paste the instructions into a ChatGPT project (or a custom GPT) and upload the files |
+| `gemini-web`                               | `INSTRUCTIONS.md`, `knowledge/` (at most 10, a Gem's limit), `HOW_TO_IMPORT.md`  | Create a Gem (or a NotebookLM notebook) with them                                    |
+| `codex` (`agents-md`, `cursor`, `copilot`) | `.handover/` and a block in `AGENTS.md` telling the agent to read it             | Nothing: Codex, Cursor and GitHub Copilot read AGENTS.md                             |
+| `gemini-cli`                               | `.handover/` and a block in `GEMINI.md` that imports `@.handover/HANDOVER.md`    | Nothing: Gemini CLI loads GEMINI.md                                                  |
+
+Folder targets take `--out <project folder>` and preview until `--apply`. Upload targets take `--zip` for a single file; `export --zip` does the same for bundles.
+
 ### claude.ai Projects
 
 claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff reads them from the account's data export:

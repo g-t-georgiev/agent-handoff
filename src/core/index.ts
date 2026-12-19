@@ -55,8 +55,14 @@ export {
 export {
   prepareForClaudeAi,
   prepareForClaudeCode,
+  prepareInstructionsFile,
+  prepareUploadFolder,
   PrepareConflictError,
+  type InstructionsPrepared,
+  type InstructionsTarget,
+  type UploadTarget,
   type ClaudeAiPrepared,
   type ClaudeCodePrepared,
   type PrepareChange,
 } from './export/prepare.ts';
+export { zipFolder } from './export/zip.ts';

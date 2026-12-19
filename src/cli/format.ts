@@ -1,6 +1,7 @@
+import path from 'node:path';
 // Human-readable output for the terminal. `--json` bypasses all of this.
 
-import type { LinkInfo, McpAddResult, prepareCommand } from './commands/index.ts';
+import type { LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type {
   AgentInfo,
@@ -60,7 +61,7 @@ export function formatSession(session: SessionDetail): string {
 export function formatExport(result: ExportResult): string {
   const lines = result.projects.map((p) => {
     const redacted = Object.values(p.redactions).reduce((a, b) => a + b, 0);
-    return `${p.name}: ${p.sessionCount} sessions → ${p.dir}${redacted ? ` (${redacted} secrets redacted)` : ''}`;
+    return `${p.name}: ${p.sessionCount} sessions → ${p.dir}${redacted ? ` (${redacted} secrets redacted)` : ''}${p.zip ? `\n  zip: ${p.zip}` : ''}`;
   });
   return lines.join('\n');
 }
@@ -180,14 +181,25 @@ export function formatMeshyTasks(tasks: MeshyTaskSummary[]): string {
 }
 
 /** Formats the `prepare` result. */
-export function formatPrepare(result: Awaited<ReturnType<typeof prepareCommand>>): string {
+export function formatPrepare(result: PrepareResult): string {
   const warning = result.handoverIsTemplate
     ? ['Note: HANDOVER.md is still the blank template. Fill it in first for the best start.']
     : [];
-  if (result.target === 'claude-ai') {
+  if (result.kind === 'upload') {
     return [
       `Wrote ${result.files.length} files to ${result.outDir}`,
-      'Open HOW_TO_IMPORT.md there: paste PROJECT_INSTRUCTIONS.md into the new Project and upload knowledge/.',
+      ...(result.zip ? [`Zipped to ${result.zip}`] : []),
+      'Open HOW_TO_IMPORT.md there and follow its steps.',
+      ...warning,
+    ].join('\n');
+  }
+  if (result.kind === 'instructions') {
+    return [
+      ...result.changes.map((c) => `${c.action.padEnd(9)} ${c.message}\n          ${c.path}`),
+      ...result.backups.map((b) => `backup    ${b}`),
+      result.applied
+        ? `Done. The agent reads ${path.basename(result.file)} in this folder and starts from the handover.`
+        : 'Dry run: nothing was written. Add --apply to make these changes.',
       ...warning,
     ].join('\n');
   }
