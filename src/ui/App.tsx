@@ -9,6 +9,7 @@ import {
   type ProjectGroup,
   type SessionDetail,
 } from './api.ts';
+import { McpPanel } from './McpPanel.tsx';
 
 function formatDate(iso?: string): string {
   return iso ? new Date(iso).toLocaleString() : 'unknown';
@@ -143,6 +144,12 @@ export function App() {
   const [selectedKey, setSelectedKey] = useState<string>();
   const [previewId, setPreviewId] = useState<string>();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
+  // The view lives in the URL hash so a reload or a bookmark keeps it.
+  const [view, setViewState] = useState<'sessions' | 'mcp'>(() => (location.hash === '#mcp' ? 'mcp' : 'sessions'));
+  const setView = (next: 'sessions' | 'mcp') => {
+    setViewState(next);
+    history.replaceState(null, '', next === 'mcp' ? '#mcp' : '#');
+  };
 
   const load = () => {
     setError(undefined);
@@ -177,49 +184,62 @@ export function App() {
     <div className="app">
       <header className="top">
         <h1>agent-handoff</h1>
+        <nav className="tabs">
+          <button type="button" className={view === 'sessions' ? 'active' : ''} onClick={() => setView('sessions')}>
+            Sessions
+          </button>
+          <button type="button" className={view === 'mcp' ? 'active' : ''} onClick={() => setView('mcp')}>
+            MCP servers
+          </button>
+        </nav>
         <button type="button" onClick={load}>
           Rescan
         </button>
       </header>
       <AgentBar agents={agents} />
       {error ? <p className="error">Could not reach the local API: {error}</p> : null}
-      <main className="layout">
-        <aside>
-          <h2>Projects</h2>
-          {projects ? (
-            <ProjectList projects={projects} selected={selectedKey} onSelect={selectProject} />
-          ) : (
-            <p>Scanning…</p>
-          )}
-        </aside>
-        {project ? (
-          <section className="detail">
-            <h2>{project.name}</h2>
-            <ExportPanel project={project} chosen={chosen} />
-            {project.notes.length ? <p className="meta">Notes: {project.notes.map((n) => n.name).join(', ')}</p> : null}
-            <ul className="sessions">
-              {project.sessions.map((s) => (
-                <li key={s.id} className={s.id === previewId ? 'selected' : undefined}>
-                  <input
-                    type="checkbox"
-                    aria-label={`Include ${s.title}`}
-                    checked={chosen.has(s.id)}
-                    onChange={() => toggle(s.id)}
-                  />
-                  <button type="button" onClick={() => setPreviewId(s.id)}>
-                    <span className="name">{s.title}</span>
-                    <span className="meta">
-                      {formatDate(s.updatedAt)} · {s.messageCount} messages
-                      {s.gitBranch ? ` · ${s.gitBranch}` : ''}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {previewId ? <SessionPreview id={previewId} /> : null}
-          </section>
-        ) : null}
-      </main>
+      {view === 'mcp' ? <McpPanel agents={agents} /> : null}
+      {view === 'sessions' ? (
+        <main className="layout">
+          <aside>
+            <h2>Projects</h2>
+            {projects ? (
+              <ProjectList projects={projects} selected={selectedKey} onSelect={selectProject} />
+            ) : (
+              <p>Scanning…</p>
+            )}
+          </aside>
+          {project ? (
+            <section className="detail">
+              <h2>{project.name}</h2>
+              <ExportPanel project={project} chosen={chosen} />
+              {project.notes.length ? (
+                <p className="meta">Notes: {project.notes.map((n) => n.name).join(', ')}</p>
+              ) : null}
+              <ul className="sessions">
+                {project.sessions.map((s) => (
+                  <li key={s.id} className={s.id === previewId ? 'selected' : undefined}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Include ${s.title}`}
+                      checked={chosen.has(s.id)}
+                      onChange={() => toggle(s.id)}
+                    />
+                    <button type="button" onClick={() => setPreviewId(s.id)}>
+                      <span className="name">{s.title}</span>
+                      <span className="meta">
+                        {formatDate(s.updatedAt)} · {s.messageCount} messages
+                        {s.gitBranch ? ` · ${s.gitBranch}` : ''}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {previewId ? <SessionPreview id={previewId} /> : null}
+            </section>
+          ) : null}
+        </main>
+      ) : null}
     </div>
   );
 }
