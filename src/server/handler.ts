@@ -8,7 +8,12 @@
 //   POST /api/export        body: ExportInput
 //   GET  /api/mcp
 //   POST /api/mcp/add       body: McpAddInput
-//   POST /api/mcp/install   body: McpInstallInput (adds agent-handoff's own MCP server)
+//   POST /api/mcp/remove    body: McpRemoveInput
+//   GET  /api/mcp/status    agent-handoff's own server, per agent
+//   POST /api/mcp/install   body: McpInstallInput (adds or repairs agent-handoff's own MCP server)
+//   POST /api/mcp/uninstall body: McpInstallInput (removes it)
+//
+// Writes happen only when the body says `apply: true`; the UI always asks first.
 
 import {
   agentsCommand,
@@ -16,6 +21,9 @@ import {
   mcpAddCommand,
   mcpInstallCommand,
   mcpListCommand,
+  mcpRemoveCommand,
+  mcpStatusCommand,
+  mcpUninstallCommand,
   NotFoundError,
   projectsCommand,
   sessionCommand,
@@ -23,6 +31,7 @@ import {
   type ExportInput,
   type McpAddInput,
   type McpInstallInput,
+  type McpRemoveInput,
 } from '../cli/commands/index.ts';
 import type { Environment } from '../core/index.ts';
 
@@ -80,8 +89,15 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       if (request.method === 'POST' && route === 'mcp/add') {
         return json(await mcpAddCommand(env, await readJson<McpAddInput>(request)));
       }
+      if (request.method === 'POST' && route === 'mcp/remove') {
+        return json(await mcpRemoveCommand(env, await readJson<McpRemoveInput>(request)));
+      }
+      if (request.method === 'GET' && route === 'mcp/status') return json(await mcpStatusCommand(env));
       if (request.method === 'POST' && route === 'mcp/install') {
         return json(await mcpInstallCommand(env, await readJson<McpInstallInput>(request)));
+      }
+      if (request.method === 'POST' && route === 'mcp/uninstall') {
+        return json(await mcpUninstallCommand(env, await readJson<McpInstallInput>(request)));
       }
       return json({ error: `No route for ${request.method} ${url.pathname}` }, 404);
     } catch (error) {

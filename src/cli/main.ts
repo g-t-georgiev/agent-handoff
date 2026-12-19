@@ -13,6 +13,9 @@ import {
   mcpAddCommand,
   mcpInstallCommand,
   mcpListCommand,
+  mcpRemoveCommand,
+  mcpStatusCommand,
+  mcpUninstallCommand,
   NotFoundError,
   projectsCommand,
   sessionCommand,
@@ -25,6 +28,7 @@ import {
   formatHandoverWrite,
   formatMcpAdd,
   formatMcpList,
+  formatMcpStatus,
   formatProjects,
   formatSession,
 } from './format.ts';
@@ -58,7 +62,15 @@ Commands:
       --arg <arg>          Argument for --command (repeatable)
       --agent <id>         Only this agent (repeatable; default: every installed MCP client)
       --apply              Write the changes; each changed file is backed up first
-  mcp install            Add agent-handoff's own MCP server to agents (a dry run unless --apply)
+  mcp remove <name>      Remove an MCP server from agents (a dry run unless --apply)
+      --agent <id>         Only this agent (repeatable; default: every installed MCP client)
+      --apply              Write the changes; each changed file is backed up first
+  mcp status             Show which agents can start agent-handoff's own MCP server
+  mcp install            Connect agents to agent-handoff's own MCP server, repairing
+                         entries that point at an old location (a dry run unless --apply)
+      --agent <id>         Only this agent (repeatable)
+      --apply              Write the changes
+  mcp uninstall          Disconnect agents from agent-handoff (a dry run unless --apply)
       --agent <id>         Only this agent (repeatable)
       --apply              Write the changes
   mcp serve              Run agent-handoff as an MCP server on standard input/output
@@ -199,14 +211,28 @@ async function main(argv: string[]): Promise<number> {
           await serveStdio(env, VERSION);
           return await new Promise<number>(() => {});
         }
-        if (sub === 'install') {
-          print(
-            await mcpInstallCommand(env, { ...(values.agent ? { agents: values.agent } : {}), apply: values.apply }),
-            formatMcpAdd,
-          );
+        if (sub === 'status') {
+          print(await mcpStatusCommand(env), formatMcpStatus);
           return 0;
         }
-        if (sub !== 'add') throw new UsageError('Use "mcp list", "mcp add <name>", "mcp install" or "mcp serve".');
+        const target = { ...(values.agent ? { agents: values.agent } : {}), apply: values.apply };
+        if (sub === 'install') {
+          print(await mcpInstallCommand(env, target), formatMcpAdd);
+          return 0;
+        }
+        if (sub === 'uninstall') {
+          print(await mcpUninstallCommand(env, target), formatMcpAdd);
+          return 0;
+        }
+        if (sub === 'remove') {
+          print(await mcpRemoveCommand(env, { ...target, ...(name ? { name } : {}) }), formatMcpAdd);
+          return 0;
+        }
+        if (sub !== 'add') {
+          throw new UsageError(
+            'Use "mcp list", "mcp add <name>", "mcp remove <name>", "mcp status", "mcp install", "mcp uninstall" or "mcp serve".',
+          );
+        }
         print(
           await mcpAddCommand(env, {
             spec: buildSpec(name, values),

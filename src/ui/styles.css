@@ -348,3 +348,130 @@ code {
   border-bottom: none;
   padding-bottom: 0;
 }
+
+.agents-panel > .meta {
+  margin: 0 0 12px;
+}
+
+.connections > li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.connection {
+  display: grid;
+  grid-template-columns: 220px auto 1fr;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.connection .path,
+.connection > .meta,
+.connection > .error {
+  grid-column: 1 / -1;
+}
+
+.state {
+  justify-self: start;
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.state.connected {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.state.stale,
+.state.error {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.row-actions button,
+.banner button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 4px 12px;
+}
+
+.row-actions button.primary,
+.banner button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.row-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+}
+
+.preview p {
+  margin: 0 0 6px;
+}
+
+.preview .row-actions {
+  justify-content: flex-start;
+}
+
+.snippet {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border-left: 3px solid var(--ok);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.snippet.removed {
+  border-left-color: var(--danger);
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.banner span {
+  margin-right: auto;
+}
+
+@media (max-width: 800px) {
+  .connection {
+    grid-template-columns: 1fr auto;
+  }
+
+  .connection .row-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}

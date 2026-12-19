@@ -7,6 +7,7 @@ import type {
   HandoverContent,
   HandoverWriteResult,
   McpConfigState,
+  McpConnection,
   ProjectGroup,
   SessionDetail,
 } from '../core/index.ts';
@@ -79,14 +80,37 @@ export function formatMcpList(states: McpConfigState[]): string {
     .join('\n');
 }
 
-/** Formats the `mcp add` result. */
+const STATE_LABEL: Record<McpConnection['state'], string> = {
+  connected: 'connected',
+  stale: 'stale',
+  'not-connected': 'not connected',
+  unsupported: 'unsupported',
+  error: 'error',
+};
+
+/** Formats the `mcp status` result. */
+export function formatMcpStatus(connections: McpConnection[]): string {
+  if (connections.length === 0) return 'No installed MCP client agent was found.';
+  const width = Math.max(...connections.map((c) => STATE_LABEL[c.state].length));
+  const rows = connections.map(
+    (c) =>
+      `${STATE_LABEL[c.state].padEnd(width)}  ${c.agentName}: ${c.message}${c.path ? `\n${' '.repeat(width + 2)}${c.path}` : ''}`,
+  );
+  const fixable = connections.filter((c) => c.state === 'stale' || c.state === 'not-connected').length;
+  return [
+    ...rows,
+    ...(fixable ? [`Run "agent-handoff mcp install" to preview connecting ${fixable} agent(s).`] : []),
+  ].join('\n');
+}
+
+/** Formats the result of `mcp add`, `mcp install`, `mcp remove` and `mcp uninstall`. */
 export function formatMcpAdd(result: McpAddResult): string {
   const rows = result.changes.map(
     (c) => `${c.status.padEnd(11)} ${c.agentName}: ${c.message}${c.path ? `\n            ${c.path}` : ''}`,
   );
   const backups = result.result?.written.filter((w) => w.backup).map((w) => `backup      ${w.backup}`) ?? [];
   const footer = result.applied
-    ? `Wrote ${result.result?.written.length ?? 0} file(s). Restart the agents to load the server.`
+    ? `Wrote ${result.result?.written.length ?? 0} file(s). Restart the agents to pick up the change.`
     : 'Dry run: nothing was written. Add --apply to make these changes.';
   return [...rows, ...backups, footer].join('\n');
 }

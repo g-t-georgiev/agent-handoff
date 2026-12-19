@@ -1,8 +1,19 @@
 // Thin client for the local API. Every call maps to a CLI command, so the UI
 // can never do something the CLI cannot.
 
-import type { ExportInput, McpAddInput, McpAddResult, McpInstallInput } from '../cli/commands/index.ts';
-import type { AgentInfo, ExportResult, McpConfigState, ProjectGroup, SessionDetail } from '../core/index.ts';
+import type { ExportInput, McpAddInput, McpAddResult, McpInstallInput, McpRemoveInput } from '../cli/commands/index.ts';
+import type {
+  AgentInfo,
+  ExportResult,
+  McpChange,
+  McpConfigState,
+  McpConnection,
+  ProjectGroup,
+  SessionDetail,
+} from '../core/index.ts';
+
+const post = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -47,4 +58,22 @@ export const installSelfMcp = (input: McpInstallInput) =>
     body: JSON.stringify(input),
   });
 
-export type { AgentInfo, ExportResult, McpAddResult, McpConfigState, ProjectGroup, SessionDetail };
+/** Same as `agent-handoff mcp remove <name> --json` (with `--apply` when `input.apply` is set). */
+export const removeMcp = (input: McpRemoveInput) => post<McpAddResult>('/api/mcp/remove', input);
+
+/** Same as `agent-handoff mcp status --json`. */
+export const getMcpStatus = () => request<McpConnection[]>('/api/mcp/status');
+
+/** Same as `agent-handoff mcp uninstall --json` (with `--apply` when `input.apply` is set). */
+export const uninstallSelfMcp = (input: McpInstallInput) => post<McpAddResult>('/api/mcp/uninstall', input);
+
+export type {
+  AgentInfo,
+  ExportResult,
+  McpAddResult,
+  McpChange,
+  McpConfigState,
+  McpConnection,
+  ProjectGroup,
+  SessionDetail,
+};
