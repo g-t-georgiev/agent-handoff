@@ -6,11 +6,14 @@ Repository files only tell part of the story. The findings, decisions, blockers 
 
 ## Status
 
-Early development. The roadmap:
+Version 0.2.0 ([release](https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0), [changelog](CHANGELOG.md)). What works:
 
-1. **Discover.** Find sessions for installed agents and group them by project. Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI, Gemini CLI, claude.ai (from its data export) and Claude Desktop Cowork sessions kept on the computer work today; Copilot CLI is next.
-2. **Export.** Write a handover bundle: Markdown documents plus `manifest.json`.
-3. **Bridge.** Detect installed agents and wire them together over MCP so they can share context live.
+1. **Discover.** Sessions of Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI, Gemini CLI and Claude Desktop Cowork sessions kept on the computer, grouped by project. claude.ai, ChatGPT and the Gemini app come in through their data exports (`import`).
+2. **Export and prepare.** A handover bundle (Markdown plus `manifest.json`), and `prepare` turns it into the starting point of claude.ai, Claude Code, ChatGPT, Gemini, Codex and others.
+3. **Bridge.** Wire installed agents together over MCP, and give claude.ai, ChatGPT and the Gemini app a message and file exchange over an encrypted tunnel (`tunnel`).
+4. **Meshy.** Export, create and move Meshy models between accounts.
+
+Next: a collaboration mode, where agents work together through the exchange (identities, a task board, versioned files, a runner that wakes CLI agents). Copilot CLI waits for a documented format.
 
 ## Architecture
 
@@ -19,7 +22,7 @@ src/
   core/   Runtime-agnostic logic: adapters, discovery, export. No UI, no CLI parsing.
   cli/    The headless interface. Every operation is a CLI command with --json output.
   server/ A thin HTTP layer over the same commands, used by the UI.
-  mcp/    agent-handoff as an MCP server (stdio), over the same commands.
+  mcp/    agent-handoff as an MCP server: stdio for local agents, and the HTTP exchange for web apps.
   ui/     The web UI (Vite+ and React).
 ```
 
@@ -68,7 +71,7 @@ This builds the UI and starts the app at **http://127.0.0.1:4317**. Open that ad
 In the app:
 
 1. The bar at the top shows which agents were found on this computer. Hover over one to see where it was found.
-2. The left column lists your projects. Each one is a folder that agent sessions ran in, newest first. Sessions from Claude Code, Codex CLI and Gemini CLI in the same folder are grouped together.
+2. The left column lists your projects. Each one is a folder that agent sessions ran in, newest first. Sessions from Claude Code, Codex CLI, Gemini CLI and Claude Desktop in the same folder are grouped together; imported web chats have their own groups.
 3. Pick a project to see its sessions. Click a session to read its transcript.
 4. Tick the sessions you want, or none for all of them. Choose an output folder and press **Export**.
 
@@ -141,7 +144,7 @@ claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff 
    bun run cli -- import ~/Downloads/data-2026-12-19.zip
    ```
 
-   In the app, use **Import claude.ai export**. The zip is checked (size, entry count, no paths outside the target folder), and its JSON files are copied to `~/.agent-handoff/claude-ai/<date>/`. Importing a newer export later replaces what you see.
+   In the app, use **Import an export**. The zip is checked (size, entry count, no paths outside the target folder), and its JSON files are copied to `~/.agent-handoff/claude-ai/<date>/`. Importing a newer export later replaces what you see.
 
 3. Each Project shows up as a project with its custom instructions and knowledge documents as notes. Chats show up as sessions. Most exports do not say which Project a chat was in, so those chats are listed under **claude.ai chats (no project)**.
 4. Link a Project to the local folder where you work on it, so one handover holds the web chats, the Project's instructions and documents, and the folder's Claude Code, Codex and Gemini sessions:
@@ -193,7 +196,7 @@ agent-handoff meshy tasks --type text-to-3d --since 2026-12-01 --limit 20
 Both are read-only and cost no credits. Files from API tasks are kept by Meshy for 3 days after the task finishes, so save them soon:
 
 ```powershell
-agent-handoff meshy export --out meshy-export               # catalog + GLB/FBX/USDZ + thumbnails
+agent-handoff meshy export --out meshy-export               # catalog + GLB/FBX/USDZ, thumbnails, texture maps
 agent-handoff meshy export --links-only --since 2026-12-01  # catalog with Meshy's links only
 agent-handoff meshy export --zip                            # also meshy-export.zip, one file to upload or hand over
 agent-handoff export --project <key> --meshy                # put the catalog into a handover bundle's meshy/
