@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes, grouped by release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.2.0] - 2026-12-20
+
+The first release.
+
+### Sessions and projects
+
+- Discover sessions of Claude Code, Codex CLI and Gemini CLI on this computer, grouped by project (#1, #2, #6).
+- Import claude.ai data exports and link a claude.ai Project to a local folder (#10). Import ChatGPT data exports too (#17).
+- Export handover bundles (START_HERE.md, HANDOVER.md, sessions, notes) with likely secrets redacted (#1). Optionally carry Claude Code transcripts, subagents, memory and configuration (#14), claude.ai account memory (#15), a Meshy catalog (#18), and a zip (#16).
+
+### Handing over to another agent
+
+- `prepare` for claude.ai, the Claude desktop app, Claude Code (resume old sessions with `--sessions`), Codex/Cursor/Copilot (AGENTS.md), Gemini CLI (GEMINI.md), ChatGPT projects and Gemini Gems (#13, #14, #15, #16).
+
+### Connecting agents
+
+- agent-handoff as an MCP server, with `handover` and `meshy_brief` prompts (#7, #19).
+- Add MCP servers such as Meshy's to every installed agent, and connect or disconnect agent-handoff from the app (#5, #8).
+
+### Meshy
+
+- `meshy balance`, `meshy tasks` (#12), `meshy export` with downloads (#18), `meshy run` / `meshy upload` with a credit cap (#19), `meshy import` into another account (#20). The key is read from `MESHY_API_KEY` only.
+
+### Distribution
+
+- Standalone binaries for Windows, macOS and Linux (#9). CI on Ubuntu and Windows; `dev` follows `main` after each release (#21).
+
+[0.2.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0
