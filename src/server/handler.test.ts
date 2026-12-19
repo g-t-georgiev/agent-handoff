@@ -114,3 +114,31 @@ describe('claude.ai import and links', () => {
     }
   });
 });
+
+describe('Meshy routes', () => {
+  it('answers 400 without a key, and maps a refused key to 502', async () => {
+    const saved = { key: process.env.MESHY_API_KEY, base: process.env.MESHY_API_BASE };
+    const { MOCK_KEY, startMeshyMock } = await import('../../tests/meshy-mock.ts');
+    const mock = await startMeshyMock();
+    try {
+      delete process.env.MESHY_API_KEY;
+      process.env.MESHY_API_BASE = mock.url;
+      expect((await get('/api/meshy/balance'))?.status).toBe(400);
+      process.env.MESHY_API_KEY = 'msy_bad';
+      expect((await get('/api/meshy/balance'))?.status).toBe(502);
+      process.env.MESHY_API_KEY = MOCK_KEY;
+      const res = await get('/api/meshy/tasks?limit=2');
+      expect(res?.status).toBe(200);
+      expect(await res!.json()).toHaveLength(2);
+    } finally {
+      await mock.close();
+      for (const [name, value] of [
+        ['MESHY_API_KEY', saved.key],
+        ['MESHY_API_BASE', saved.base],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+});

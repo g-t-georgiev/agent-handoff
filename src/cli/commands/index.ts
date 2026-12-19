@@ -40,11 +40,10 @@ import {
   type SessionDetail,
 } from '../../core/index.ts';
 
-/** Thrown for bad input. The CLI exits with code 2 and the server answers 400. */
-export class UsageError extends Error {}
+import { NotFoundError, UsageError } from './errors.ts';
 
-/** Thrown when a requested item does not exist. The CLI exits with code 3 and the server answers 404. */
-export class NotFoundError extends Error {}
+export { NotFoundError, UsageError } from './errors.ts';
+export * from './meshy.ts';
 
 /** `agents`: which agents are installed. */
 export function agentsCommand(env: Environment): Promise<AgentInfo[]> {
