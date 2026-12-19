@@ -93,6 +93,18 @@ Export first (step 1), fill in the handover (step 3), then:
 
 Any agent can also connect to agent-handoff over MCP (step 5) and read the handover itself.
 
+### Step by step: Claude → Gemini or OpenAI
+
+1. **Export the project** from where the work happened: `agent-handoff projects` lists it, then `agent-handoff export --project <key> --out handoff`. Each project gets its own folder inside `handoff`. If `handoff` holds one project, `prepare` also accepts `handoff` itself.
+2. **Fill in the handover** so the next agent knows what was decided and what's next. Ask the Claude session that did the work: connected to agent-handoff over MCP, it uses the `handover` prompt and writes HANDOVER.md itself. Or write it yourself and run `agent-handoff handover write handoff --file my-handover.md` (the old one is backed up).
+3. **Prepare for the target**, check the output, then:
+   - **ChatGPT:** `prepare handoff --for chatgpt --out for-chatgpt`. In ChatGPT, create a project, then ••• → Project settings → Instructions, and paste INSTRUCTIONS.md there. Add the files in `files/` as project files. For a custom GPT, use Configure → Instructions and Knowledge instead.
+   - **Codex** (also Cursor and Copilot): `prepare handoff --for codex --out <repo>` shows what will change; add `--apply` to write `.handover/` and a marked block in AGENTS.md. Run `codex` in the repo. Re-running replaces only the block. Commit `.handover/` or add it to `.gitignore`, as you prefer.
+   - **Gemini app:** `prepare handoff --for gemini-web --out for-gemini`. At gemini.google.com, open Gem manager → New Gem, paste INSTRUCTIONS.md, add the files in `knowledge/` under Knowledge, and save. For NotebookLM, add them as sources instead.
+   - **Gemini CLI:** `prepare handoff --for gemini-cli --out <repo> --apply` writes `.handover/` and a GEMINI.md block that imports the handover with `@.handover/HANDOVER.md`. Run `gemini` in the repo.
+4. **Start with:** "Read HANDOVER.md, then tell me what is done, what is open and what you would do next." Correct the answer before it starts work.
+5. **Stay connected (CLI agents):** `agent-handoff mcp install --agent codex --agent gemini-cli` shows the change, then add `--apply`; this connects agent-handoff to Codex and Gemini CLI, so they can read Claude's sessions and handovers directly. The ChatGPT and Gemini apps can't reach a server on your computer (see "Not possible" below), so for them, run `prepare` again when the handover changes.
+
 ## Other agents to Claude
 
 | Source                | How                                                                                                                                                                                                                                                                                     |

@@ -20,15 +20,36 @@ export class NotABundleError extends Error {}
 
 const TEMPLATE_MARKER = '> Fill this in by asking an agent';
 
-async function bundleDir(dir: string): Promise<string> {
-  const resolved = path.resolve(dir);
+async function isBundle(dir: string): Promise<boolean> {
   try {
-    const manifest = JSON.parse(await fs.readFile(path.join(resolved, 'manifest.json'), 'utf8')) as {
+    const manifest = JSON.parse(await fs.readFile(path.join(dir, 'manifest.json'), 'utf8')) as {
       generator?: string;
     };
-    if (manifest.generator === 'agent-handoff') return resolved;
+    return manifest.generator === 'agent-handoff';
   } catch {
-    // Fall through to the error below.
+    return false;
+  }
+}
+
+/**
+ * Resolves a bundle folder. `export` writes one bundle per project inside its
+ * --out folder, so that folder is accepted too when it holds exactly one.
+ */
+async function bundleDir(dir: string): Promise<string> {
+  const resolved = path.resolve(dir);
+  if (await isBundle(resolved)) return resolved;
+  const entries = await fs.readdir(resolved, { withFileTypes: true }).catch(() => []);
+  const inside: string[] = [];
+  for (const entry of entries) {
+    if (entry.isDirectory() && (await isBundle(path.join(resolved, entry.name)))) {
+      inside.push(path.join(resolved, entry.name));
+    }
+  }
+  if (inside.length === 1 && inside[0]) return inside[0];
+  if (inside.length > 1) {
+    throw new NotABundleError(
+      `${resolved} holds ${inside.length} bundles, one per project. Give one of them:\n${inside.map((d) => `  ${d}`).join('\n')}`,
+    );
   }
   throw new NotABundleError(`${resolved} is not an agent-handoff bundle (no manifest.json from agent-handoff)`);
 }

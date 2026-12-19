@@ -111,7 +111,7 @@ const UPLOAD_PROFILES: Record<UploadTarget, UploadProfile> = {
     maxFiles: 5,
     steps: [
       '1. In ChatGPT, create a new project (sidebar → Projects → New project).',
-      "2. Open the project's settings, and paste everything below the line in INSTRUCTIONS.md into its instructions.",
+      "2. Open the project's menu (•••, top right) → Project settings, and paste everything below the line in INSTRUCTIONS.md into Instructions.",
       '3. Add every file in `files/` to the project files.',
     ],
     after: [
@@ -124,7 +124,7 @@ const UPLOAD_PROFILES: Record<UploadTarget, UploadProfile> = {
     filesDir: 'knowledge',
     maxFiles: 10,
     steps: [
-      '1. In the Gemini app, open Gems (Explore Gems → New Gem).',
+      '1. At gemini.google.com on a computer (Gems are created only on the web), open Gem manager (bottom left) → New Gem, and name it.',
       '2. Paste everything below the line in INSTRUCTIONS.md into the Instructions field.',
       '3. Add every file in `knowledge/` under Knowledge (a Gem takes up to 10 files), then save the Gem.',
     ],
