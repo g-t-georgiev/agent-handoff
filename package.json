@@ -9,6 +9,7 @@
   "type": "module",
   "scripts": {
     "cli": "bun src/cli/main.ts",
+    "start": "vp build && bun src/cli/main.ts serve",
     "dev": "bun scripts/dev.ts",
     "dev:server": "bun --watch src/cli/main.ts serve --port 4317",
     "dev:ui": "vp dev",
