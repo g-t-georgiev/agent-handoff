@@ -53,6 +53,8 @@ export interface ExportedProject {
   files: string[];
   sessionCount: number;
   redactions: Record<string, number>;
+  /** The bundle as one zip, when asked for. */
+  zip?: string;
 }
 
 /** Result of {@link exportBundle}. */

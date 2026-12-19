@@ -133,18 +133,34 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
   const [error, setError] = useState<string>();
   const [prepared, setPrepared] = useState<string>();
 
-  const prepareClaudeAi = async (dir: string) => {
+  const [target, setTarget] = useState<string>('claude-ai');
+  const [projectFolder, setProjectFolder] = useState('');
+  const [zip, setZip] = useState(false);
+  const uploadTarget = ['claude-ai', 'claude-desktop', 'chatgpt', 'gemini-web'].includes(target);
+
+  const prepare = async (dir: string, apply = false) => {
     setBusy(true);
     setError(undefined);
     try {
-      // A fresh folder each time, so a second click never trips over the first one.
-      const out = `${dir}-claude-ai-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
-      const done = await prepareBundle({ bundle: dir, target: 'claude-ai', out });
-      if (done.target === 'claude-ai') {
+      const done = await prepareBundle(
+        uploadTarget
+          ? {
+              bundle: dir,
+              target,
+              // A fresh folder each time, so a second click never trips over the first one.
+              out: `${dir}-${target}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`,
+              zip,
+            }
+          : { bundle: dir, target, out: projectFolder, apply, sessions: raw, memory: raw, config, userConfig },
+      );
+      const blank = done.handoverIsTemplate ? ' HANDOVER.md is still blank: fill it in first for the best start.' : '';
+      if (done.kind === 'upload') {
         setPrepared(
-          `Wrote ${done.files.length} files to ${done.outDir}. Follow HOW_TO_IMPORT.md there.` +
-            (done.handoverIsTemplate ? ' HANDOVER.md is still blank: fill it in first for the best start.' : ''),
+          `Wrote ${done.files.length} files to ${done.outDir}${done.zip ? ` and ${done.zip}` : ''}. Follow HOW_TO_IMPORT.md there.${blank}`,
         );
+      } else {
+        const lines = done.changes.map((c) => `${c.action}: ${c.message}`).join(' · ');
+        setPrepared(`${done.applied ? 'Done' : 'Preview, nothing written'}: ${lines}${blank}`);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -163,6 +179,7 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
       setResult(
         await runExport({
           projectKeys: [project.key],
+          zip,
           ...(all ? {} : { sessionIds: [...chosen] }),
           outDir,
           redact,
@@ -207,16 +224,59 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
         <input type="checkbox" checked={userConfig} onChange={(e) => setUserConfig(e.target.checked)} />
         Include my user-level Claude configuration
       </label>
+      <label className="check" title="Also write each bundle as one .zip file, and the prepared folder too">
+        <input type="checkbox" checked={zip} onChange={(e) => setZip(e.target.checked)} />
+        Also make a .zip
+      </label>
       <button type="button" disabled={busy} onClick={exportNow}>
         {busy ? 'Exporting…' : `Export ${count} session${count === 1 ? '' : 's'}`}
       </button>
       {error ? <p className="error">{error}</p> : null}
+      {result ? (
+        <div className="prepare">
+          <label>
+            Prepare for
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="claude-ai">a claude.ai Project</option>
+              <option value="claude-desktop">a Project in the Claude desktop app</option>
+              <option value="claude-code">Claude Code in a project folder</option>
+              <option value="chatgpt">a ChatGPT project or custom GPT</option>
+              <option value="gemini-web">a Gemini Gem or NotebookLM</option>
+              <option value="codex">Codex, Cursor or Copilot (AGENTS.md)</option>
+              <option value="gemini-cli">Gemini CLI (GEMINI.md)</option>
+            </select>
+          </label>
+          {uploadTarget ? null : (
+            <label>
+              Project folder
+              <input value={projectFolder} onChange={(e) => setProjectFolder(e.target.value)} />
+            </label>
+          )}
+        </div>
+      ) : null}
       {result?.projects.map((p) => (
         <p key={p.key} className="done">
-          Wrote {p.files.length} files to <code>{p.dir}</code>{' '}
-          <button type="button" disabled={busy} onClick={() => prepareClaudeAi(p.dir)}>
-            Prepare for a new claude.ai Project
-          </button>
+          Wrote {p.files.length} files to <code>{p.dir}</code>
+          {p.zip ? (
+            <>
+              {' '}
+              and <code>{p.zip}</code>
+            </>
+          ) : null}{' '}
+          {uploadTarget ? (
+            <button type="button" disabled={busy} onClick={() => prepare(p.dir)}>
+              Prepare
+            </button>
+          ) : (
+            <>
+              <button type="button" disabled={busy || !projectFolder} onClick={() => prepare(p.dir)}>
+                Preview
+              </button>{' '}
+              <button type="button" disabled={busy || !projectFolder} onClick={() => prepare(p.dir, true)}>
+                Apply
+              </button>
+            </>
+          )}
         </p>
       ))}
       {prepared ? <p className="done">{prepared}</p> : null}

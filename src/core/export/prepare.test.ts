@@ -8,7 +8,15 @@ import { resolveEnvironment, type Environment } from '../env.ts';
 import { setLink } from '../links.ts';
 import { exportBundle } from './bundle.ts';
 import { writeHandover } from './handover.ts';
-import { CLAUDE_MD_START, PrepareConflictError, prepareForClaudeAi, prepareForClaudeCode } from './prepare.ts';
+import {
+  CLAUDE_MD_START,
+  PrepareConflictError,
+  prepareForClaudeAi,
+  prepareForClaudeCode,
+  prepareInstructionsFile,
+  prepareUploadFolder,
+} from './prepare.ts';
+import { zipFolder } from './zip.ts';
 
 let home: string;
 let env: Environment;
@@ -130,5 +138,42 @@ describe('claude.ai memories and the desktop app', () => {
     const howTo = await read(out, 'HOW_TO_IMPORT.md');
     expect(howTo).toContain('the Claude desktop app');
     expect(howTo).toContain('--for claude-code');
+  });
+});
+
+describe('other agents', () => {
+  it('fits ChatGPT and Gemini Gem folders into their file limits', async () => {
+    await writeHandover(bundle, '# Handover\n\nShip the drift demo.\n');
+    const chatgpt = await prepareUploadFolder(bundle, path.join(home, 'gpt'), 'chatgpt');
+    const files = chatgpt.files.filter((f) => f.startsWith('files/'));
+    expect(files.length).toBeLessThanOrEqual(5);
+    expect(chatgpt.files).toContain('INSTRUCTIONS.md');
+    expect(await read(home, 'gpt', 'HOW_TO_IMPORT.md')).toContain('ChatGPT');
+    const gem = await prepareUploadFolder(bundle, path.join(home, 'gem'), 'gemini-web');
+    expect(gem.files.filter((f) => f.startsWith('knowledge/')).length).toBeLessThanOrEqual(10);
+    expect(await read(home, 'gem', 'HOW_TO_IMPORT.md')).toContain('NotebookLM');
+  });
+
+  it('writes an AGENTS.md pointer for Codex and a GEMINI.md import for Gemini CLI', async () => {
+    const project = path.join(home, 'project');
+    await fs.mkdir(project);
+    await fs.writeFile(path.join(project, 'AGENTS.md'), '# Rules\n');
+    const plan = await prepareInstructionsFile(bundle, project, 'codex');
+    expect(plan.changes.map((c) => c.action)).toEqual(['create', 'update']);
+    expect(await read(project, 'AGENTS.md')).toBe('# Rules\n');
+    const done = await prepareInstructionsFile(bundle, project, 'codex', { apply: true });
+    expect(done.backups).toHaveLength(1);
+    expect(await read(project, 'AGENTS.md')).toContain('read .handover/HANDOVER.md');
+    await prepareInstructionsFile(bundle, project, 'gemini-cli', { apply: true });
+    expect(await read(project, 'GEMINI.md')).toContain('@.handover/HANDOVER.md');
+  });
+
+  it('zips a prepared folder next to itself', async () => {
+    const { unzipSync } = await import('fflate');
+    const out = path.join(home, 'zip-me');
+    await prepareUploadFolder(bundle, out, 'gemini-web');
+    const zip = await zipFolder(out);
+    expect(zip).toBe(`${out}.zip`);
+    expect(Object.keys(unzipSync(await fs.readFile(zip)))).toContain('zip-me/INSTRUCTIONS.md');
   });
 });

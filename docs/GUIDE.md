@@ -80,6 +80,19 @@ Never copy login files (`~/.claude/.credentials.json`, `~/.codex/auth.json` and 
 
 Account memory (claude.ai's memory of you) covers every project, so it is added only with `export --account-memory`. Project memory is always included.
 
+## Claude to other agents
+
+Export first (step 1), fill in the handover (step 3), then:
+
+| Target                        | Command                                                            | Then                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| ChatGPT project or custom GPT | `prepare <bundle> --for chatgpt [--zip]`                           | Follow HOW_TO_IMPORT.md: paste INSTRUCTIONS.md, upload `files/` (merged to 5 files; Plus allows 25, Pro 40) |
+| Gemini Gem or NotebookLM      | `prepare <bundle> --for gemini-web [--zip]`                        | Follow HOW_TO_IMPORT.md: paste INSTRUCTIONS.md, add `knowledge/` (up to 10 files)                           |
+| Codex, Cursor, GitHub Copilot | `prepare <bundle> --for codex --out <project folder> --apply`      | Open the folder in the agent; it reads AGENTS.md                                                            |
+| Gemini CLI                    | `prepare <bundle> --for gemini-cli --out <project folder> --apply` | Run `gemini` in the folder; GEMINI.md imports the handover                                                  |
+
+Any agent can also connect to agent-handoff over MCP (step 5) and read the handover itself.
+
 ## 5. Connect agents to each other and to Meshy
 
 - **agent-handoff for every agent:** `agent-handoff mcp install --apply` (or Connect on the app's **Agents** tab). Agents can then list projects, read sessions, export bundles and fill in handovers themselves.

@@ -185,6 +185,11 @@ describe('agent-handoff CLI', () => {
       expect(run('prepare', bundle, '--for', 'claude-code', '--out', project, '--apply').status).toBe(0);
       expect(await fs.readFile(path.join(project, 'CLAUDE.md'), 'utf8')).toContain('@.handover/HANDOVER.md');
       expect(run('prepare', bundle, '--for', 'gemini').status).toBe(2);
+      const gpt = JSON.parse(run('prepare', bundle, '--for', 'chatgpt', '--zip').stdout);
+      expect(gpt).toMatchObject({ kind: 'upload', target: 'chatgpt', zip: `${bundle}-chatgpt.zip` });
+      expect(run('prepare', bundle, '--for', 'codex', '--out', project, '--zip').status).toBe(2);
+      expect(run('prepare', bundle, '--for', 'cursor', '--out', project, '--apply').status).toBe(0);
+      expect(await fs.readFile(path.join(project, 'AGENTS.md'), 'utf8')).toContain('.handover/HANDOVER.md');
     } finally {
       await fs.rm(home, { recursive: true, force: true });
     }

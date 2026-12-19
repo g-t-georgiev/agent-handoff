@@ -7,9 +7,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   importClaudeExport,
-  prepareForClaudeAi,
   prepareForClaudeCode,
+  prepareInstructionsFile,
+  prepareUploadFolder,
   PrepareConflictError,
+  zipFolder,
+  type InstructionsPrepared,
+  type UploadTarget,
   type ClaudeAiPrepared,
   type ClaudeCodePrepared,
   InvalidExportError,
@@ -82,6 +86,8 @@ export interface ExportInput {
   userConfig?: boolean;
   /** Also add the claude.ai account memory from an imported export. */
   accountMemory?: boolean;
+  /** Also write each bundle as `<bundle>.zip`. */
+  zip?: boolean;
 }
 
 /** `export`: write handover bundles. Sessions given without a project export their own projects. */
@@ -108,6 +114,7 @@ export async function exportCommand(env: Environment, input: ExportInput, cwd = 
     includeAccountMemory: input.accountMemory === true,
   });
   if (result.missing.length) throw new NotFoundError(`Unknown project: ${result.missing.join(', ')}`);
+  if (input.zip) for (const project of result.projects) project.zip = await zipFolder(project.dir);
   return result;
 }
 
@@ -358,31 +365,64 @@ export interface PrepareInput {
   config?: boolean;
   /** Claude Code only: copy the bundle's user configuration into ~/.claude. */
   userConfig?: boolean;
+  /** Folders to upload only: also write `<folder>.zip`. */
+  zip?: boolean;
 }
 
+/** Targets of `prepare`, with the aliases that mean the same output. */
+export const PREPARE_TARGETS = {
+  'claude-ai': 'upload',
+  'claude-desktop': 'upload',
+  chatgpt: 'upload',
+  'gemini-web': 'upload',
+  'claude-code': 'claude-code',
+  codex: 'instructions',
+  'agents-md': 'instructions',
+  cursor: 'instructions',
+  copilot: 'instructions',
+  'gemini-cli': 'instructions',
+} as const;
+
+/** Result of `prepare`, by kind of target. */
+export type PrepareResult =
+  | ({ kind: 'upload'; target: UploadTarget; zip?: string } & ClaudeAiPrepared)
+  | ({ kind: 'claude-code'; target: 'claude-code' } & ClaudeCodePrepared)
+  | ({ kind: 'instructions'; target: string } & InstructionsPrepared);
+
 /**
- * `prepare <bundle> --for claude-ai | claude-code`: turn a handover bundle into
- * what a new Claude needs, since neither claude.ai nor Claude Code can import one.
+ * `prepare <bundle> --for <target>`: turn a handover bundle into what another
+ * agent needs, since none of them can import one: a folder to upload (claude.ai,
+ * the Claude desktop app, ChatGPT, Gemini Gems) or files in a project folder
+ * (Claude Code; AGENTS.md for Codex, Cursor and Copilot; GEMINI.md for Gemini CLI).
  */
 export async function prepareCommand(
   env: Environment,
   input: PrepareInput,
   cwd = process.cwd(),
-): Promise<({ target: 'claude-ai' } & ClaudeAiPrepared) | ({ target: 'claude-code' } & ClaudeCodePrepared)> {
+): Promise<PrepareResult> {
   if (!input.bundle)
     throw new UsageError('Give the bundle folder, for example: prepare handoff-output/racing-game --for claude-ai');
+  const target = input.target ?? '';
+  const kind = (PREPARE_TARGETS as Record<string, string>)[target];
+  if (!kind) throw new UsageError(`Use --for with one of: ${Object.keys(PREPARE_TARGETS).join(', ')}.`);
+  if (input.zip && kind !== 'upload') {
+    throw new UsageError('--zip applies to folders you upload (claude-ai, claude-desktop, chatgpt, gemini-web).');
+  }
   const bundle = path.resolve(cwd, input.bundle);
   try {
-    if (input.target === 'claude-ai' || input.target === 'claude-desktop') {
-      const out = path.resolve(cwd, input.out ?? `${bundle}-${input.target}`);
-      return { target: 'claude-ai', ...(await prepareForClaudeAi(bundle, out, input.target)) };
+    if (kind === 'upload') {
+      const app = target as UploadTarget;
+      const out = path.resolve(cwd, input.out ?? `${bundle}-${app}`);
+      const result = await prepareUploadFolder(bundle, out, app);
+      return { kind, target: app, ...result, ...(input.zip ? { zip: await zipFolder(result.outDir) } : {}) };
     }
-    if (input.target === 'claude-code') {
-      if (!input.out)
-        throw new UsageError('Give the project folder: prepare <bundle> --for claude-code --out <folder>');
+    if (!input.out) throw new UsageError(`Give the project folder: prepare <bundle> --for ${target} --out <folder>`);
+    const folder = path.resolve(cwd, input.out);
+    if (kind === 'claude-code') {
       return {
+        kind,
         target: 'claude-code',
-        ...(await prepareForClaudeCode(bundle, path.resolve(cwd, input.out), {
+        ...(await prepareForClaudeCode(bundle, folder, {
           apply: input.apply === true,
           claudeDir: env.claudeDir,
           sessions: input.sessions === true,
@@ -392,10 +432,15 @@ export async function prepareCommand(
         })),
       };
     }
+    const file = target === 'gemini-cli' ? 'gemini-cli' : 'codex';
+    return {
+      kind: 'instructions',
+      target,
+      ...(await prepareInstructionsFile(bundle, folder, file, { apply: input.apply === true })),
+    };
   } catch (error) {
     if (error instanceof NotABundleError) throw new NotFoundError(error.message);
     if (error instanceof PrepareConflictError) throw new UsageError(error.message);
     throw error;
   }
-  throw new UsageError('Use --for claude-ai, claude-desktop or claude-code.');
 }
