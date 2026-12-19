@@ -12,7 +12,12 @@ export function formatAgents(agents: AgentInfo[]): string {
   return agents
     .map((a) => {
       const mark = a.installed ? '✔' : '·';
-      const extras = [a.kind, a.sessionsSupported ? 'sessions' : '', a.mcpClient ? 'mcp' : ''].filter(Boolean);
+      const extras = [
+        a.kind,
+        a.sessionsSupported ? 'sessions' : '',
+        a.mcpClient ? 'mcp client' : '',
+        a.mcpServerUrl ? 'mcp server' : '',
+      ].filter(Boolean);
       const where = a.installed ? `  ${a.foundPaths[0]}` : '';
       return `${mark} ${a.name.padEnd(width)}  [${extras.join(', ')}]${where}`;
     })

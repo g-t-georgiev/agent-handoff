@@ -39,6 +39,11 @@ bun run test                  # tests
 bun run check                 # format, lint and type check
 ```
 
+## Docs
+
+- [Where agents keep their data](docs/agent-data-locations.md): session stores and MCP config files per agent, with sources.
+- [Moving a Claude project to another account or agent](docs/migration-guide.md)
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for commit, branch, pull request and code comment rules. Agents working in this repo should read [AGENTS.md](AGENTS.md).
