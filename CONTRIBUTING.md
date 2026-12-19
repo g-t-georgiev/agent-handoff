@@ -61,7 +61,16 @@ gh api -X POST repos/g-t-georgiev/agent-handoff/rulesets --input .github/ruleset
 
 To update an existing ruleset, use `-X PUT repos/g-t-georgiev/agent-handoff/rulesets/<id>` with the same file. `gh api repos/g-t-georgiev/agent-handoff/rulesets` lists the ids.
 
-After `dev` is merged into `main`, the `Sync dev` workflow fast-forwards `dev` to `main`, so both point at the same commit. It pushes with the workflow's token, which `protect-dev` lets through by listing the GitHub Actions app (integration 15368) as a bypass actor. If `dev` gained commits in the meantime, the workflow fails and leaves `dev` alone.
+After `dev` is merged into `main`, the `Sync dev` workflow fast-forwards `dev` to `main`, so both point at the same commit. If `dev` gained commits in the meantime, it fails and leaves `dev` alone. `protect-dev` lets only deploy keys push directly (a repository owned by a personal account cannot let the GitHub Actions app bypass a ruleset), so the workflow pushes with a deploy key. To set it up once (the private key goes straight into the secret and is then deleted):
+
+```sh
+ssh-keygen -t ed25519 -N "" -C "sync-dev" -f sync-dev-key
+gh repo deploy-key add sync-dev-key.pub --allow-write --title "sync-dev workflow"
+gh secret set DEV_SYNC_DEPLOY_KEY < sync-dev-key
+rm sync-dev-key sync-dev-key.pub
+```
+
+Run it by hand with `gh workflow run sync-dev.yml`.
 
 ## Review comments ([Conventional Comments](https://conventionalcomments.org/))
 
