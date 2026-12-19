@@ -124,4 +124,5 @@ export const getMeshyTasks = (input: MeshyTasksInput = {}) => {
 };
 
 /** Same as `agent-handoff meshy export`. */
-export const runMeshyExport = (input: MeshyExportInput) => post<MeshyExportResult>('/api/meshy/export', input);
+export const runMeshyExport = (input: MeshyExportInput) =>
+  post<MeshyExportResult & { zip?: string }>('/api/meshy/export', input);

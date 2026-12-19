@@ -17,6 +17,7 @@ import {
 import { catalogToSpec, type ImportMode, type ImportSkip } from '../../core/meshy/import.ts';
 import path from 'node:path';
 import { MeshySpecError, readSpec, runMeshySpec, type MeshyRunResult, type MeshySpec } from '../../core/meshy/run.ts';
+import { zipFolder } from '../../core/export/zip.ts';
 import { UsageError } from './errors.ts';
 
 /** Environment variable holding the Meshy API key. */
@@ -91,6 +92,8 @@ export interface MeshyExportInput extends MeshyTasksInput {
   linksOnly?: boolean;
   /** Comma-separated formats to download, or `all`. Default: glb, fbx, usdz (and thumbnails). */
   formats?: string;
+  /** Also write the catalog folder as `<folder>.zip`. */
+  zip?: boolean;
 }
 
 /** Parses `--formats`. */
@@ -111,15 +114,16 @@ export async function meshyExportCommand(
   input: MeshyExportInput = {},
   client = meshyFromEnv(),
   cwd = process.cwd(),
-): Promise<MeshyExportResult> {
+): Promise<MeshyExportResult & { zip?: string }> {
   const formats = parseFormats(input.formats);
   try {
-    return await exportMeshyCatalog(client, {
+    const result = await exportMeshyCatalog(client, {
       ...taskFilters(input),
       outDir: path.resolve(cwd, input.out ?? 'meshy-export'),
       linksOnly: input.linksOnly === true,
       ...(formats ? { formats } : {}),
     });
+    return input.zip ? { ...result, zip: await zipFolder(result.outDir) } : result;
   } catch (error) {
     throw error instanceof MeshyExportConflictError ? new UsageError(error.message) : error;
   }
