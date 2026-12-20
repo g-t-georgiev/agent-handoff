@@ -15,6 +15,13 @@ agent-handoff projects                              # find the project key
 agent-handoff export --project <key> --out <folder>
 ```
 
+If the project spans several repositories (say core logic, an engine project and an old prototype), group them first, so one bundle holds all of them:
+
+```sh
+agent-handoff group create "My game" <core folder>=core <engine folder>=unreal <old folder>=reference/deprecated
+agent-handoff export --project "group:My game" --out <folder>
+```
+
 This covers Claude Code (CLI, IDE extensions, Claude Desktop's Code tab), Codex CLI, Gemini CLI and Claude Desktop Cowork sessions kept on the computer. Each project gets a folder with `START_HERE.md`, `HANDOVER.md`, one transcript per session, the project's notes (such as Claude Code auto memory) and `manifest.json`.
 
 ## 2. Add what is on claude.ai
@@ -23,7 +30,7 @@ Web chats, Project instructions and Project knowledge live on Anthropic's server
 
 1. In claude.ai or Claude Desktop, open **Settings → Privacy → Export data**. The download link arrives by email and expires, so download it soon.
 2. `agent-handoff import <zip>` (several zips: pass them all at once).
-3. `agent-handoff link claude-ai:<uuid> <project folder>` so the export from step 1 also holds the Project's chats, instructions and documents.
+3. `agent-handoff link claude-ai:<uuid> <project folder>` (or `"group:<name>"`) so the export from step 1 also holds the Project's chats, instructions and documents.
 
 The export does not include uploaded files (only their names and extracted text) or artifact contents. Most exports do not record which Project a chat was in; those chats are listed under "claude.ai chats (no project)".
 

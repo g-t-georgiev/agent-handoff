@@ -514,3 +514,16 @@ code {
   border-bottom: 1px solid var(--border, #ddd);
   vertical-align: top;
 }
+
+.links table.folders {
+  border-collapse: collapse;
+  margin-bottom: 0.5rem;
+  width: 100%;
+}
+
+.links table.folders th,
+.links table.folders td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+}

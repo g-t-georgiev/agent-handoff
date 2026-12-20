@@ -129,7 +129,7 @@ export function createHandoffMcpServer(
     {
       title: 'List projects',
       description:
-        "Projects on this computer, each with its folder, the agents that worked in it and its sessions (id, title, dates), newest first. Includes imported claude.ai Projects; one linked to a folder is merged into that folder's project and listed under `linked`.",
+        "Projects on this computer, each with its folder, the agents that worked in it and its sessions (id, title, dates), newest first. Includes imported claude.ai Projects; one linked to a folder is merged into that folder's project and listed under `linked`. A project group (key `group:<name>`) joins several folders into one project and lists them, with their roles, under `folders`; folders with a reference or deprecated role are history only.",
       inputSchema: { query: z.string().optional().describe('Only projects whose name or path contains this text') },
       annotations: { readOnlyHint: true },
     },
@@ -145,6 +145,7 @@ export function createHandoffMcpServer(
             agents: p.agents,
             updatedAt: p.updatedAt,
             ...(p.linked?.length ? { linked: p.linked } : {}),
+            ...(p.folders?.length ? { folders: p.folders } : {}),
             notes: p.notes.map((n) => n.name),
             sessions: p.sessions.map((s) => ({
               id: s.id,

@@ -28,10 +28,10 @@ async function writeLinks(env: Environment, links: Record<string, string>): Prom
   await fs.writeFile(linksFile(env), `${JSON.stringify({ links: sorted }, null, 2)}\n`, 'utf8');
 }
 
-/** Links `key` to `folder` (replacing an earlier link of that key). Returns the stored folder. */
-export async function setLink(env: Environment, key: string, folder: string): Promise<string> {
+/** Links `key` to `folder`, or with `asIs` to a target such as `group:<name>` (replacing an earlier link of that key). Returns the stored target. */
+export async function setLink(env: Environment, key: string, folder: string, asIs = false): Promise<string> {
   const links = await readLinks(env);
-  links[key] = path.resolve(folder);
+  links[key] = asIs ? folder : path.resolve(folder);
   await writeLinks(env, links);
   return links[key];
 }

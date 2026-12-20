@@ -22,7 +22,9 @@ import type {
   McpConnection,
   MeshyExportResult,
   MeshyTaskSummary,
+  GroupFolder,
   ProjectGroup,
+  ProjectGroupDefinition,
   SessionDetail,
 } from '../core/index.ts';
 
@@ -85,6 +87,20 @@ export const prepareBundle = (input: PrepareInput) => post<PrepareResult>('/api/
 /** Same as `agent-handoff link <key> <folder>`. */
 export const linkProject = (key: string, folder: string) => post<LinkInfo>('/api/link', { key, folder });
 
+/** Same as `agent-handoff group list`. */
+export const getGroups = () => request<ProjectGroupDefinition[]>('/api/groups');
+
+/** Same as `agent-handoff group add <name> <folder>[=<role>]...`. */
+export const addToGroup = (name: string, folders: GroupFolder[]) =>
+  post<ProjectGroupDefinition>('/api/group/add', { name, folders });
+
+/** Same as `agent-handoff group remove <name> <folder>...`. */
+export const removeFromGroup = (name: string, folders: string[]) =>
+  post<ProjectGroupDefinition>('/api/group/remove', { name, folders: folders.map((path) => ({ path })) });
+
+/** Same as `agent-handoff group delete <name>`. */
+export const deleteGroup = (name: string) => post<{ name: string; deleted: boolean }>('/api/group/delete', { name });
+
 /** Same as `agent-handoff unlink <key>`. */
 export const unlinkProject = (key: string) => post<{ key: string; removed: boolean }>('/api/unlink', { key });
 
@@ -108,6 +124,7 @@ export type {
   MeshyExportResult,
   MeshyTaskSummary,
   ProjectGroup,
+  ProjectGroupDefinition,
   SessionDetail,
 };
 

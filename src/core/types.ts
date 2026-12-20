@@ -92,4 +92,6 @@ export interface ProjectGroup {
   updatedAt?: string;
   /** Projects merged into this one by a link, such as a claude.ai Project linked to this folder. */
   linked?: Array<{ key: string; name: string }>;
+  /** For a project group (`group:<name>`): its folders, newest activity first. */
+  folders?: Array<{ path: string; role?: string; sessions: number; updatedAt?: string }>;
 }

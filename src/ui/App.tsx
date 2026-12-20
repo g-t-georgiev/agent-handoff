@@ -14,6 +14,7 @@ import {
 } from './api.ts';
 import { AgentsPanel } from './AgentsPanel.tsx';
 import { ImportButton, LinkControls } from './ClaudeAi.tsx';
+import { GroupControls } from './GroupControls.tsx';
 import { MeshyPanel } from './MeshyPanel.tsx';
 import { McpPanel } from './McpPanel.tsx';
 
@@ -392,6 +393,14 @@ export function App() {
                 folders={projects?.filter((p) => p.path) ?? []}
                 onChanged={() => {
                   setSelectedKey(undefined);
+                  load();
+                }}
+              />
+              <GroupControls
+                project={project}
+                groups={projects?.filter((p) => p.folders) ?? []}
+                onChanged={(key) => {
+                  setSelectedKey(key);
                   load();
                 }}
               />

@@ -17,6 +17,7 @@ import type {
   McpConfigState,
   McpConnection,
   ProjectGroup,
+  ProjectGroupDefinition,
   SessionDetail,
 } from '../core/index.ts';
 
@@ -48,7 +49,10 @@ export function formatProjects(projects: ProjectGroup[]): string {
   return projects
     .map((p) => {
       const linked = p.linked?.length ? `\n  linked: ${p.linked.map((l) => `${l.name} (${l.key})`).join(', ')}` : '';
-      const head = `${p.name}  (${p.sessions.length} sessions, ${p.notes.length} notes, last ${date(p.updatedAt)})\n  key: ${p.key}${linked}`;
+      const folders = p.folders?.length
+        ? `\n${p.folders.map((f) => `  folder: ${f.path}${f.role ? ` (${f.role})` : ''}, ${f.sessions} sessions`).join('\n')}`
+        : '';
+      const head = `${p.name}  (${p.sessions.length} sessions, ${p.notes.length} notes, last ${date(p.updatedAt)})\n  key: ${p.key}${linked}${folders}`;
       const rows = p.sessions.map((s) => `  - ${date(s.updatedAt)}  ${s.title}\n    ${s.id}`);
       return [head, ...rows].join('\n');
     })
@@ -157,6 +161,18 @@ export function formatImport(result: ImportResult): string {
 }
 
 /** Formats the `link` list. */
+/** Formats one project group. */
+export function formatGroup(group: ProjectGroupDefinition): string {
+  const rows = group.folders.map((f) => `  - ${f.path}${f.role ? `  (${f.role})` : ''}`);
+  return [`${group.name}  (key: group:${group.name})`, ...rows].join('\n');
+}
+
+/** Formats the `group list` result. */
+export function formatGroups(groups: ProjectGroupDefinition[]): string {
+  if (groups.length === 0) return 'No groups. Use `group create <name> <folder>[=<role>]...` to make one.';
+  return groups.map(formatGroup).join('\n\n');
+}
+
 export function formatLinks(links: LinkInfo[]): string {
   if (links.length === 0) return 'No links. Use `link <web project key> <folder>` to add one.';
   return links.map((l) => `${l.key}  →  ${l.folder}`).join('\n');
