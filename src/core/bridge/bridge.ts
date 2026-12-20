@@ -171,9 +171,14 @@ async function readConfig(location: McpConfigLocation): Promise<ReadConfig> {
   }
   if (location.format === 'toml-mcp_servers') return { kind: 'toml', text };
   try {
-    return { kind: 'json', text, config: text === undefined ? {} : parseJsonObject(text), key: jsonKey(location) };
+    return {
+      kind: 'json',
+      text,
+      config: text === undefined || !text.trim() ? {} : parseJsonObject(text),
+      key: jsonKey(location),
+    };
   } catch (error) {
-    // JSON with comments (VS Code) or a broken file: leave it to the user.
+    // JSON with comments (VS Code) or a broken file: leave it to the user. An empty file is an empty config.
     return { kind: 'error', message: `Could not parse the file, so it was left alone: ${(error as Error).message}` };
   }
 }

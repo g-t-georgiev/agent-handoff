@@ -20,14 +20,42 @@ export async function listSessions(env: Environment): Promise<SessionSummary[]> 
   return all.sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
 }
 
+/** A Claude Code worktree inside a repository: `<repo>/.claude/worktrees/<name>`. */
+const WORKTREE = /[\\/]\.claude[\\/]worktrees[\\/][^\\/]+[\\/]?$/;
+
+/** The folder a path belongs to: a Claude Code worktree belongs to its repository. */
+export const projectFolderOf = (folder: string) => folder.replace(WORKTREE, '');
+
+/**
+ * How keys are compared. Windows paths ignore case (Claude Code writes `C:\Users`,
+ * Gemini CLI `c:\users`), and a worktree's sessions join its repository's project.
+ */
+export function groupKeyOf(key: string): string {
+  const folder = projectFolderOf(key);
+  return /^[A-Za-z]:\//.test(folder) ? folder.toLowerCase() : folder;
+}
+
+const upperCount = (text: string) => text.replace(/[^A-Z]/g, '').length;
+
 /** Groups every session by project, with each project's notes. Most recently active project first. */
 export async function listProjects(env: Environment): Promise<ProjectGroup[]> {
   const groups = new Map<string, ProjectGroup>();
-  const ensure = (key: string, projectPath?: string): ProjectGroup => {
-    let group = groups.get(key);
+  const ensure = (rawKey: string, rawPath?: string): ProjectGroup => {
+    const id = groupKeyOf(rawKey);
+    let group = groups.get(id);
     if (!group) {
+      // The first key seen names the group, without a worktree suffix.
+      const key = projectFolderOf(rawKey);
+      const projectPath = rawPath === undefined ? undefined : projectFolderOf(rawPath);
       group = { key, name: projectNameFrom(projectPath, key), path: projectPath, agents: [], sessions: [], notes: [] };
-      groups.set(key, group);
+      groups.set(id, group);
+    } else if (rawPath !== undefined && upperCount(projectFolderOf(rawPath)) > upperCount(group.path ?? '')) {
+      // Prefer the path as Windows spells it (Claude Code) over a lower-cased one (Gemini CLI).
+      const projectPath = projectFolderOf(rawPath);
+      const renamed = group.name === projectNameFrom(group.path, group.key);
+      group.key = projectFolderOf(rawKey);
+      group.path = projectPath;
+      if (renamed) group.name = projectNameFrom(projectPath, group.key);
     }
     return group;
   };
@@ -51,7 +79,7 @@ export async function listProjects(env: Environment): Promise<ProjectGroup[]> {
   for (const adapter of ADAPTERS) {
     if (!adapter.listProjectInfo || !(await adapter.available(env))) continue;
     for (const [key, info] of await adapter.listProjectInfo(env)) {
-      const group = groups.get(key);
+      const group = groups.get(groupKeyOf(key));
       if (!group) {
         // Only name projects that have sessions or notes; an empty Project adds nothing to hand over.
         continue;
@@ -64,9 +92,10 @@ export async function listProjects(env: Environment): Promise<ProjectGroup[]> {
 
   // A linked project (a claude.ai Project) joins its folder's group, so one bundle holds both.
   for (const [key, folder] of Object.entries(await readLinks(env))) {
-    const source = groups.get(key);
+    const source = groups.get(groupKeyOf(key));
     if (!source) continue;
     const target = ensure(folderKey(folder), folder);
+    if (target === source) continue;
     target.path ??= folder;
     target.sessions.push(...source.sessions);
     target.sessions.sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
@@ -74,7 +103,7 @@ export async function listProjects(env: Environment): Promise<ProjectGroup[]> {
     for (const agent of source.agents) if (!target.agents.includes(agent)) target.agents.push(agent);
     if (newestFirst(target.updatedAt, source.updatedAt) > 0) target.updatedAt = source.updatedAt;
     (target.linked ??= []).push({ key, name: source.name });
-    groups.delete(key);
+    groups.delete(groupKeyOf(key));
   }
 
   return [...groups.values()].sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
@@ -82,7 +111,8 @@ export async function listProjects(env: Environment): Promise<ProjectGroup[]> {
 
 /** Finds a project by its key, or by the key of a project linked into it. */
 export function findProject(projects: ProjectGroup[], key: string): ProjectGroup | undefined {
-  return projects.find((p) => p.key === key) ?? projects.find((p) => p.linked?.some((l) => l.key === key));
+  const id = groupKeyOf(key);
+  return projects.find((p) => groupKeyOf(p.key) === id) ?? projects.find((p) => p.linked?.some((l) => l.key === key));
 }
 
 /** Reads one session by its full id (`<agent>:<native id>`). */

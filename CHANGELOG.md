@@ -6,6 +6,9 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ### Fixed
 
+- Projects: on Windows, the same folder written with different letter case (Claude Code `C:\Users`, Gemini CLI `c:\users`) is one project, and Claude Code worktrees (`.claude/worktrees/<name>`) join their repository's project (#34).
+- Session titles of Remote Control sessions show the message instead of the `<wake ...>` envelope (#34).
+- An empty MCP config file (such as VS Code's `mcp.json`) counts as an empty config instead of an error (#34).
 - `link` accepts ChatGPT and Gemini app keys (`chatgpt:...`, `gemini-web:app`), not only claude.ai ones, as the docs said (#33).
 - The app's import button and message name all three exports (claude.ai, ChatGPT, Google Takeout) (#33).
 - CLI help: `import` names every export, `meshy export` lists `--type`, `--since` and `--limit` (they were shown under `meshy import`, which ignores them), and `tunnel list` is listed (#33).

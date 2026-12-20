@@ -35,6 +35,7 @@ import {
   type McpConnection,
   type McpServerSpec,
   exportBundle,
+  findProject,
   listProjects,
   readHandover,
   readSession,
@@ -379,7 +380,7 @@ export async function linkCommand(env: Environment, input: LinkInput, cwd = proc
   const stat = await fs.stat(folder).catch(() => undefined);
   if (!stat?.isDirectory()) throw new NotFoundError(`Not a folder: ${folder}`);
   const known = await listProjects(env);
-  if (!known.some((p) => p.key === input.key || p.linked?.some((l) => l.key === input.key))) {
+  if (!findProject(known, key)) {
     throw new NotFoundError(`No web project with key ${input.key}. Import an export first, then see \`projects\`.`);
   }
   return { key, folder: await setLink(env, key, folder) };
