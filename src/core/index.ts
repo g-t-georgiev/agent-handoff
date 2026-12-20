@@ -51,7 +51,7 @@ export {
   type HandoverWriteResult,
 } from './export/handover.ts';
 export { refreshBundle, toFillCounts } from './export/bundle-index.ts';
-export { importHandoverFiles, readIncoming, type HandoverImportResult } from './export/handover-import.ts';
+export { importHandoverFiles, parsePasted, readIncoming, type HandoverImportResult } from './export/handover-import.ts';
 export {
   BACKUP_DIR,
   PROJECT_DIR,
@@ -61,7 +61,13 @@ export {
   TO_FILL,
   VERIFICATION_FILE,
 } from './export/layout.ts';
-export { coordinatorPrompt, fillPrompt, threadPrompt } from './export/prompts.ts';
+export {
+  coordinatorPrompt,
+  EXCHANGE_REPLY_FILE,
+  fillPrompt,
+  threadPrompt,
+  type PromptDelivery,
+} from './export/prompts.ts';
 export { redact } from './redact.ts';
 export type * from './types.ts';
 export {

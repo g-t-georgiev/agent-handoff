@@ -7,6 +7,7 @@ import type { MeshyExportResult } from '../core/meshy/export.ts';
 import type { InboxResult } from './commands/exchange.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
+import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
   AgentInfo,
@@ -148,6 +149,30 @@ export function formatHandoverImport(result: HandoverImportResult): string {
     ...result.skipped.map((s) => `  skipped   ${s.file}: ${s.reason}`),
     `${result.taken.length} file(s) taken. ${result.toFill} TO FILL section(s) left.`,
   ].join('\n');
+}
+
+/** Formats `handover request`: the preview, or what was sent and imported. */
+export function formatHandoverRequest(r: HandoverRequestResult): string {
+  const lines: string[] = [];
+  if (r.via === 'exchange') {
+    lines.push(
+      r.applied
+        ? `Posted the ${r.kind} request to channel ${r.channel} (message ${r.messageId}).`
+        : `Would post this ${r.kind} request to channel ${r.channel}. The agent answers with ${r.replyFile}.`,
+    );
+  } else {
+    lines.push(
+      `${r.applied ? 'Ran' : 'Would run'} in ${r.cwd} (read-only, prompt on standard input):`,
+      `  ${r.command} ${r.args?.join(' ')}`,
+    );
+    if (r.applied) {
+      lines.push(`Exit code ${r.exitCode}; ${r.files} file(s) in the reply, saved to ${r.replySaved}.`);
+      if (r.imported) lines.push(formatHandoverImport(r.imported));
+    }
+  }
+  if (!r.applied) lines.push('', 'Prompt:', '', r.prompt, '');
+  lines.push(r.next);
+  return lines.join('\n');
 }
 
 /** Formats what `handover fill` is about to run (or would run, with --dry-run). */

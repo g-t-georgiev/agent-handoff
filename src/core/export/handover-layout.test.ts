@@ -8,8 +8,11 @@ import {
   handoverFillCommand,
   handoverFillPlan,
   handoverImportCommand,
+  handoverRequestCommand,
   promptCommand,
+  savePromptCommand,
 } from '../../cli/commands/index.ts';
+import { Exchange } from '../exchange/exchange.ts';
 import { resolveEnvironment, type Environment } from '../env.ts';
 import { exportBundle } from './bundle.ts';
 import { readHandover, writeHandover } from './handover.ts';
@@ -229,5 +232,91 @@ describe('prompts and fill', () => {
     expect(result.exitCode).toBe(0);
     expect(result.toFillAfter).toBe(result.toFillBefore - 2);
     await expect(fs.access(path.join(bundle.dir, 'FILL_INSTRUCTIONS.md'))).rejects.toThrow();
+  });
+
+  it('is agent-neutral, asks what could not be retrieved, and changes only how files come back', () => {
+    const coordinator = coordinatorPrompt();
+    expect(coordinator).not.toMatch(/claude\.ai|Claude Code/);
+    expect(coordinator).toContain('## Could not retrieve');
+    expect(coordinator).toContain('GIT_STATE.md');
+    expect(coordinator).toContain('ahead/behind');
+    expect(threadPrompt('x')).toContain('## Could not retrieve');
+    const reply = coordinatorPrompt({ to: 'reply' });
+    expect(reply).toContain('Do not write or change any file');
+    expect(reply).not.toContain('push it');
+    const exchange = threadPrompt('x', { to: 'exchange', channel: 'game' });
+    expect(exchange).toContain('put_file');
+    expect(exchange).toContain('channel "game" as handover-reply.md');
+  });
+
+  it('saves a prompt to a file or a zip', async () => {
+    const file = path.join(home, 'p', 'coordinator.md');
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const saved = await savePromptCommand('coordinator', { file });
+    expect(await fs.readFile(saved.file, 'utf8')).toContain('MASTER_CONTEXT.md');
+    const zipped = await savePromptCommand('thread', {
+      name: 'Drift',
+      file: path.join(home, 'p', 'thread.md'),
+      zip: true,
+    });
+    expect(zipped.file).toMatch(/handover-prompt-thread-drift\.md$/);
+    expect((await fs.stat(zipped.zip!)).size).toBeGreaterThan(0);
+    await expect(savePromptCommand('coordinator', {})).rejects.toThrow();
+  });
+});
+
+describe('handover request', () => {
+  it('previews, then posts to an exchange channel; the reply imports from exchange:<channel>', async () => {
+    const bundle = await exportIt();
+    const preview = await handoverRequestCommand(env, { via: 'exchange', channel: 'game' });
+    expect(preview.applied).toBe(false);
+    const exchange = new Exchange(env);
+    expect(await exchange.read('game')).toEqual([]);
+
+    const sent = await handoverRequestCommand(env, { via: 'exchange', channel: 'game', apply: true });
+    expect(sent.messageId).toBe(1);
+    expect((await exchange.read('game'))[0]!.text).toContain('handover-reply.md');
+
+    // The receiving agent answers with one file of FILE blocks.
+    const answer = [
+      '=== FILE: PROJECT_HANDOVER/NEXT_ACTIONS.md ===',
+      '# Next actions',
+      '',
+      '- Ship v0.4.1.',
+      '=== END FILE ===',
+    ].join('\n');
+    await exchange.put('game', 'handover-reply.md', strToU8(answer));
+    const result = await handoverImportCommand('exchange:game', bundle.dir, env);
+    expect(result.taken).toEqual([{ file: 'PROJECT_HANDOVER/NEXT_ACTIONS.md', action: 'replaced' }]);
+    await expect(handoverRequestCommand(env, { via: 'exchange' })).rejects.toThrow();
+  });
+
+  it('runs a CLI agent read-only with the prompt on standard input and imports its reply', async () => {
+    const bundle = await exportIt();
+    const preview = await handoverRequestCommand(env, { via: 'agent', cwd: repo, bundle: bundle.dir });
+    expect(preview.applied).toBe(false);
+    expect(preview.command).toBe('claude');
+    expect(preview.args!.join(' ')).toContain('--disallowedTools Edit,Write');
+    expect(preview.args!.join(' ')).not.toContain('MASTER_CONTEXT');
+
+    let seen: { cwd: string; input: string } | undefined;
+    const fake = async (_c: string, _a: string[], cwd: string, _s: boolean, input: string) => {
+      seen = { cwd, input };
+      return {
+        exitCode: 0,
+        stdout:
+          '=== FILE: THREAD_HANDOVER/cloud-thread.md ===\n# Thread handover: cloud\n\n## 1. Objective\n\nShip.\n=== END FILE ===\n',
+      };
+    };
+    const done = await handoverRequestCommand(
+      env,
+      { via: 'agent', agent: 'codex', cwd: repo, bundle: bundle.dir, apply: true },
+      fake,
+    );
+    expect(seen!.cwd).toBe(path.resolve(repo));
+    expect(seen!.input).toContain('Do not write or change any file');
+    expect(done.args).toContain('read-only');
+    expect(done.imported!.taken).toEqual([{ file: 'THREAD_HANDOVER/cloud-thread.md', action: 'created' }]);
+    await expect(handoverRequestCommand(env, { via: 'agent', cwd: repo })).rejects.toThrow();
   });
 });

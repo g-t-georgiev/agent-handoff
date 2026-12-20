@@ -8,13 +8,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   bundleDir,
-  coordinatorPrompt,
   fillPrompt,
   importHandoverFiles,
   readIncoming,
   refreshBundle,
   THREAD_DIR,
-  threadPrompt,
   writableFile,
   type HandoverImportResult,
   importClaudeExport,
@@ -72,9 +70,11 @@ import type { MeshyClient } from '../../core/meshy/client.ts';
 import { exportMeshyCatalog } from '../../core/meshy/export.ts';
 import { NotFoundError, UsageError } from './errors.ts';
 import { meshyFromEnv, taskFilters } from './meshy.ts';
+import { readExchangeReplies } from './handover-request.ts';
 
 export { NotFoundError, UsageError } from './errors.ts';
 export * from './meshy.ts';
+export * from './handover-request.ts';
 
 /** `agents`: which agents are installed. */
 export function agentsCommand(env: Environment): Promise<AgentInfo[]> {
@@ -243,14 +243,18 @@ export async function handoverWriteCommand(
   }
 }
 
-/** `handover import <files> <bundle>`: merge handover files another agent wrote. */
+/**
+ * `handover import <files> <bundle>`: merge handover files another agent wrote.
+ * `exchange:<channel>` reads the replies agents put into an exchange channel.
+ */
 export async function handoverImportCommand(
   source: string | undefined,
   bundle: string | undefined,
+  env?: Environment,
 ): Promise<HandoverImportResult> {
   if (!source || !bundle) {
     throw new UsageError(
-      'Use "handover import <folder|zip|pasted .md> <bundle>": a repository with .handover/, a zip of the files, or text with "=== FILE: ... ===" blocks.',
+      'Use "handover import <folder|zip|pasted .md|exchange:<channel>> <bundle>": a repository with .handover/, a zip of the files, text with "=== FILE: ... ===" blocks, or an exchange channel.',
     );
   }
   let dir: string;
@@ -259,15 +263,19 @@ export async function handoverImportCommand(
   } catch (error) {
     throw error instanceof NotABundleError ? new NotFoundError(error.message) : error;
   }
-  const incoming = await readIncoming(path.resolve(source)).catch((error: Error) => {
-    throw new NotFoundError(error.message);
-  });
+  const fromExchange = source.startsWith('exchange:');
+  if (fromExchange && !env) throw new UsageError('exchange: sources need the environment.');
+  const incoming = fromExchange
+    ? await readExchangeReplies(env!, source.slice('exchange:'.length))
+    : await readIncoming(path.resolve(source)).catch((error: Error) => {
+        throw new NotFoundError(error.message);
+      });
   if (!incoming.length) {
     throw new NotFoundError(
       `No handover files found in ${source}. Expected PROJECT_HANDOVER/*.md or THREAD_HANDOVER/*.md, or "=== FILE: ... ===" blocks.`,
     );
   }
-  return importHandoverFiles(dir, incoming, path.basename(path.resolve(source)));
+  return importHandoverFiles(dir, incoming, fromExchange ? source : path.basename(path.resolve(source)));
 }
 
 /** Which agent `handover fill` runs, and how. */
@@ -384,21 +392,6 @@ export async function handoverFillCommand(plan: HandoverFillPlan): Promise<Hando
   const { toFill } = await refreshBundle(plan.dir);
   return { plan, exitCode, toFillBefore: plan.toFill, toFillAfter: toFill };
 }
-
-/** `prompt coordinator|thread`: a paste-ready prompt that carries the handover format. */
-export function promptCommand(kind: string | undefined, name?: string): { kind: string; prompt: string } {
-  if (kind === 'coordinator') return { kind, prompt: coordinatorPrompt() };
-  if (kind === 'thread') return { kind, prompt: threadPrompt(name ? slugifyName(name) : undefined) };
-  if (kind === 'fill') return { kind, prompt: fillPrompt() };
-  throw new UsageError('Use "prompt coordinator", "prompt thread [--name <short-name>]" or "prompt fill".');
-}
-
-const slugifyName = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80) || 'thread';
 
 /** Server name agents see for agent-handoff's own MCP server. */
 export const SELF_SERVER_NAME = 'agent-handoff';

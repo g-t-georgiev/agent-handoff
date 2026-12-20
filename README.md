@@ -98,12 +98,16 @@ agent-handoff fills what it can read for itself (the context, instructions, memo
 ```sh
 agent-handoff handover fill <bundle>                   # runs Claude Code in the bundle (or --agent codex|gemini)
 agent-handoff handover fill <bundle> --dry-run         # shows the command and the instructions only
-agent-handoff prompt coordinator --file coord.md       # a paste-ready prompt for a cloud coordinator session
+agent-handoff prompt coordinator --file coord.md       # a prompt to paste into any agent's coordinator (--zip too)
 agent-handoff prompt thread --name "Plan AAA"          # the same for one thread
 agent-handoff handover import <dir, zip or reply.md> <bundle>
+agent-handoff handover request coordinator --via agent --cwd <repo> --bundle <bundle> [--apply]
+                                                       # a CLI agent here writes it, read-only (--agent codex|gemini)
+agent-handoff handover request coordinator --via exchange --channel <name> [--apply]
+agent-handoff handover import exchange:<name> <bundle> # what the agent on the live link answered
 ```
 
-`handover fill` gives the agent the bundle as its working folder, lets it edit files there, and denies it shell and web access. Sessions that ran only in the cloud (a Code project's coordinator and its threads) are not on this computer: paste `prompt coordinator` or `prompt thread` into them. They carry the file format with them, so the session needs no other instructions. The answer comes back as files in the repository's `.handover/` folder (picked up by the next `export` automatically) or as `=== FILE: … ===` blocks in a reply, which `handover import` reads. Import accepts only the known file names, redacts them, fills TO FILL files and appends to filled ones under "Imported from …", then updates `MIGRATION_VERIFICATION.md`.
+`handover fill` gives the agent the bundle as its working folder, lets it edit files there, and denies it shell and web access. The main route for everything else is a prompt: `prompt coordinator` and `prompt thread` print a self-contained, agent-neutral prompt that spells out every file, its sections and the rules (inspect, don't invent, cite sources, list what could not be retrieved). Paste it into any agent (Claude, ChatGPT, Gemini, Codex or another, in the cloud or not); it needs no other instructions. `handover request` lets one agent ask another without pasting: a CLI agent on this computer runs headless and read-only in the repository, or the prompt goes to an agent on the live link through the exchange. Both are previews until `--apply`. Cloud agents still act only when you prompt them. Meshy is a 3D service, not an LLM agent, so it does not write handovers. The answer comes back as files in the repository's `.handover/` folder (picked up by the next `export` automatically) or as `=== FILE: … ===` blocks in a reply, which `handover import` reads. Import accepts only the known file names, redacts them, fills TO FILL files and appends to filled ones under "Imported from …", then updates `MIGRATION_VERIFICATION.md`.
 
 ### The command line
 
@@ -299,21 +303,23 @@ bun run cli -- mcp uninstall --apply  # remove the entries
 
 agent-handoff never edits an agent's config on its own. Every change comes from a command with `--apply` or a confirmed button in the app, and the changed file is backed up first.
 
-| Tool              | What it does                                                                    |
-| ----------------- | ------------------------------------------------------------------------------- |
-| `list_agents`     | Agents agent-handoff knows and whether they are installed                       |
-| `list_projects`   | Projects with their sessions, newest first (`query` filters by name or path)    |
-| `read_session`    | One session as Markdown, with likely secrets redacted                           |
-| `export_handover` | Writes a bundle for one project and returns its folder                          |
-| `read_handover`   | A bundle's handover files, with the TO FILL count per file                      |
-| `write_handover`  | Replaces one handover file (redacted; a filled-in earlier version is backed up) |
-| `list_channels`   | Exchange channels, with message and file counts                                 |
-| `read_messages`   | A channel's messages (redacted), with who read them                             |
-| `post_message`    | Posts a message to a channel (redacted)                                         |
-| `ack_message`     | Marks a message as read by this agent                                           |
-| `list_files`      | Files shared in a channel                                                       |
-| `get_file`        | One shared file (text redacted)                                                 |
-| `put_file`        | Adds a file to a channel; never overwrites                                      |
+| Tool                  | What it does                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `list_agents`         | Agents agent-handoff knows and whether they are installed                          |
+| `list_projects`       | Projects with their sessions, newest first (`query` filters by name or path)       |
+| `read_session`        | One session as Markdown, with likely secrets redacted                              |
+| `export_handover`     | Writes a bundle for one project and returns its folder                             |
+| `read_handover`       | A bundle's handover files, with the TO FILL count per file                         |
+| `write_handover`      | Replaces one handover file (redacted; a filled-in earlier version is backed up)    |
+| `get_handover_prompt` | The agent-neutral prompt that makes any agent write the handover files             |
+| `request_handover`    | Asks another agent for them (exchange or a local CLI agent); preview, then confirm |
+| `list_channels`       | Exchange channels, with message and file counts                                    |
+| `read_messages`       | A channel's messages (redacted), with who read them                                |
+| `post_message`        | Posts a message to a channel (redacted)                                            |
+| `ack_message`         | Marks a message as read by this agent                                              |
+| `list_files`          | Files shared in a channel                                                          |
+| `get_file`            | One shared file (text redacted)                                                    |
+| `put_file`            | Adds a file to a channel; never overwrites                                         |
 
 Over the live link (`tunnel`), remote agents get only the seven exchange tools.
 

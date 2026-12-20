@@ -40,6 +40,7 @@ describe('agent-handoff MCP server', () => {
       'ack_message',
       'export_handover',
       'get_file',
+      'get_handover_prompt',
       'list_agents',
       'list_channels',
       'list_files',
@@ -49,6 +50,7 @@ describe('agent-handoff MCP server', () => {
       'read_handover',
       'read_messages',
       'read_session',
+      'request_handover',
       'write_handover',
     ]);
     const prompt = await client.getPrompt({ name: 'handover', arguments: { dir: '/tmp/x' } });

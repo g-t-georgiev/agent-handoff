@@ -15,6 +15,8 @@ import {
   handoverFillCommand,
   handoverFillPlan,
   handoverImportCommand,
+  handoverRequestCommand,
+  savePromptCommand,
   promptCommand,
   importCommand,
   linkCommand,
@@ -52,6 +54,7 @@ import {
   formatFillPlan,
   formatHandoverFill,
   formatHandoverImport,
+  formatHandoverRequest,
   formatImport,
   formatGroup,
   formatGroups,
@@ -147,12 +150,21 @@ Commands:
       --dry-run            Show the command and prompt, run nothing
   handover import <src> <dir>
                          Merge handover files another agent wrote: a repository with .handover/,
-                         a folder or zip of PROJECT_HANDOVER/ and THREAD_HANDOVER/ files, or a
-                         text file with "=== FILE: <path> ===" blocks
-  prompt coordinator     Print a prompt to paste to a project's coordinator (or any cloud agent)
-                         so it writes the PROJECT_HANDOVER and THREAD_HANDOVER files
+                         a folder or zip of PROJECT_HANDOVER/ and THREAD_HANDOVER/ files, a
+                         text file with "=== FILE: <path> ===" blocks, or exchange:<channel>
+  handover request coordinator|thread
+                         Ask another agent for the handover files (a preview unless --apply)
+      --via exchange --channel <name>
+                           Post the prompt to an agent on the live link; it answers with
+                           handover-reply.md, then: handover import exchange:<name> <bundle>
+      --via agent --cwd <repo> --bundle <dir> [--agent claude|codex|gemini]
+                           Run a CLI agent read-only in the repository and import its reply
+  prompt coordinator     Print a prompt for any agent (Claude, ChatGPT, Gemini, Codex...) to paste
+                         to a project's coordinator, so it writes the PROJECT_HANDOVER and
+                         THREAD_HANDOVER files itself
   prompt thread          The same for one thread; --name <short-name> names its file
       --file <path>        Save the prompt to a file instead of printing it
+      --zip                Also put it in a folder with a .zip next to it
   mcp list               Show the MCP servers each installed agent uses
   mcp add <name>         Add an MCP server to agents (a dry run unless --apply)
       --url <url>          Remote server URL (Streamable HTTP)
@@ -305,6 +317,8 @@ async function main(argv: string[]): Promise<number> {
         via: { type: 'string' },
         channel: { type: 'string' },
         'reply-to': { type: 'string' },
+        cwd: { type: 'string' },
+        bundle: { type: 'string' },
         'allow-redirect-host': { type: 'string', multiple: true },
         url: { type: 'string' },
         header: { type: 'string', multiple: true },
@@ -436,7 +450,7 @@ async function main(argv: string[]): Promise<number> {
           return 0;
         }
         if (sub === 'import') {
-          print(await handoverImportCommand(rest[1], rest[2]), formatHandoverImport);
+          print(await handoverImportCommand(rest[1], rest[2], env), formatHandoverImport);
           return 0;
         }
         if (sub === 'fill') {
@@ -446,8 +460,26 @@ async function main(argv: string[]): Promise<number> {
           print(await handoverFillCommand(plan), formatHandoverFill);
           return 0;
         }
+        if (sub === 'request') {
+          print(
+            await handoverRequestCommand(env, {
+              ...(rest[1] ? { kind: rest[1] } : {}),
+              ...(values.name ? { name: values.name } : {}),
+              ...(values.via ? { via: values.via } : {}),
+              ...(values.channel ? { channel: values.channel } : {}),
+              ...(values.agent?.[0] ? { agent: values.agent[0] } : {}),
+              ...(values.cwd ? { cwd: values.cwd } : {}),
+              ...(values.bundle ? { bundle: values.bundle } : {}),
+              apply: values.apply,
+            }),
+            formatHandoverRequest,
+          );
+          return 0;
+        }
         if (sub !== 'write') {
-          throw new UsageError('Use "handover read|write|fill <dir>" or "handover import <src> <dir>".');
+          throw new UsageError(
+            'Use "handover read|write|fill <dir>", "handover import <src> <dir>" or "handover request coordinator|thread".',
+          );
         }
         const markdown = values.file ? await fs.readFile(values.file, 'utf8') : await readStdin();
         print(await handoverWriteCommand(dir, markdown, values.as), formatHandoverWrite);
@@ -455,9 +487,15 @@ async function main(argv: string[]): Promise<number> {
       }
       case 'prompt': {
         const result = promptCommand(rest[0], values.name);
-        if (values.file) {
-          await fs.writeFile(values.file, `${result.prompt}\n`, 'utf8');
-          print({ file: path.resolve(values.file) }, (r) => `Wrote the ${result.kind} prompt to ${r.file}`);
+        if (values.file || values.zip) {
+          print(
+            await savePromptCommand(rest[0], {
+              ...(values.name ? { name: values.name } : {}),
+              ...(values.file ? { file: values.file } : {}),
+              zip: values.zip,
+            }),
+            (r) => `Wrote the ${r.kind} prompt to ${r.file}${r.zip ? `\nZip: ${r.zip}` : ''}`,
+          );
         } else {
           print(result, (r) => r.prompt);
         }

@@ -11,7 +11,8 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 ### Added
 
 - `handover fill` runs Claude Code, Codex or Gemini CLI in a bundle to fill its TO FILL sections, with no shell or web access; `--dry-run` shows the plan.
-- `prompt coordinator` and `prompt thread` print paste-ready prompts for cloud sessions that carry the file format, and `handover import` brings their answers back from a folder, a zip or a pasted reply. `export` picks up `.handover/` folders committed in the project's repositories.
+- `prompt coordinator` and `prompt thread` print self-contained, agent-neutral prompts that carry the file format, for any agent (Claude, ChatGPT, Gemini, Codex); `--file` and `--zip` save them. `handover import` brings the answers back from a folder, a zip, a pasted reply or an exchange channel (`exchange:<channel>`).
+- `handover request` and MCP `request_handover`: one agent asks another for the handover files, through the exchange or by running a CLI agent read-only in a repository; a preview until confirmed. MCP `get_handover_prompt` returns the prompt. `export` picks up `.handover/` folders committed in the project's repositories.
 - The app shows what is still TO FILL after an export and copies the coordinator and thread prompts.
 
 - Project groups: `group create|add|remove|delete|list` join several folders (repositories) into one project, `group:<name>`, with an optional role per folder. `projects`, `export`, the app and MCP `list_projects` show it as one project; `START_HERE.md` lists the folders with roles and session counts and marks reference/deprecated folders as history only. A claude.ai Project can be linked to a group (#36).

@@ -125,7 +125,7 @@ function SessionPreview({ id }: { id: string }) {
   );
 }
 
-/** Copies a paste-ready handover prompt for a cloud coordinator or thread. */
+/** Copies a paste-ready handover prompt for any agent's coordinator or thread. */
 function CopyPrompt({ kind, label }: { kind: 'coordinator' | 'thread'; label: string }) {
   const [state, setState] = useState<string>();
   const copy = async () => {
@@ -286,8 +286,8 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
             {p.toFill ? (
               <>
                 {p.toFill} section(s) still say TO FILL. Fill them on this computer with{' '}
-                <code>agent-handoff handover fill "{p.dir}"</code>, or paste a prompt into a cloud session and bring its
-                files back with <code>agent-handoff handover import</code>:{' '}
+                <code>agent-handoff handover fill "{p.dir}"</code>, or paste a prompt into any agent (Claude, ChatGPT,
+                Gemini, Codex...) and bring its files back with <code>agent-handoff handover import</code>:{' '}
                 <CopyPrompt kind="coordinator" label="Copy the coordinator prompt" />{' '}
                 <CopyPrompt kind="thread" label="Copy the thread prompt" />
               </>

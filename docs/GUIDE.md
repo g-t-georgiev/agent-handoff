@@ -50,10 +50,14 @@ The export does not include uploaded files (only their names and extracted text)
 
 ### Cloud sessions (Claude Code on the web, Projects-tab threads)
 
-Sessions that ran in the cloud (claude.ai/code, including a Code project's coordinator and threads) are not on your computer and, as far as the docs say, not in the data export. Only threads that ran on your computer through Remote Control or the CLI wrote local transcripts, and those are already in step 1. Two routes for the rest:
+Sessions that ran in the cloud (claude.ai/code, including a Code project's coordinator and threads) are not on your computer and, as far as the docs say, not in the data export. Only threads that ran on your computer through Remote Control or the CLI wrote local transcripts, and those are already in step 1. Three routes for the rest:
 
 1. **Teleport each session into its repository** (see [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web)). In a clean checkout of the same repository (commit or stash first, signed in with the same claude.ai account; the session's branch must be pushed), run `claude --teleport` and pick the session, or `claude --teleport <session-id>`. In claude.ai/code, the session's menu has **Open in → Terminal**, and `/teleport` inside a cloud session prints the command. The conversation becomes a local Claude Code session in that folder, so `agent-handoff projects` and `export` pick it up like any other. Messages compacted away in the cloud arrive only as their summary.
-2. **Ask the agents to write it down.** `agent-handoff prompt coordinator` prints a prompt to paste into the coordinator, and `agent-handoff prompt thread --name "<thread title>"` one for each thread. The prompts carry the file format, so the sessions need no other instructions. Each session writes its files into the repository's `.handover/` folder and pushes them (the next `export` picks them up), or, if it cannot write files, replies with `=== FILE: … ===` blocks: save the reply and run `agent-handoff handover import reply.md <bundle>`. They can also post to the agent-handoff exchange over the live link (section 6). A session's **Share** link also shows the full conversation to whoever has it, but it is not a file agent-handoff can read.
+2. **Ask the agents to write it down (the main route).** `agent-handoff prompt coordinator` prints a self-contained prompt for the coordinator, and `agent-handoff prompt thread --name "<thread title>"` one for each thread (`--file <path>` saves it, `--zip` also zips it). The prompt carries the whole format (every file, its sections, the 12 thread sections and the rules: inspect, don't invent, cite sources, list what could not be retrieved) and names no tool or vendor, so you can paste it into any agent: Claude, ChatGPT, Gemini, Codex or another. The agent writes the files into the repository's `.handover/PROJECT_HANDOVER/` and `.handover/THREAD_HANDOVER/` and pushes them (the next `export` picks them up), or, if it cannot write files, replies with `=== FILE: … ===` blocks: save the reply and run `agent-handoff handover import reply.md <bundle>`. A session's **Share** link also shows the full conversation to whoever has it, but it is not a file agent-handoff can read.
+3. **Let one agent ask another (no pasting).** For agents agent-handoff can reach, the initiator asks the receiver itself, always as a preview first:
+   - A CLI agent on this computer: `agent-handoff handover request coordinator --via agent --agent claude --cwd <repo> --bundle <bundle>` shows the command and prompt; add `--apply` to run it. The agent runs headless and read-only in the repository (your own sign-in, no API keys) and its reply is imported into the bundle. `--agent codex` and `--agent gemini` work the same.
+   - An agent on the live link (section 6), such as a claude.ai or ChatGPT chat: `agent-handoff handover request coordinator --via exchange --channel <name> --apply` posts the prompt there. Then tell that agent to read the channel; it answers with `handover-reply.md`, and `agent-handoff handover import exchange:<name> <bundle>` merges it.
+   - An agent connected over MCP does the same with the `request_handover` tool (it shows you the preview and asks before it sends), and `get_handover_prompt` gives it the prompt itself.
 
 ## 3. Fill in the handover
 
@@ -64,7 +68,7 @@ agent-handoff handover fill <bundle folder> --dry-run   # see what would run
 agent-handoff handover fill <bundle folder>             # Claude Code; --agent codex or --agent gemini for the others
 ```
 
-The agent works in the bundle folder only, with no shell or web access, and is told to verify, cite its sources and write "Unknown" rather than guess. An agent connected over MCP (step 5) can do the same with the `handover` prompt and `write_handover`. Cloud sessions fill their part with the prompts from step 2. Re-running `export` keeps filled files and refreshes the rest.
+The agent works in the bundle folder only, with no shell or web access, and is told to verify, cite its sources and write "Unknown" rather than guess. An agent connected over MCP (step 5) can do the same with the `handover` prompt and `write_handover`. Cloud sessions and other agents fill their part with the prompts from step 2. Re-running `export` keeps filled files and refreshes the rest.
 
 Also commit or push what is in progress. The latest commit is rarely the whole story: check `git status`, `git stash list` and unpushed branches.
 
@@ -96,7 +100,7 @@ Never copy login files (`~/.claude/.credentials.json`, `~/.codex/auth.json` and 
 ## 5. Connect agents to each other and to Meshy
 
 - **agent-handoff for every agent:** `agent-handoff mcp install` previews, then add `--apply` (or Connect on the app's **Agents** tab). Agents can then list projects, read sessions, export bundles, fill in handovers, and use the exchange themselves.
-- **Meshy for every agent:** `agent-handoff mcp add meshy --url https://mcp.meshy.ai/mcp --apply`, then restart each agent and sign in to Meshy when it asks. In Claude Code, run `/mcp`, choose `meshy` and Authenticate. In Claude Desktop you can instead add `https://mcp.meshy.ai/mcp` under Customize → Connectors → Add custom connector. Meshy Desktop itself has no MCP server; the hosted one is what agents use.
+- **Meshy for every agent:** `agent-handoff mcp add meshy --url https://mcp.meshy.ai/mcp --apply`, then restart each agent and sign in to Meshy when it asks. In Claude Code, run `/mcp`, choose `meshy` and Authenticate. In Claude Desktop you can instead add `https://mcp.meshy.ai/mcp` under Customize → Connectors → Add custom connector. Meshy Desktop itself has no MCP server; the hosted one is what agents use. Meshy is a 3D generation service, not an LLM agent: it cannot write a handover or answer `request_handover`. Its models move with `meshy export` and `meshy import` (section 7).
 
 ## 6. Live link: an exchange for claude.ai, ChatGPT and the Gemini app
 
@@ -118,6 +122,8 @@ You decide what goes in:
    - **Gemini app:** custom MCP apps can be added by URL on gemini.google.com for personal accounts in the US (18+, English, activity on). Google doesn't publish its sign-in redirect; if the sign-in page refuses it, restart with `--allow-redirect-host <host>`.
 4. **Approve the sign-in.** A page asks for a code that appears only in the terminal running the tunnel. Nothing is granted without it, and five wrong codes cancel the request. `agent-handoff mcp revoke` signs every connector out.
 5. Tell the agent which channel to use, e.g. "Read the racing-game channel in agent-handoff and do what the latest message asks."
+
+**Cloud sessions** (claude.ai chats, Claude Code on the web, ChatGPT, the Gemini app) reach the exchange only through the tunnel URL: as a custom connector, or in a cloud Claude Code session through the repository's `.mcp.json`. Nothing can wake them from outside: they act only when you prompt them, so after a `handover request --via exchange` you still tell the agent to read its channel.
 
 **Which tunnel, and why:**
 

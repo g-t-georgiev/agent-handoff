@@ -9,7 +9,9 @@ import {
   agentsCommand,
   exportCommand,
   handoverReadCommand,
+  handoverRequestCommand,
   handoverWriteCommand,
+  promptCommand,
   projectsCommand,
   sessionCommand,
 } from '../cli/commands/index.ts';
@@ -105,7 +107,7 @@ export function createHandoffMcpServer(
       instructions:
         'agent-handoff finds AI agent sessions on this computer (Claude Code, Codex CLI, Gemini CLI), groups them by project, ' +
         'and writes handover bundles. Start with list_projects, read sessions with read_session, then export_handover ' +
-        'and read_handover to pick up a project. Session text is redacted, but review it before sharing. The exchange ' +
+        'and read_handover to pick up a project. get_handover_prompt gives a prompt any agent can follow to write the handover files; request_handover asks another agent for them (preview first). Session text is redacted, but review it before sharing. The exchange ' +
         'tools (read_messages, post_message, list_files, get_file, put_file) carry messages and files to and from ' +
         'agents connected over the live link.',
     },
@@ -231,6 +233,46 @@ export function createHandoffMcpServer(
       annotations: { destructiveHint: false },
     },
     ({ dir, file, markdown }) => guard(async () => json(await handoverWriteCommand(dir, markdown, file))),
+  );
+
+  server.registerTool(
+    'get_handover_prompt',
+    {
+      title: 'Get a handover prompt',
+      description:
+        'A self-contained, agent-neutral prompt that makes any agent (Claude, ChatGPT, Gemini, Codex and others) write the PROJECT_HANDOVER and THREAD_HANDOVER files itself: coordinator for a whole project, thread for one thread. Give it to the user to paste, or pass it on.',
+      inputSchema: {
+        kind: z.enum(['coordinator', 'thread']).describe('coordinator (the whole project) or thread (one thread)'),
+        name: z.string().optional().describe('Short name of the thread file (thread only)'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    ({ kind, name }) => guard(async () => text(promptCommand(kind, name).prompt)),
+  );
+
+  server.registerTool(
+    'request_handover',
+    {
+      title: 'Ask another agent for a handover',
+      description:
+        'Asks a receiving agent to write the handover files. via exchange: posts the prompt to a channel of the live link; the agent answers with handover-reply.md, which handover import exchange:<channel> <bundle> merges. via agent: runs a CLI agent on this computer (claude, codex or gemini) read-only in a repository and imports its reply into a bundle. ALWAYS call it first without confirm, show the user the preview, and call it again with confirm: true only after the user agrees.',
+      inputSchema: {
+        kind: z.enum(['coordinator', 'thread']).optional().describe('coordinator (default) or thread'),
+        name: z.string().optional().describe('Thread file name (thread only)'),
+        via: z.enum(['exchange', 'agent']),
+        channel: z.string().optional().describe('Exchange channel (via exchange)'),
+        agent: z.enum(['claude', 'codex', 'gemini']).optional().describe('CLI agent (via agent; claude by default)'),
+        cwd: z.string().optional().describe('Repository folder the CLI agent runs in (via agent)'),
+        bundle: z.string().optional().describe('Bundle folder the reply is imported into (via agent)'),
+        confirm: z.boolean().optional().describe('true only after the user approved the preview'),
+      },
+      annotations: { destructiveHint: false, openWorldHint: true },
+    },
+    (input) =>
+      guard(async () => {
+        const { confirm, ...rest } = input;
+        return json(await handoverRequestCommand(env, { ...rest, apply: confirm === true }));
+      }),
   );
 
   server.registerPrompt(
