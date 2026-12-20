@@ -74,9 +74,12 @@ import {
   formatTunnelChoices,
   formatTask,
   formatTasks,
+  formatIdentity,
+  formatMcpClients,
 } from './format.ts';
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
 import { taskCommand } from './commands/tasks.ts';
+import { identityCommand, mcpClientsCommand } from './commands/identities.ts';
 import { tunnelChoices } from './commands/tunnel.ts';
 
 const VERSION = '0.3.0';
@@ -195,6 +198,7 @@ Commands:
       --allow-redirect-host <host>  Trust another sign-in redirect host (repeatable)
                            AGENT_HANDOFF_MCP_TOKEN (32+ characters) is also accepted as a bearer token
   mcp revoke             Sign out every connector of mcp serve --http
+  mcp clients            Connectors that signed in to mcp serve --http, and the identity each is bound to
   tunnel                 Put the exchange online for claude.ai, ChatGPT and the Gemini app, and stop it
                          with Ctrl+C. Uses Tailscale Funnel (encrypted to this computer, stable address)
       --via cloudflared    Cloudflare quick tunnel instead (no account; new address each run)
@@ -221,6 +225,17 @@ Commands:
       --note <text>        A short note
       --result <file>      A file in the channel holding the result (repeatable)
   task update <channel> <id> --state <state>   Move a task: reopen (submitted), cancel, and so on
+  identity list          Agent identities: who may use which exchange channels
+  identity add <name>    Add an agent identity
+      --channels <a,b>     Channels it may use (* for all)
+      --key                Make it a key, for agents that send a header (shown once)
+      --key-file <path>    Write the key to a new file instead of showing it
+      --client <id>        Bind a signed-in connector to it (see mcp clients)
+  identity channels <name> --channels <a,b>   Change the channels it may use
+  identity key <name>    A new key (the old one stops working); --key-file as above
+  identity bind|unbind <name> --client <id>   Bind or unbind a signed-in connector
+  identity remove <name> Remove an identity
+  identity policy --unbound <all|none>        Channels for connectors without an identity (default all)
   meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
   meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
       --type <type>        text-to-3d, image-to-3d, remesh, retexture, rig ...
@@ -340,6 +355,11 @@ async function main(argv: string[]): Promise<number> {
         note: { type: 'string' },
         state: { type: 'string' },
         result: { type: 'string', multiple: true },
+        channels: { type: 'string' },
+        key: { type: 'boolean', default: false },
+        'key-file': { type: 'string' },
+        client: { type: 'string' },
+        unbound: { type: 'string' },
         cwd: { type: 'string' },
         bundle: { type: 'string' },
         'allow-redirect-host': { type: 'string', multiple: true },
@@ -528,6 +548,10 @@ async function main(argv: string[]): Promise<number> {
         const [sub, name] = rest;
         if (sub === 'list') {
           print(await mcpListCommand(env), formatMcpList);
+          return 0;
+        }
+        if (sub === 'clients') {
+          print(await mcpClientsCommand(env), formatMcpClients);
           return 0;
         }
         if (sub === 'revoke') {
@@ -755,6 +779,20 @@ async function main(argv: string[]): Promise<number> {
             (r.redacted ? `, ${r.redacted} likely secret(s) redacted` : '') +
             (r.note ? `. ${r.note}` : '.'),
         );
+        return 0;
+      }
+      case 'identity':
+      case 'identities': {
+        const result = await identityCommand(env, {
+          ...(rest[0] ? { action: rest[0] } : {}),
+          ...(rest[1] ? { name: rest[1] } : {}),
+          ...(values.channels !== undefined ? { channels: values.channels } : {}),
+          ...(values.key ? { key: true } : {}),
+          ...(values['key-file'] ? { keyFile: values['key-file'] } : {}),
+          ...(values.client ? { client: values.client } : {}),
+          ...(values.unbound ? { unbound: values.unbound } : {}),
+        });
+        print(result, formatIdentity);
         return 0;
       }
       case 'task':

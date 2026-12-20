@@ -6,6 +6,7 @@ import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type { MeshyExportResult } from '../core/meshy/export.ts';
 import type { InboxResult } from './commands/exchange.ts';
 import type { ExchangeTask } from '../core/exchange/tasks.ts';
+import type { IdentityResult } from './commands/identities.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
@@ -413,4 +414,49 @@ export function formatTask(task: ExchangeTask): string {
     lines.push('', '  Results:', ...task.files.map((f) => `    ${f.name} (version ${f.version})`));
   }
   return lines.join('\n');
+}
+
+const identityLine = (i: { name: string; channels: string[]; hasKey: boolean; clients: string[] }) =>
+  `${i.name.padEnd(24)} channels: ${i.channels.join(', ')}${i.hasKey ? '; has a key' : ''}${i.clients.length ? `; connectors: ${i.clients.join(', ')}` : ''}`;
+
+/** Formats `agent-handoff identity ...`. A new key is shown here once, and never again. */
+export function formatIdentity(result: IdentityResult): string {
+  if (result.identities) {
+    const lines = result.identities.length
+      ? result.identities.map(identityLine)
+      : ['No agent identities. Add one with: agent-handoff identity add <name> --channels <a,b>'];
+    lines.push(
+      '',
+      `Connectors without an identity reach ${result.unbound === 'none' ? 'no channels' : 'every channel'}.`,
+    );
+    return lines.join('\n');
+  }
+  if (result.removed) return `Removed ${result.removed}.`;
+  if (result.unbound) {
+    return `Connectors without an identity now reach ${result.unbound === 'none' ? 'no channels' : 'every channel'}.`;
+  }
+  const lines = result.identity ? [identityLine(result.identity)] : [];
+  if (result.keyFile)
+    lines.push(`Key written to ${result.keyFile}. Give it to the agent as: Authorization: Bearer <key>`);
+  if (result.key) {
+    lines.push(
+      '',
+      `Key (shown once; agent-handoff keeps only its hash): ${result.key}`,
+      'Give it to the agent as the header Authorization: Bearer <key>. Lost it? Run identity key <name> for a new one.',
+    );
+  }
+  return lines.join('\n');
+}
+
+/** Formats `agent-handoff mcp clients`. */
+export function formatMcpClients(
+  clients: Array<{ clientId: string; clientName: string; created: string; signedIn: boolean; identity?: string }>,
+): string {
+  if (!clients.length) return 'No connector has signed in to mcp serve --http yet.';
+  return clients
+    .map(
+      (c) =>
+        `${c.clientName.padEnd(20)} ${c.clientId}  ${c.signedIn ? 'signed in' : 'signed out'}${c.identity ? `, as ${c.identity}` : ', no identity'}`,
+    )
+    .join('\n');
 }

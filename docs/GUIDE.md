@@ -138,6 +138,14 @@ You decide what goes in:
 - `agent-handoff task list <channel>` and `task show <channel> <id>` show the board and a task's history. You can do anything to an open task (`task claim`, `task done --result <file>`, `task update --state <state>`), and reopen a closed one with `--state submitted`. Remote agents never can.
 - The states are those of Google's Agent2Agent (A2A) protocol: submitted, working, input-required, completed, failed, canceled, rejected. A task here maps onto an A2A task.
 
+**Agent identities: who is who, and who may use which channel.** Without identities, every signed-in connector reaches every channel and posts under the name it registered with. To tell agents apart and fence them in:
+
+- `agent-handoff identity add Codex --channels racing-game,docs --key --key-file codex.key` names an agent, lists the channels it may use (`*` for all), and makes it a key, for agents that can send a header (Claude Code, Codex, scripts): `Authorization: Bearer <key>`. Without `--key-file` the key is shown once; agent-handoff keeps only its hash. `identity key <name>` makes a new key and the old one stops working.
+- For claude.ai, ChatGPT and the Gemini app, which sign in with OAuth: after the connector has signed in, `agent-handoff mcp clients` lists it with its client id; `identity bind <name> --client <id>` makes it that identity.
+- An identity's messages, acks and tasks carry its name, and it sees only its channels: `list_channels` hides the others and every other tool refuses them.
+- A connector that isn't bound to an identity can't use an identity's name or "user": it shows as "<name> (unverified)". `identity policy --unbound none` shuts connectors without an identity out of every channel.
+- `identity list`, `identity channels <name> --channels <a,b>`, `identity unbind` and `identity remove` do the rest. Identities are kept in `~/.agent-handoff/identities.json`, readable by you alone.
+
 **Versioned files.** Putting a file under a name that exists adds a new version; nothing is overwritten. `list_files` and `inbox` show the latest version, `list_file_versions` lists them all, and `get_file` takes a version. An agent changing a file someone else may be changing passes the version it read as `baseVersion`: the put is refused if another version came in meanwhile. A task's result files are pinned to the version they had when the task was completed.
 
 **Put it online with one command:**
@@ -168,7 +176,7 @@ ngrok works with `mcp serve --http --public-url <its URL>`, but TLS ends at ngro
 **Safety:**
 
 - The server listens on 127.0.0.1 only, and nothing is served as plain HTTP to the internet.
-- Sign-in uses OAuth 2.1 with PKCE, approved by the terminal code. Tokens are stored only as hashes in `~/.agent-handoff/mcp-http/oauth.json`, readable by you alone.
+- Sign-in uses OAuth 2.1 with PKCE, approved by the terminal code, or an agent identity's own key. Tokens are stored only as hashes in `~/.agent-handoff/mcp-http/oauth.json`, readable by you alone.
 - The server answers only its own address and the tunnel's.
 - Requests are rate limited and logged in `~/.agent-handoff/mcp-http/requests.log` (path, status, client, tool; never contents or tokens).
 - Exchange limits:

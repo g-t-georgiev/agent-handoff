@@ -4,7 +4,7 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { EXCHANGE_LIMITS, Exchange, ExchangeError } from '../core/exchange/exchange.ts';
+import { checkChannel, EXCHANGE_LIMITS, Exchange, ExchangeError } from '../core/exchange/exchange.ts';
 import { TASK_STATES, TaskBoard } from '../core/exchange/tasks.ts';
 
 type Content =
@@ -26,11 +26,21 @@ async function guard(run: () => Promise<ReturnType<typeof result>>) {
 const channel = z.string().describe('Channel name: lowercase letters, digits and dashes, e.g. racing-game');
 
 /**
- * Registers the exchange tools. `from` names the caller in posted messages and
- * acks: the signed-in client's name for remote agents, so they cannot pose as
- * each other.
+ * Registers the exchange tools. `from` names the caller in posted messages,
+ * acks and tasks: the signed-in identity or client for remote agents, so they
+ * cannot pose as each other. `may` says which channels the caller may use;
+ * every tool checks it, and list_channels shows only those.
  */
-export function registerExchangeTools(server: McpServer, exchange: Exchange, from: () => string): void {
+export function registerExchangeTools(
+  server: McpServer,
+  exchange: Exchange,
+  from: () => string,
+  may: (channel: string) => boolean = () => true,
+): void {
+  const allowed = (name: string) => {
+    if (!may(checkChannel(name))) throw new ExchangeError(`No access to channel ${name}.`);
+    return name;
+  };
   server.registerTool(
     'list_channels',
     {
@@ -38,7 +48,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
       description: 'Channels in the agent exchange, with how many messages and files each holds.',
       annotations: { readOnlyHint: true },
     },
-    () => guard(async () => json(await exchange.channels())),
+    () => guard(async () => json((await exchange.channels()).filter((c) => may(c.channel)))),
   );
 
   server.registerTool(
@@ -53,7 +63,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
       },
       annotations: { readOnlyHint: true },
     },
-    ({ channel: name, since }) => guard(async () => json(await exchange.read(name, since ?? 0))),
+    ({ channel: name, since }) => guard(async () => json(await exchange.read(allowed(name), since ?? 0))),
   );
 
   server.registerTool(
@@ -72,7 +82,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     ({ channel: name, text, replyTo, to }) =>
       guard(async () =>
         json(
-          await exchange.post(name, from(), text, {
+          await exchange.post(allowed(name), from(), text, {
             ...(replyTo !== undefined ? { replyTo } : {}),
             ...(to !== undefined ? { to } : {}),
           }),
@@ -90,7 +100,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     },
     ({ channel: name, id }) =>
       guard(async () => {
-        await exchange.ack(name, id, from());
+        await exchange.ack(allowed(name), id, from());
         return json({ acked: id });
       }),
   );
@@ -104,7 +114,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
       inputSchema: { channel },
       annotations: { readOnlyHint: true },
     },
-    ({ channel: name }) => guard(async () => json(await exchange.files(name))),
+    ({ channel: name }) => guard(async () => json(await exchange.files(allowed(name)))),
   );
 
   server.registerTool(
@@ -122,7 +132,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     },
     ({ channel: name, name: file, version }) =>
       guard(async () => {
-        const got = await exchange.get(name, file, version);
+        const got = await exchange.get(allowed(name), file, version);
         if (got.text !== undefined) {
           return result([
             { type: 'text', text: `${got.file.name}, version ${got.file.version}:` },
@@ -169,7 +179,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
           throw new ExchangeError('base64 is not valid.');
         const data =
           text !== undefined ? new TextEncoder().encode(text) : new Uint8Array(Buffer.from(base64!, 'base64'));
-        return json(await exchange.put(name, file, data, baseVersion));
+        return json(await exchange.put(allowed(name), file, data, baseVersion));
       }),
   );
 
@@ -181,7 +191,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
       inputSchema: { channel, name: z.string().describe('File name from list_files') },
       annotations: { readOnlyHint: true },
     },
-    ({ channel: name, name: file }) => guard(async () => json(await exchange.versions(name, file))),
+    ({ channel: name, name: file }) => guard(async () => json(await exchange.versions(allowed(name), file))),
   );
 
   const board = new TaskBoard(exchange);
@@ -205,7 +215,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     ({ channel: name, state, to, open }) =>
       guard(async () =>
         json(
-          await board.list(name, {
+          await board.list(allowed(name), {
             ...(state ? { state } : {}),
             ...(to ? { to } : {}),
             ...(open ? { open } : {}),
@@ -230,7 +240,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     ({ channel: name, title, text, to }) =>
       guard(async () =>
         json(
-          await board.post(name, actor(), {
+          await board.post(allowed(name), actor(), {
             title,
             ...(text !== undefined ? { text } : {}),
             ...(to !== undefined ? { to } : {}),
@@ -248,7 +258,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
       inputSchema: { channel, id: taskId, note: z.string().optional() },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ channel: name, id, note }) => guard(async () => json(await board.claim(name, actor(), id, note))),
+    ({ channel: name, id, note }) => guard(async () => json(await board.claim(allowed(name), actor(), id, note))),
   );
 
   server.registerTool(
@@ -269,7 +279,7 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     ({ channel: name, id, state, note, files }) =>
       guard(async () =>
         json(
-          await board.update(name, actor(), id, {
+          await board.update(allowed(name), actor(), id, {
             state,
             ...(note !== undefined ? { note } : {}),
             ...(files ? { files } : {}),

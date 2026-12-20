@@ -16,6 +16,7 @@ import {
   sessionCommand,
 } from '../cli/commands/index.ts';
 import { Exchange } from '../core/exchange/exchange.ts';
+import { mayUse } from '../core/exchange/identities.ts';
 import { registerExchangeTools } from './exchange-tools.ts';
 import { fillPrompt, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
 
@@ -75,6 +76,8 @@ export interface HandoffServerOptions {
   mode?: 'local' | 'remote';
   /** Name used for posted messages: the signed-in client for remote agents. */
   from?: string;
+  /** Channels the caller may use (names, or "*"); all when unset. */
+  channels?: string[];
 }
 
 /** Builds the server. The caller connects it to a transport. */
@@ -87,6 +90,8 @@ export function createHandoffMcpServer(
   const remote = options.mode === 'remote';
   const exchange = new Exchange(env);
   const from = () => options.from ?? (remote ? 'remote agent' : 'local agent');
+  const channels = options.channels;
+  const may = (channel: string) => !channels || mayUse({ channels }, channel);
   if (remote) {
     const server = new McpServer(
       { name: 'agent-handoff-exchange', version },
@@ -100,7 +105,7 @@ export function createHandoffMcpServer(
           'addressed to one agent with "to". It holds only what was put into it; nothing else on the computer is reachable.',
       },
     );
-    registerExchangeTools(server, exchange, from);
+    registerExchangeTools(server, exchange, from, may);
     return server;
   }
   const json = (value: unknown) => text(JSON.stringify(value, null, 2));
@@ -115,7 +120,7 @@ export function createHandoffMcpServer(
         'agents connected over the live link.',
     },
   );
-  registerExchangeTools(server, exchange, from);
+  registerExchangeTools(server, exchange, from, may);
 
   server.registerTool(
     'list_agents',

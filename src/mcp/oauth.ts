@@ -242,6 +242,25 @@ export class OAuthServer {
     };
   }
 
+  /** The registered clients, newest first: id, name and when it registered. */
+  async clients(): Promise<Array<{ clientId: string; clientName: string; created: string; signedIn: boolean }>> {
+    await this.load();
+    const nowS = this.now() / 1000;
+    const active = new Set(
+      Object.values(this.state.tokens)
+        .filter((t) => t.expires_at > nowS)
+        .map((t) => t.client_id),
+    );
+    return Object.values(this.state.clients)
+      .sort((a, b) => b.created_at - a.created_at)
+      .map((c) => ({
+        clientId: c.client_id,
+        clientName: c.client_name ?? c.client_id,
+        created: new Date(c.created_at * 1000).toISOString(),
+        signedIn: active.has(c.client_id),
+      }));
+  }
+
   /** Forgets every client and token: all connectors must sign in again. */
   async revokeAll(): Promise<void> {
     await this.load();
