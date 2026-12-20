@@ -8,6 +8,7 @@
 //     THREAD_HANDOVER/<slug>.md  one per significant session or thread
 //     CLAUDE_DATA_BACKUP/        redacted transcripts, notes, raw files, config
 //     MIGRATION_VERIFICATION.md  what was generated, what is still to fill, what is missing
+//     MIGRATION_NOTES.md         (after an import) notes the other agents sent
 //     manifest.json              machine-readable index
 
 import { isHistoryRole } from '../groups.ts';
@@ -17,6 +18,8 @@ export const PROJECT_DIR = 'PROJECT_HANDOVER';
 export const THREAD_DIR = 'THREAD_HANDOVER';
 export const BACKUP_DIR = 'CLAUDE_DATA_BACKUP';
 export const VERIFICATION_FILE = 'MIGRATION_VERIFICATION.md';
+/** Notes other agents sent with their files (what they could not retrieve); shown in MIGRATION_VERIFICATION.md. */
+export const NOTES_FILE = 'MIGRATION_NOTES.md';
 
 /** Marks a placeholder an agent (or `handover fill`) must replace. */
 export const TO_FILL = '<!-- agent-handoff:to-fill -->';

@@ -66,7 +66,7 @@ Sessions that ran in the cloud (claude.ai/code, including a Code project's coord
    the commit SHA.
    ```
 
-   Then bring the files in without switching your own checkout: `git fetch origin docs/project-handover` and `git worktree add <temp folder> FETCH_HEAD` in that repository, `agent-handoff handover import <temp folder> <bundle>`, and `git worktree remove <temp folder>`. Or merge the PR, pull, and run `export` again: it picks up `.handover/` by itself. Only the known file names are imported, so keep notes like "could not retrieve" inside the files rather than in a file of their own.
+   Then bring the files in without switching your own checkout: `git fetch origin docs/project-handover` and `git worktree add <temp folder> FETCH_HEAD` in that repository, `agent-handoff handover import <temp folder> <bundle>`, and `git worktree remove <temp folder>`. Or merge the PR, pull, and run `export` again: it picks up `.handover/` by itself. Only the known file names are imported, plus `.handover/MIGRATION_NOTES.md`: an agent's notes on what it could not retrieve, shown in `MIGRATION_VERIFICATION.md` under "Notes from the agent". Any other file is listed as skipped.
 
 3. **Let one agent ask another (no pasting).** For agents agent-handoff can reach, the initiator asks the receiver itself, always as a preview first:
    - A CLI agent on this computer: `agent-handoff handover request coordinator --via agent --agent claude --cwd <repo> --bundle <bundle>` shows the command and prompt; add `--apply` to run it. The agent runs headless and read-only in the repository (your own sign-in, no API keys) and its reply is imported into the bundle. `--agent codex` and `--agent gemini` work the same.

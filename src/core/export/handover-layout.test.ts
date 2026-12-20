@@ -198,6 +198,40 @@ describe('handover import', () => {
   });
 });
 
+describe('migration notes', () => {
+  it('takes .handover/MIGRATION_NOTES.md into the verification and reports unknown files', async () => {
+    const bundle = await exportIt();
+    const src = path.join(home, 'clone');
+    await fs.mkdir(path.join(src, '.handover', 'THREAD_HANDOVER'), { recursive: true });
+    await fs.writeFile(path.join(src, 'README.md'), '# Not a handover file\n');
+    await fs.writeFile(
+      path.join(src, '.handover', 'THREAD_HANDOVER', 'cloud.md'),
+      '# Thread handover: cloud\n\n## 1. Objective\n\nShip.\n',
+    );
+    await fs.writeFile(
+      path.join(src, '.handover', 'MIGRATION_NOTES.md'),
+      `# Migration notes\n\n- cloud was summarised from the chat only. Key ${FAKE_KEY}\n`,
+    );
+    await fs.writeFile(path.join(src, '.handover', 'extra.txt'), 'stray');
+
+    const result = await handoverImportCommand(src, bundle.dir);
+    expect(result.taken).toEqual([
+      { file: 'MIGRATION_NOTES.md', action: 'created' },
+      { file: 'THREAD_HANDOVER/cloud.md', action: 'created' },
+    ]);
+    expect(result.skipped).toEqual([{ file: 'extra.txt', reason: 'not a known handover file name' }]);
+    const verification = await read(bundle.dir, 'MIGRATION_VERIFICATION.md');
+    expect(verification).toContain('## Notes from the agent');
+    expect(verification).toContain('summarised from the chat only');
+    expect(verification).not.toContain(FAKE_KEY);
+
+    // Importing the same notes again changes nothing.
+    const again = await handoverImportCommand(src, bundle.dir);
+    expect(again.skipped).toContainEqual({ file: 'MIGRATION_NOTES.md', reason: 'already in the bundle' });
+    expect(knownName('anything/MIGRATION_NOTES.md')).toBe('MIGRATION_NOTES.md');
+  });
+});
+
 describe('prompts and fill', () => {
   it('carries the file list and the 12 sections in the paste-ready prompts', () => {
     const coordinator = coordinatorPrompt();

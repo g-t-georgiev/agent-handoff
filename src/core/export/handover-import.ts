@@ -1,18 +1,20 @@
 // Brings handover files another agent wrote into a bundle: from a repository's
 // .handover/ folder, a folder or zip of them, or one pasted text file with
 // `=== FILE: <path> ===` blocks. Only the known file names are taken; anything
-// else is refused. Text is redacted on the way in.
+// else is refused and reported. MIGRATION_NOTES.md (the agent's notes on what
+// it could not retrieve) is kept beside MIGRATION_VERIFICATION.md, which shows
+// it. Text is redacted on the way in.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { redact } from '../redact.ts';
 import { refreshBundle } from './bundle-index.ts';
-import { countToFill, PROJECT_DIR, PROJECT_FILES, THREAD_DIR } from './layout.ts';
+import { countToFill, NOTES_FILE, PROJECT_DIR, PROJECT_FILES, THREAD_DIR } from './layout.ts';
 
 /** One file found in the input. */
 export interface IncomingFile {
-  /** `PROJECT_HANDOVER/<name>.md` or `THREAD_HANDOVER/<slug>.md`. */
+  /** `PROJECT_HANDOVER/<name>.md`, `THREAD_HANDOVER/<slug>.md` or `MIGRATION_NOTES.md`. */
   rel: string;
   text: string;
 }
@@ -20,7 +22,7 @@ export interface IncomingFile {
 /** What happened to each file. */
 export interface HandoverImportResult {
   bundle: string;
-  /** replaced: filled a TO FILL file; appended: added under an "Imported from" heading; created: a new thread handover. */
+  /** replaced: filled a TO FILL file; appended: added under an "Imported from" heading; created: a new file. */
   taken: Array<{ file: string; action: 'replaced' | 'appended' | 'created' }>;
   skipped: Array<{ file: string; reason: string }>;
   toFill: number;
@@ -34,9 +36,10 @@ const PROJECT_NAMES = new Set(
   PROJECT_FILES.map((f) => f.name).filter((n) => n !== 'START_HERE.md' && n !== 'THREAD_HANDOVERS.md'),
 );
 
-/** `PROJECT_HANDOVER/X.md` or `THREAD_HANDOVER/x.md` from any path that ends with one, else undefined. */
+/** `PROJECT_HANDOVER/X.md`, `THREAD_HANDOVER/x.md` or `MIGRATION_NOTES.md` from any path that ends with one, else undefined. */
 export function knownName(raw: string): string | undefined {
   const parts = raw.replace(/\\/g, '/').split('/').filter(Boolean);
+  if (parts.at(-1) === NOTES_FILE) return NOTES_FILE;
   const [dir, name] = parts.slice(-2);
   if (!dir || !name) return undefined;
   if (dir === PROJECT_DIR && PROJECT_NAMES.has(name)) return `${PROJECT_DIR}/${name}`;
@@ -52,10 +55,34 @@ export function parsePasted(text: string): Array<{ path: string; text: string }>
   return out;
 }
 
+/** Files agent-handoff writes itself; never taken from another agent. */
+const OWN_FILES = new Set(['MIGRATION_VERIFICATION.md', 'manifest.json', 'FILL_INSTRUCTIONS.md']);
+
+const isDir = async (p: string) => (await fs.stat(p).catch(() => undefined))?.isDirectory() ?? false;
+
 async function readDir(dir: string): Promise<Array<{ path: string; text: string }>> {
   const roots = [dir, path.join(dir, '.handover')];
   const out: Array<{ path: string; text: string }> = [];
   for (const root of roots) {
+    // The top level of a handover folder: MIGRATION_NOTES.md is taken; any other
+    // file is listed (with no text) so the import reports it as skipped.
+    const handoverRoot =
+      path.basename(root) === '.handover' ||
+      (await isDir(path.join(root, PROJECT_DIR))) ||
+      (await isDir(path.join(root, THREAD_DIR)));
+    if (handoverRoot) {
+      for (const entry of (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      )) {
+        if (!entry.isFile() || OWN_FILES.has(entry.name)) continue;
+        const file = path.join(root, entry.name);
+        const size = (await fs.stat(file)).size;
+        out.push({
+          path: entry.name,
+          text: entry.name === NOTES_FILE && size <= MAX_FILE ? await fs.readFile(file, 'utf8') : '',
+        });
+      }
+    }
     for (const sub of [PROJECT_DIR, THREAD_DIR]) {
       const folder = path.join(root, sub);
       for (const name of (await fs.readdir(folder).catch(() => [] as string[])).sort()) {
@@ -125,7 +152,15 @@ export async function importHandoverFiles(
     const current = await fs.readFile(target, 'utf8').catch(() => undefined);
     let action: 'replaced' | 'appended' | 'created';
     let next: string;
-    if (current === undefined) {
+    if (rel === NOTES_FILE) {
+      // One section per source, so notes from several agents sit side by side.
+      if (current?.includes(demote(demote(text)))) {
+        skipped.push({ file: rel, reason: 'already in the bundle' });
+        continue;
+      }
+      action = current === undefined ? 'created' : 'appended';
+      next = `${current ? `${current.replace(/\s*$/, '')}\n\n` : ''}## From ${sourceLabel} (${at.slice(0, 10)})\n\n${demote(demote(text))}\n`;
+    } else if (current === undefined) {
       action = 'created';
       next = `${text}\n\n_Imported from ${sourceLabel} on ${at.slice(0, 10)}._\n`;
     } else if (countToFill(current) > 0) {
@@ -137,7 +172,7 @@ export async function importHandoverFiles(
         continue;
       }
       action = 'appended';
-      next = `${current.replace(/\s*$/, '')}\n\n## Imported from ${sourceLabel} (${at.slice(0, 10)})\n\n${demote(text)}\n`;
+      next = `${current.replace(/\s*$/, '')}\n\n## Imported from ${sourceLabel} (${at.slice(0, 10)})\n\n${demote(demote(text))}\n`;
     }
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, next, 'utf8');
