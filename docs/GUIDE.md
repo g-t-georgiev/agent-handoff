@@ -54,6 +54,20 @@ Sessions that ran in the cloud (claude.ai/code, including a Code project's coord
 
 1. **Teleport each session into its repository** (see [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web)). In a clean checkout of the same repository (commit or stash first, signed in with the same claude.ai account; the session's branch must be pushed), run `claude --teleport` and pick the session, or `claude --teleport <session-id>`. In claude.ai/code, the session's menu has **Open in → Terminal**, and `/teleport` inside a cloud session prints the command. The conversation becomes a local Claude Code session in that folder, so `agent-handoff projects` and `export` pick it up like any other. Messages compacted away in the cloud arrive only as their summary.
 2. **Ask the agents to write it down (the main route).** `agent-handoff prompt coordinator` prints a self-contained prompt for the coordinator, and `agent-handoff prompt thread --name "<thread title>"` one for each thread (`--file <path>` saves it, `--zip` also zips it). The prompt carries the whole format (every file, its sections, the 12 thread sections and the rules: inspect, don't invent, cite sources, list what could not be retrieved) and names no tool or vendor, so you can paste it into any agent: Claude, ChatGPT, Gemini, Codex or another. The agent writes the files into the repository's `.handover/PROJECT_HANDOVER/` and `.handover/THREAD_HANDOVER/` and pushes them (the next `export` picks them up), or, if it cannot write files, replies with `=== FILE: … ===` blocks: save the reply and run `agent-handoff handover import reply.md <bundle>`. A session's **Share** link also shows the full conversation to whoever has it, but it is not a file agent-handoff can read.
+   **When the agent offers to commit**, answer with something like this (fill in the repository, the branch and the number of threads it listed):
+
+   ```
+   Go ahead. Commit the files to <main repository> under .handover/PROJECT_HANDOVER/ and
+   .handover/THREAD_HANDOVER/ on a new branch docs/project-handover off dev, push it and open
+   a PR into dev, but don't merge it. Change nothing outside .handover/. Keep the file names
+   exactly as in the prompt. Write a THREAD_HANDOVER file for every one of the <n> threads you
+   listed, and say under "Could not retrieve" in THREAD_REGISTRY.md which ones you could only
+   summarise from the chat. No secrets, tokens or personal data. Then tell me the branch and
+   the commit SHA.
+   ```
+
+   Then bring the files in without switching your own checkout: `git fetch origin docs/project-handover` and `git worktree add <temp folder> FETCH_HEAD` in that repository, `agent-handoff handover import <temp folder> <bundle>`, and `git worktree remove <temp folder>`. Or merge the PR, pull, and run `export` again: it picks up `.handover/` by itself. Only the known file names are imported, so keep notes like "could not retrieve" inside the files rather than in a file of their own.
+
 3. **Let one agent ask another (no pasting).** For agents agent-handoff can reach, the initiator asks the receiver itself, always as a preview first:
    - A CLI agent on this computer: `agent-handoff handover request coordinator --via agent --agent claude --cwd <repo> --bundle <bundle>` shows the command and prompt; add `--apply` to run it. The agent runs headless and read-only in the repository (your own sign-in, no API keys) and its reply is imported into the bundle. `--agent codex` and `--agent gemini` work the same.
    - An agent on the live link (section 6), such as a claude.ai or ChatGPT chat: `agent-handoff handover request coordinator --via exchange --channel <name> --apply` posts the prompt there. Then tell that agent to read the channel; it answers with `handover-reply.md`, and `agent-handoff handover import exchange:<name> <bundle>` merges it.
