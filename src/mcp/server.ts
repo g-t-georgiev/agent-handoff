@@ -9,13 +9,15 @@ import {
   agentsCommand,
   exportCommand,
   handoverReadCommand,
+  handoverRequestCommand,
   handoverWriteCommand,
+  promptCommand,
   projectsCommand,
   sessionCommand,
 } from '../cli/commands/index.ts';
 import { Exchange } from '../core/exchange/exchange.ts';
 import { registerExchangeTools } from './exchange-tools.ts';
-import { HANDOVER_SECTIONS, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
+import { fillPrompt, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
 
@@ -33,7 +35,7 @@ export function meshyBriefPrompt(dir: string, specFile = 'meshy-requests.json'):
   return [
     `Plan the 3D assets for the project in the agent-handoff bundle ${dir}, as a Meshy spec the user can run.`,
     '',
-    '1. Call read_handover with that folder. Read HANDOVER.md, and meshy/CATALOG.md if it exists (models made before).',
+    '1. Call read_handover with that folder. Read the handover files, and meshy/CATALOG.md if it exists (models made before).',
     '2. Check the repository for the game or app specs and for models already made (.glb, .gltf, .fbx, .obj, .stl).',
     `3. Write ${specFile} next to the bundle, in this format (JSON, paths relative to the spec file):`,
     '',
@@ -51,17 +53,15 @@ export function meshyBriefPrompt(dir: string, specFile = 'meshy-requests.json'):
   ].join('\n');
 }
 
-/** Instructions for an agent that fills in a bundle's HANDOVER.md. */
+/** Instructions for an agent that fills in a bundle's TO FILL sections over MCP. */
 export function handoverPrompt(dir: string): string {
   return [
-    `You are writing the handover for the agent-handoff bundle in ${dir}.`,
+    `You are completing the handover in the agent-handoff bundle ${dir}.`,
     '',
-    '1. Call read_handover with that folder to read START_HERE.md and the current HANDOVER.md.',
-    '2. Read the session files and notes it lists, newest first, and check the repository itself: code may have moved on.',
-    '3. Write a complete HANDOVER.md with these sections, in this order:',
-    ...HANDOVER_SECTIONS.map((s) => `   - ${s}`),
-    '4. Say what you could not verify instead of guessing. Do not copy secrets, tokens or credentials.',
-    '5. Save it with write_handover. The previous version is kept as a backup.',
+    'Call read_handover with that folder: it returns START_HERE.md, the PROJECT_HANDOVER files and which files still have TO FILL sections. Read the session transcripts with read_session (ids are in THREAD_REGISTRY.md), and check the repository itself: code may have moved on.',
+    'Save each file with write_handover (dir, file, markdown), whole file at a time. The instructions below were written for an agent working in the folder; over MCP, read and write through those tools instead.',
+    '',
+    fillPrompt(),
   ].join('\n');
 }
 
@@ -107,7 +107,7 @@ export function createHandoffMcpServer(
       instructions:
         'agent-handoff finds AI agent sessions on this computer (Claude Code, Codex CLI, Gemini CLI), groups them by project, ' +
         'and writes handover bundles. Start with list_projects, read sessions with read_session, then export_handover ' +
-        'and read_handover to pick up a project. Session text is redacted, but review it before sharing. The exchange ' +
+        'and read_handover to pick up a project. get_handover_prompt gives a prompt any agent can follow to write the handover files; request_handover asks another agent for them (preview first). Session text is redacted, but review it before sharing. The exchange ' +
         'tools (read_messages, post_message, list_files, get_file, put_file) carry messages and files to and from ' +
         'agents connected over the live link.',
     },
@@ -176,7 +176,8 @@ export function createHandoffMcpServer(
     'read_handover',
     {
       title: 'Read a handover',
-      description: "A bundle's START_HERE.md and HANDOVER.md, and whether HANDOVER.md is still the blank template.",
+      description:
+        "A bundle's PROJECT_HANDOVER/START_HERE.md, its other PROJECT_HANDOVER files joined in reading order, and how many TO FILL sections each PROJECT_HANDOVER and THREAD_HANDOVER file still has.",
       inputSchema: { dir: z.string().describe('Bundle folder, as export_handover returned it') },
       annotations: { readOnlyHint: true },
     },
@@ -188,7 +189,7 @@ export function createHandoffMcpServer(
     {
       title: 'Export a handover bundle',
       description:
-        'Writes a handover bundle (START_HERE.md, HANDOVER.md, sessions, notes, manifest.json) for one project and returns its folder.',
+        'Writes a handover bundle for one project (PROJECT_HANDOVER/ with START_HERE.md and the project files, THREAD_HANDOVER/ with one file per thread, CLAUDE_DATA_BACKUP/ with transcripts and notes, MIGRATION_VERIFICATION.md, manifest.json) and returns its folder.',
       inputSchema: {
         projectKey: z.string().describe('Project key from list_projects'),
         sessionIds: z.array(z.string()).optional().describe('Only these sessions; all of them when omitted'),
@@ -203,7 +204,13 @@ export function createHandoffMcpServer(
           cwd,
         );
         return json(
-          result.projects.map((p) => ({ name: p.name, dir: p.dir, files: p.files, redactions: p.redactions })),
+          result.projects.map((p) => ({
+            name: p.name,
+            dir: p.dir,
+            sessions: p.sessionCount,
+            files: p.files.filter((f) => !f.startsWith('CLAUDE_DATA_BACKUP/')),
+            redactions: p.redactions,
+          })),
         );
       }),
   );
@@ -213,21 +220,66 @@ export function createHandoffMcpServer(
     {
       title: 'Write a handover',
       description:
-        "Replaces a bundle's HANDOVER.md with your Markdown, redacting likely secrets. A filled-in previous version is kept as a backup.",
+        'Replaces one handover file of a bundle with your Markdown (the whole file), redacting likely secrets: a PROJECT_HANDOVER file such as GLOBAL_DECISIONS.md, or THREAD_HANDOVER/<name>.md. A filled-in previous version is kept as a backup.',
       inputSchema: {
         dir: z.string().describe('Bundle folder, as export_handover returned it'),
-        markdown: z.string().describe('The complete HANDOVER.md'),
+        file: z
+          .string()
+          .describe(
+            'MASTER_CONTEXT.md, PROJECT_ARCHITECTURE.md, GLOBAL_DECISIONS.md, CURRENT_STATE.md, MASTER_ROADMAP.md, CROSS_THREAD_DEPENDENCIES.md, OPEN_QUESTIONS.md, NEXT_ACTIONS.md, or THREAD_HANDOVER/<name>.md',
+          ),
+        markdown: z.string().describe('The complete file'),
       },
       annotations: { destructiveHint: false },
     },
-    ({ dir, markdown }) => guard(async () => json(await handoverWriteCommand(dir, markdown))),
+    ({ dir, file, markdown }) => guard(async () => json(await handoverWriteCommand(dir, markdown, file))),
+  );
+
+  server.registerTool(
+    'get_handover_prompt',
+    {
+      title: 'Get a handover prompt',
+      description:
+        'A self-contained, agent-neutral prompt that makes any agent (Claude, ChatGPT, Gemini, Codex and others) write the PROJECT_HANDOVER and THREAD_HANDOVER files itself: coordinator for a whole project, thread for one thread. Give it to the user to paste, or pass it on.',
+      inputSchema: {
+        kind: z.enum(['coordinator', 'thread']).describe('coordinator (the whole project) or thread (one thread)'),
+        name: z.string().optional().describe('Short name of the thread file (thread only)'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    ({ kind, name }) => guard(async () => text(promptCommand(kind, name).prompt)),
+  );
+
+  server.registerTool(
+    'request_handover',
+    {
+      title: 'Ask another agent for a handover',
+      description:
+        'Asks a receiving agent to write the handover files. via exchange: posts the prompt to a channel of the live link; the agent answers with handover-reply.md, which handover import exchange:<channel> <bundle> merges. via agent: runs a CLI agent on this computer (claude, codex or gemini) read-only in a repository and imports its reply into a bundle. ALWAYS call it first without confirm, show the user the preview, and call it again with confirm: true only after the user agrees.',
+      inputSchema: {
+        kind: z.enum(['coordinator', 'thread']).optional().describe('coordinator (default) or thread'),
+        name: z.string().optional().describe('Thread file name (thread only)'),
+        via: z.enum(['exchange', 'agent']),
+        channel: z.string().optional().describe('Exchange channel (via exchange)'),
+        agent: z.enum(['claude', 'codex', 'gemini']).optional().describe('CLI agent (via agent; claude by default)'),
+        cwd: z.string().optional().describe('Repository folder the CLI agent runs in (via agent)'),
+        bundle: z.string().optional().describe('Bundle folder the reply is imported into (via agent)'),
+        confirm: z.boolean().optional().describe('true only after the user approved the preview'),
+      },
+      annotations: { destructiveHint: false, openWorldHint: true },
+    },
+    (input) =>
+      guard(async () => {
+        const { confirm, ...rest } = input;
+        return json(await handoverRequestCommand(env, { ...rest, apply: confirm === true }));
+      }),
   );
 
   server.registerPrompt(
     'handover',
     {
       title: 'Write a handover',
-      description: "Instructions for filling in a bundle's HANDOVER.md from its sessions and the repository.",
+      description: "Instructions for filling in a bundle's TO FILL sections from its sessions and the repository.",
       argsSchema: { dir: z.string().describe('Bundle folder') },
     },
     ({ dir }) => ({ messages: [{ role: 'user', content: { type: 'text', text: handoverPrompt(dir) } }] }),

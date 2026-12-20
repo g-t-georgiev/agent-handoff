@@ -32,21 +32,45 @@ describe('exportBundle', () => {
     });
     const project = result.projects[0]!;
     expect(project.files).toEqual([
-      'HANDOVER.md',
-      'START_HERE.md',
+      'CLAUDE_DATA_BACKUP/notes/memory.md',
+      'CLAUDE_DATA_BACKUP/sessions/2026-12-01-tire-grip-depends-on-surface-temperature-1b7e2c90.md',
+      'CLAUDE_DATA_BACKUP/sessions/2026-12-05-add-a-pit-stop-timer-to-the-hud-0193f2a4.md',
+      'CLAUDE_DATA_BACKUP/sessions/2026-12-07-make-ai-drivers-brake-later-7f3e9c2a.md',
+      'CLAUDE_DATA_BACKUP/sessions/2026-12-10-the-ci-deploy-fails-my-token-is-redacted-anthropic-key-if-y-2c8f3da1.md',
+      'MIGRATION_VERIFICATION.md',
+      ...[
+        'CROSS_THREAD_DEPENDENCIES',
+        'CURRENT_STATE',
+        'GIT_STATE',
+        'GLOBAL_DECISIONS',
+        'MASTER_CONTEXT',
+        'MASTER_ROADMAP',
+        'NEXT_ACTIONS',
+        'OPEN_QUESTIONS',
+        'PROJECT_ARCHITECTURE',
+        'PROJECT_INSTRUCTIONS',
+        'PROJECT_MEMORY',
+        'START_HERE',
+        'THREAD_HANDOVERS',
+        'THREAD_REGISTRY',
+      ].map((f) => `PROJECT_HANDOVER/${f}.md`),
       'manifest.json',
-      'notes/memory.md',
-      'sessions/2026-12-01-tire-grip-depends-on-surface-temperature-1b7e2c90.md',
-      'sessions/2026-12-05-add-a-pit-stop-timer-to-the-hud-0193f2a4.md',
-      'sessions/2026-12-07-make-ai-drivers-brake-later-7f3e9c2a.md',
-      'sessions/2026-12-10-the-ci-deploy-fails-my-token-is-redacted-anthropic-key-if-y-2c8f3da1.md',
     ]);
     expect(project.redactions).toEqual({ ANTHROPIC_KEY: 2 });
+    expect(project.secretsLeft).toBe(0);
+    expect(project.toFill).toBeGreaterThan(10);
 
-    const ci = await fs.readFile(path.join(project.dir, project.files[7]!), 'utf8');
+    const ci = await fs.readFile(path.join(project.dir, project.files[4]!), 'utf8');
     expect(ci).not.toContain('sk-ant-');
+    const memory = await fs.readFile(path.join(project.dir, 'PROJECT_HANDOVER/PROJECT_MEMORY.md'), 'utf8');
+    expect(memory).toContain('CLAUDE_DATA_BACKUP/notes/memory.md');
+    const registry = await fs.readFile(path.join(project.dir, 'PROJECT_HANDOVER/THREAD_REGISTRY.md'), 'utf8');
+    expect(registry).toContain('Make AI drivers brake later');
+    const verification = await fs.readFile(path.join(project.dir, 'MIGRATION_VERIFICATION.md'), 'utf8');
+    expect(verification).toContain('**Sessions exported:** 4');
+    expect(verification).toContain('Cloud sessions');
     const manifest = JSON.parse(await fs.readFile(path.join(project.dir, 'manifest.json'), 'utf8'));
-    expect(manifest).toMatchObject({ manifestVersion: 1, generatedAt: '2026-12-19T00:00:00.000Z', redacted: true });
+    expect(manifest).toMatchObject({ manifestVersion: 2, generatedAt: '2026-12-19T00:00:00.000Z', redacted: true });
     expect(manifest.sessions).toHaveLength(4);
     expect(manifest.sessions.map((s: { agent: string }) => s.agent).sort()).toEqual([
       'claude-code',
@@ -56,9 +80,9 @@ describe('exportBundle', () => {
     ]);
   });
 
-  it('keeps a HANDOVER.md that was already filled in', async () => {
+  it('keeps a handover file that was already filled in', async () => {
     const first = await exportBundle(env, { projectKeys: ['c:/Users/dev/racing-game'], outDir });
-    const handover = path.join(first.projects[0]!.dir, 'HANDOVER.md');
+    const handover = path.join(first.projects[0]!.dir, 'PROJECT_HANDOVER', 'GLOBAL_DECISIONS.md');
     await fs.writeFile(handover, '# Filled in');
     await exportBundle(env, { projectKeys: ['c:/Users/dev/racing-game'], outDir });
     expect(await fs.readFile(handover, 'utf8')).toBe('# Filled in');

@@ -22,7 +22,21 @@ agent-handoff group create "My game" <core folder>=core <engine folder>=unreal <
 agent-handoff export --project "group:My game" --out <folder>
 ```
 
-This covers Claude Code (CLI, IDE extensions, Claude Desktop's Code tab), Codex CLI, Gemini CLI and Claude Desktop Cowork sessions kept on the computer. Each project gets a folder with `START_HERE.md`, `HANDOVER.md`, one transcript per session, the project's notes (such as Claude Code auto memory) and `manifest.json`.
+This covers Claude Code (CLI, IDE extensions, Claude Desktop's Code tab), Codex CLI, Gemini CLI and Claude Desktop Cowork sessions kept on the computer. Each project gets a folder:
+
+```
+<project>/
+  PROJECT_HANDOVER/      START_HERE.md first; MASTER_CONTEXT, PROJECT_INSTRUCTIONS, PROJECT_MEMORY,
+                         PROJECT_ARCHITECTURE, GLOBAL_DECISIONS, THREAD_REGISTRY, CURRENT_STATE,
+                         MASTER_ROADMAP, THREAD_HANDOVERS, GIT_STATE, CROSS_THREAD_DEPENDENCIES,
+                         OPEN_QUESTIONS, NEXT_ACTIONS
+  THREAD_HANDOVER/       one file per thread (session), 12 sections each
+  CLAUDE_DATA_BACKUP/    transcripts, notes, and with --raw/--config the raw files
+  MIGRATION_VERIFICATION.md   what was exported, filled, missing and redacted
+  manifest.json
+```
+
+agent-handoff fills what it can read for itself (the context, instructions, memory, thread registry, Git state of every folder, verification). What only the agents that did the work know (decisions, architecture, current state, roadmap, open questions, next actions, each thread's handover) starts as **TO FILL** sections: never invented, filled by an agent from the transcripts and the repository.
 
 ## 2. Add what is on claude.ai
 
@@ -36,22 +50,25 @@ The export does not include uploaded files (only their names and extracted text)
 
 ### Cloud sessions (Claude Code on the web, Projects-tab threads)
 
-Sessions that ran in the cloud (claude.ai/code, including a Code project's coordinator and threads) are not on your computer and, as far as the docs say, not in the data export. Only threads that ran on your computer through Remote Control or the CLI wrote local transcripts, and those are already in step 1. Two routes for the rest:
+Sessions that ran in the cloud (claude.ai/code, including a Code project's coordinator and threads) are not on your computer and, as far as the docs say, not in the data export. Only threads that ran on your computer through Remote Control or the CLI wrote local transcripts, and those are already in step 1. Three routes for the rest:
 
 1. **Teleport each session into its repository** (see [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web)). In a clean checkout of the same repository (commit or stash first, signed in with the same claude.ai account; the session's branch must be pushed), run `claude --teleport` and pick the session, or `claude --teleport <session-id>`. In claude.ai/code, the session's menu has **Open in → Terminal**, and `/teleport` inside a cloud session prints the command. The conversation becomes a local Claude Code session in that folder, so `agent-handoff projects` and `export` pick it up like any other. Messages compacted away in the cloud arrive only as their summary.
-2. **Ask the agents to write it down.** Ask the coordinator and each thread to write a handover (findings, decisions, blockers, next steps) into the repository's `.handover/HANDOVER.md` and push it, or to post it to the agent-handoff exchange over the live link (section 6). A session's **Share** link also shows the full conversation to whoever has it, but it is not a file agent-handoff can read.
+2. **Ask the agents to write it down (the main route).** `agent-handoff prompt coordinator` prints a self-contained prompt for the coordinator, and `agent-handoff prompt thread --name "<thread title>"` one for each thread (`--file <path>` saves it, `--zip` also zips it). The prompt carries the whole format (every file, its sections, the 12 thread sections and the rules: inspect, don't invent, cite sources, list what could not be retrieved) and names no tool or vendor, so you can paste it into any agent: Claude, ChatGPT, Gemini, Codex or another. The agent writes the files into the repository's `.handover/PROJECT_HANDOVER/` and `.handover/THREAD_HANDOVER/` and pushes them (the next `export` picks them up), or, if it cannot write files, replies with `=== FILE: … ===` blocks: save the reply and run `agent-handoff handover import reply.md <bundle>`. A session's **Share** link also shows the full conversation to whoever has it, but it is not a file agent-handoff can read.
+3. **Let one agent ask another (no pasting).** For agents agent-handoff can reach, the initiator asks the receiver itself, always as a preview first:
+   - A CLI agent on this computer: `agent-handoff handover request coordinator --via agent --agent claude --cwd <repo> --bundle <bundle>` shows the command and prompt; add `--apply` to run it. The agent runs headless and read-only in the repository (your own sign-in, no API keys) and its reply is imported into the bundle. `--agent codex` and `--agent gemini` work the same.
+   - An agent on the live link (section 6), such as a claude.ai or ChatGPT chat: `agent-handoff handover request coordinator --via exchange --channel <name> --apply` posts the prompt there. Then tell that agent to read the channel; it answers with `handover-reply.md`, and `agent-handoff handover import exchange:<name> <bundle>` merges it.
+   - An agent connected over MCP does the same with the `request_handover` tool (it shows you the preview and asks before it sends), and `get_handover_prompt` gives it the prompt itself.
 
 ## 3. Fill in the handover
 
-Ask an agent that knows the project, ideally one connected to agent-handoff over MCP (step 5), to fill in `HANDOVER.md`:
+`MIGRATION_VERIFICATION.md` shows which files still have TO FILL sections. Fill them from the transcripts and the repository:
 
-```md
-Read START_HERE.md and HANDOVER.md in <bundle folder>. Using the transcripts,
-the notes, the repository and its Git state, fill in every section of
-HANDOVER.md: objective, current state, findings, decisions and why,
-approaches rejected, blockers, next steps, and dependencies on other work.
-Say what you could not verify instead of guessing. Do not change the project.
+```sh
+agent-handoff handover fill <bundle folder> --dry-run   # see what would run
+agent-handoff handover fill <bundle folder>             # Claude Code; --agent codex or --agent gemini for the others
 ```
+
+The agent works in the bundle folder only, with no shell or web access, and is told to verify, cite its sources and write "Unknown" rather than guess. An agent connected over MCP (step 5) can do the same with the `handover` prompt and `write_handover`. Cloud sessions and other agents fill their part with the prompts from step 2. Re-running `export` keeps filled files and refreshes the rest.
 
 Also commit or push what is in progress. The latest commit is rarely the whole story: check `git status`, `git stash list` and unpushed branches.
 
@@ -72,18 +89,18 @@ agent-handoff prepare <bundle folder> --for claude-code --out <project folder>  
 agent-handoff prepare <bundle folder> --for claude-code --out <project folder> --apply
 ```
 
-That copies the bundle into `.handover/` and makes `CLAUDE.md` import `.handover/HANDOVER.md`, so every new session starts from it.
+That copies the bundle into `.handover/` and makes `CLAUDE.md` import its context, current state and next actions, so every new session starts from them.
 
 To carry everything, so `claude --resume` on the new machine lists the old sessions with their memory, skills and settings, export with `--raw --config --user-config` and prepare with `--sessions --memory --config --user-config`. Nothing that exists on the new side is replaced. Transcripts are redacted on export; with `--no-redact` they hold everything verbatim, so keep such a bundle private.
 
-**Any other agent:** give it the bundle folder and ask it to read `START_HERE.md`, then `HANDOVER.md`, and to check the repository before trusting either.
+**Any other agent:** give it the bundle folder and ask it to read `PROJECT_HANDOVER/START_HERE.md` and follow its reading order, and to check the repository before trusting either.
 
 Never copy login files (`~/.claude/.credentials.json`, `~/.codex/auth.json` and the like) to another account. Two personal accounts cannot share a Project; only members of one Team or Enterprise organization can.
 
 ## 5. Connect agents to each other and to Meshy
 
 - **agent-handoff for every agent:** `agent-handoff mcp install` previews, then add `--apply` (or Connect on the app's **Agents** tab). Agents can then list projects, read sessions, export bundles, fill in handovers, and use the exchange themselves.
-- **Meshy for every agent:** `agent-handoff mcp add meshy --url https://mcp.meshy.ai/mcp --apply`, then restart each agent and sign in to Meshy when it asks. In Claude Code, run `/mcp`, choose `meshy` and Authenticate. In Claude Desktop you can instead add `https://mcp.meshy.ai/mcp` under Customize → Connectors → Add custom connector. Meshy Desktop itself has no MCP server; the hosted one is what agents use.
+- **Meshy for every agent:** `agent-handoff mcp add meshy --url https://mcp.meshy.ai/mcp --apply`, then restart each agent and sign in to Meshy when it asks. In Claude Code, run `/mcp`, choose `meshy` and Authenticate. In Claude Desktop you can instead add `https://mcp.meshy.ai/mcp` under Customize → Connectors → Add custom connector. Meshy Desktop itself has no MCP server; the hosted one is what agents use. Meshy is a 3D generation service, not an LLM agent: it cannot write a handover or answer `request_handover`. Its models move with `meshy export` and `meshy import` (section 7).
 
 ## 6. Live link: an exchange for claude.ai, ChatGPT and the Gemini app
 
@@ -105,6 +122,8 @@ You decide what goes in:
    - **Gemini app:** custom MCP apps can be added by URL on gemini.google.com for personal accounts in the US (18+, English, activity on). Google doesn't publish its sign-in redirect; if the sign-in page refuses it, restart with `--allow-redirect-host <host>`.
 4. **Approve the sign-in.** A page asks for a code that appears only in the terminal running the tunnel. Nothing is granted without it, and five wrong codes cancel the request. `agent-handoff mcp revoke` signs every connector out.
 5. Tell the agent which channel to use, e.g. "Read the racing-game channel in agent-handoff and do what the latest message asks."
+
+**Cloud sessions** (claude.ai chats, Claude Code on the web, ChatGPT, the Gemini app) reach the exchange only through the tunnel URL: as a custom connector, or in a cloud Claude Code session through the repository's `.mcp.json`. Nothing can wake them from outside: they act only when you prompt them, so after a `handover request --via exchange` you still tell the agent to read its channel.
 
 **Which tunnel, and why:**
 
@@ -147,7 +166,7 @@ Set `MESHY_API_KEY` in the terminal first (from meshy.ai/developers/keys; Pro pl
 | Claude Code → Claude Code on a new machine or clone | `export --project <key> --raw --config --user-config`, copy the bundle over, then `prepare <bundle> --for claude-code --out <folder> --sessions --memory --config --user-config --apply`. `claude --resume` in that folder lists the old sessions. |
 | claude.ai → claude.ai in another account            | Export data on claude.ai (Settings → Privacy), `import <zip>`, `export --project claude-ai:<uuid> [--account-memory]`, then `prepare <bundle> --for claude-ai` and follow its HOW_TO_IMPORT.md while signed in to the other account.               |
 | claude.ai (web or desktop Chat) → Claude Code       | `import <zip>`, `link claude-ai:<uuid> <folder>` so the Project joins the folder's sessions, `export`, then `prepare --for claude-code`.                                                                                                           |
-| Claude Code → claude.ai or the desktop app          | `export --project <folder key>`, fill in HANDOVER.md, then `prepare --for claude-ai` (or `--for claude-desktop`) and upload.                                                                                                                       |
+| Claude Code → claude.ai or the desktop app          | `export --project <folder key>`, fill in the TO FILL sections, then `prepare --for claude-ai` (or `--for claude-desktop`) and upload.                                                                                                              |
 | Desktop app's Code tab                              | It runs Claude Code, so it uses the Claude Code routes.                                                                                                                                                                                            |
 | Desktop app's Chat                                  | Chats are claude.ai conversations: use the claude.ai routes (data export, `import`).                                                                                                                                                               |
 | Desktop app's Cowork                                | Sessions kept on the computer are read automatically (`claude-desktop` in `projects`). Sessions that ran remotely have no local files or export: ask Cowork to write a handover into a file in its folder (or `share` it) and copy its outputs.    |
@@ -170,22 +189,22 @@ Any agent can also connect to agent-handoff over MCP (step 5) and read the hando
 ### Step by step: Claude → Gemini or OpenAI
 
 1. **Export the project** from where the work happened: `agent-handoff projects` lists it, then `agent-handoff export --project <key> --out handoff`. Each project gets its own folder inside `handoff`. If `handoff` holds one project, `prepare` also accepts `handoff` itself.
-2. **Fill in the handover** so the next agent knows what was decided and what's next. Ask the Claude session that did the work: connected to agent-handoff over MCP, it uses the `handover` prompt and writes HANDOVER.md itself. Or write it yourself and run `agent-handoff handover write handoff --file my-handover.md` (the old one is backed up).
+2. **Fill in the handover** so the next agent knows what was decided and what's next. Ask the Claude session that did the work: `agent-handoff handover fill handoff` runs it on the bundle; connected over MCP, it uses the `handover` prompt instead. Or write a file yourself and run `agent-handoff handover write handoff --file decisions.md --as GLOBAL_DECISIONS.md` (the old one is backed up).
 3. **Prepare for the target**, check the output, then:
    - **ChatGPT:** `prepare handoff --for chatgpt --out for-chatgpt`. In ChatGPT, create a project, then ••• → Project settings → Instructions, and paste INSTRUCTIONS.md there. Add the files in `files/` as project files. For a custom GPT, use Configure → Instructions and Knowledge instead.
    - **Codex** (also Cursor and Copilot): `prepare handoff --for codex --out <repo>` shows what will change; add `--apply` to write `.handover/` and a marked block in AGENTS.md. Run `codex` in the repo. Re-running replaces only the block. Commit `.handover/` or add it to `.gitignore`, as you prefer.
    - **Gemini app:** `prepare handoff --for gemini-web --out for-gemini`. At gemini.google.com, open Gem manager → New Gem, paste INSTRUCTIONS.md, add the files in `knowledge/` under Knowledge, and save. For NotebookLM, add them as sources instead.
-   - **Gemini CLI:** `prepare handoff --for gemini-cli --out <repo> --apply` writes `.handover/` and a GEMINI.md block that imports the handover with `@.handover/HANDOVER.md`. Run `gemini` in the repo.
-4. **Start with:** "Read HANDOVER.md, then tell me what is done, what is open and what you would do next." Correct the answer before it starts work.
+   - **Gemini CLI:** `prepare handoff --for gemini-cli --out <repo> --apply` writes `.handover/` and a GEMINI.md block that imports the handover's context, current state and next actions. Run `gemini` in the repo.
+4. **Start with:** "Read the handover, then tell me what is done, what is open and what you would do next." Correct the answer before it starts work.
 5. **Stay connected:** `agent-handoff mcp install --agent codex --agent gemini-cli` shows the change, then add `--apply`; Codex and Gemini CLI can then read Claude's sessions and handovers directly. The ChatGPT and Gemini apps can't read your computer; they connect to the exchange instead (step 6): `share` the updated handover there, or run `prepare` again.
 
 ## Other agents to Claude
 
-| Source                | How                                                                                                                                                                                                                                                                                           |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ChatGPT               | Export your data in ChatGPT (Settings → Data controls), `import <zip>`, optionally `link chatgpt:<key> <folder>`, then `export` and `prepare --for claude-ai` or `--for claude-code`. Project names, instructions and memory are not in the export: copy them by hand into HANDOVER.md.       |
-| Codex CLI, Gemini CLI | Read from their own folders automatically: `projects` lists them next to Claude Code.                                                                                                                                                                                                         |
-| Gemini app (web)      | Best effort: Google Takeout of My Activity → Gemini Apps (JSON or HTML), then `agent-handoff import <zip>`. Conversations are rebuilt from Gemini's links, else from 30-minute gaps; Gems come along when the Gemini product is included. Check the result, or ask Gemini for a summary file. |
+| Source                | How                                                                                                                                                                                                                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ChatGPT               | Export your data in ChatGPT (Settings → Data controls), `import <zip>`, optionally `link chatgpt:<key> <folder>`, then `export` and `prepare --for claude-ai` or `--for claude-code`. Project names, instructions and memory are not in the export: copy them by hand into PROJECT_INSTRUCTIONS.md and PROJECT_MEMORY.md. |
+| Codex CLI, Gemini CLI | Read from their own folders automatically: `projects` lists them next to Claude Code.                                                                                                                                                                                                                                     |
+| Gemini app (web)      | Best effort: Google Takeout of My Activity → Gemini Apps (JSON or HTML), then `agent-handoff import <zip>`. Conversations are rebuilt from Gemini's links, else from 30-minute gaps; Gems come along when the Gemini product is included. Check the result, or ask Gemini for a summary file.                             |
 
 ## Who can reach whom
 

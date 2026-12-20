@@ -1,17 +1,19 @@
 import path from 'node:path';
 // Human-readable output for the terminal. `--json` bypasses all of this.
 
-import type { LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
+import type { HandoverFillPlan, HandoverFillResult, LinkInfo, McpAddResult, PrepareResult } from './commands/index.ts';
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type { MeshyExportResult } from '../core/meshy/export.ts';
 import type { InboxResult } from './commands/exchange.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
+import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
   AgentInfo,
   ExportResult,
   HandoverContent,
+  HandoverImportResult,
   HandoverWriteResult,
   ImportResult,
   McpConfigState,
@@ -130,17 +132,75 @@ export function formatMcpAdd(result: McpAddResult): string {
 
 /** Formats the `handover read` result. */
 export function formatHandover(content: HandoverContent): string {
-  const state = content.isTemplate ? 'HANDOVER.md is still the blank template.' : 'HANDOVER.md is filled in.';
+  const open = content.files.filter((f) => f.toFill);
+  const state = content.toFill
+    ? `${content.toFill} TO FILL section(s) left in ${open.length} file(s): ${open.map((f) => f.file).join(', ')}`
+    : 'Every section is filled in.';
   return [`Bundle: ${content.dir}`, state, '', content.startHere.trim(), '', '---', '', content.handover.trim()].join(
     '\n',
   );
+}
+
+/** Formats the `handover import` result. */
+export function formatHandoverImport(result: HandoverImportResult): string {
+  return [
+    `Bundle: ${result.bundle}`,
+    ...result.taken.map((t) => `  ${t.action.padEnd(9)} ${t.file}`),
+    ...result.skipped.map((s) => `  skipped   ${s.file}: ${s.reason}`),
+    `${result.taken.length} file(s) taken. ${result.toFill} TO FILL section(s) left.`,
+  ].join('\n');
+}
+
+/** Formats `handover request`: the preview, or what was sent and imported. */
+export function formatHandoverRequest(r: HandoverRequestResult): string {
+  const lines: string[] = [];
+  if (r.via === 'exchange') {
+    lines.push(
+      r.applied
+        ? `Posted the ${r.kind} request to channel ${r.channel} (message ${r.messageId}).`
+        : `Would post this ${r.kind} request to channel ${r.channel}. The agent answers with ${r.replyFile}.`,
+    );
+  } else {
+    lines.push(
+      `${r.applied ? 'Ran' : 'Would run'} in ${r.cwd} (read-only, prompt on standard input):`,
+      `  ${r.command} ${r.args?.join(' ')}`,
+    );
+    if (r.applied) {
+      lines.push(`Exit code ${r.exitCode}; ${r.files} file(s) in the reply, saved to ${r.replySaved}.`);
+      if (r.imported) lines.push(formatHandoverImport(r.imported));
+    }
+  }
+  if (!r.applied) lines.push('', 'Prompt:', '', r.prompt, '');
+  lines.push(r.next);
+  return lines.join('\n');
+}
+
+/** Formats what `handover fill` is about to run (or would run, with --dry-run). */
+export function formatFillPlan(plan: HandoverFillPlan, dryRun: boolean): string {
+  const mb = (plan.transcriptBytes / 1024 / 1024).toFixed(1);
+  const shown = plan.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
+  return [
+    `${dryRun ? 'Would run' : 'Running'} in ${plan.dir}:`,
+    `  ${plan.command} ${shown}`,
+    `It reads ${plan.sessions} transcript(s) (${mb} MB) and fills ${plan.toFill} TO FILL section(s) in ${plan.threads} thread handover(s) and the project files.`,
+    'This uses your own sign-in and plan, can take a long time, and edits only files inside the bundle.',
+    ...(dryRun ? ['', 'Prompt (written to FILL_INSTRUCTIONS.md in the bundle while it runs):', '', plan.prompt] : []),
+  ].join('\n');
+}
+
+/** Formats the `handover fill` result. */
+export function formatHandoverFill(result: HandoverFillResult): string {
+  return [
+    `${result.plan.command} finished with exit code ${result.exitCode}.`,
+    `TO FILL sections: ${result.toFillBefore} before, ${result.toFillAfter} now. See MIGRATION_VERIFICATION.md in the bundle.`,
+  ].join('\n');
 }
 
 /** Formats the `handover write` result. */
 export function formatHandoverWrite(result: HandoverWriteResult): string {
   const redacted = Object.values(result.redactions).reduce((a, b) => a + b, 0);
   return [
-    `Wrote ${result.file}`,
+    `Wrote ${result.file}. ${result.toFill} TO FILL section(s) left in the bundle.`,
     ...(result.backup ? [`Previous version kept as ${result.backup}`] : []),
     ...(redacted ? [`Redacted ${redacted} likely secret(s).`] : []),
   ].join('\n');
@@ -208,7 +268,7 @@ export function formatMeshyTasks(tasks: MeshyTaskSummary[]): string {
 /** Formats the `prepare` result. */
 export function formatPrepare(result: PrepareResult): string {
   const warning = result.handoverIsTemplate
-    ? ['Note: HANDOVER.md is still the blank template. Fill it in first for the best start.']
+    ? ['Note: the handover still has TO FILL sections. Fill them first for the best start (handover fill).']
     : [];
   if (result.kind === 'upload') {
     return [

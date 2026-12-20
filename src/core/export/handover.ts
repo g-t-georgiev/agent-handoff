@@ -1,24 +1,31 @@
-// Reads and fills in the HANDOVER.md of a bundle that `exportBundle` wrote.
+// Reads a bundle that `exportBundle` wrote, and writes its handover files.
 // Both refuse folders that are not agent-handoff bundles, so an agent calling
 // them over MCP cannot use them to read or write arbitrary files.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { redact } from '../redact.ts';
+import { refreshBundle, toFillCounts } from './bundle-index.ts';
+import { knownName } from './handover-import.ts';
+import { countToFill, PROJECT_DIR, PROJECT_FILES } from './layout.ts';
 
 /** The parts of a bundle an agent reads to pick up a project. */
 export interface HandoverContent {
   dir: string;
+  /** PROJECT_HANDOVER/START_HERE.md. */
   startHere: string;
+  /** Every file of PROJECT_HANDOVER/ after START_HERE, in reading order, joined into one Markdown text. */
   handover: string;
-  /** Whether HANDOVER.md still holds the blank template. */
+  /** Files of PROJECT_HANDOVER/ and THREAD_HANDOVER/ with how many TO FILL sections each still has. */
+  files: Array<{ file: string; toFill: number }>;
+  /** TO FILL sections left in the whole bundle. */
+  toFill: number;
+  /** Whether any TO FILL section is left. */
   isTemplate: boolean;
 }
 
 /** Thrown when a folder is not an agent-handoff bundle. */
 export class NotABundleError extends Error {}
-
-const TEMPLATE_MARKER = '> Fill this in by asking an agent';
 
 async function isBundle(dir: string): Promise<boolean> {
   try {
@@ -35,7 +42,7 @@ async function isBundle(dir: string): Promise<boolean> {
  * Resolves a bundle folder. `export` writes one bundle per project inside its
  * --out folder, so that folder is accepted too when it holds exactly one.
  */
-async function bundleDir(dir: string): Promise<string> {
+export async function bundleDir(dir: string): Promise<string> {
   const resolved = path.resolve(dir);
   if (await isBundle(resolved)) return resolved;
   const entries = await fs.readdir(resolved, { withFileTypes: true }).catch(() => []);
@@ -54,36 +61,74 @@ async function bundleDir(dir: string): Promise<string> {
   throw new NotABundleError(`${resolved} is not an agent-handoff bundle (no manifest.json from agent-handoff)`);
 }
 
-/** Reads START_HERE.md and HANDOVER.md from a bundle. */
+/** Reads the PROJECT_HANDOVER files of a bundle. */
 export async function readHandover(dir: string): Promise<HandoverContent> {
   const root = await bundleDir(dir);
-  const read = (name: string) => fs.readFile(path.join(root, name), 'utf8').catch(() => '');
-  const [startHere, handover] = await Promise.all([read('START_HERE.md'), read('HANDOVER.md')]);
-  return { dir: root, startHere, handover, isTemplate: handover.includes(TEMPLATE_MARKER) };
+  const read = (rel: string) => fs.readFile(path.join(root, ...rel.split('/')), 'utf8').catch(() => '');
+  const startHere = await read(`${PROJECT_DIR}/START_HERE.md`);
+  const parts: string[] = [];
+  for (const spec of PROJECT_FILES) {
+    if (spec.name === 'START_HERE.md') continue;
+    const text = await read(`${PROJECT_DIR}/${spec.name}`);
+    if (text.trim()) parts.push(text.trim());
+  }
+  const counts = await toFillCounts(root);
+  const files = Object.entries(counts).map(([file, toFill]) => ({ file, toFill }));
+  const toFill = files.reduce((n, f) => n + f.toFill, 0);
+  return { dir: root, startHere, handover: parts.join('\n\n---\n\n'), files, toFill, isTemplate: toFill > 0 };
 }
 
 /** Result of {@link writeHandover}. */
 export interface HandoverWriteResult {
   file: string;
-  /** Where the earlier HANDOVER.md was kept, unless it was the blank template. */
+  /** Where the earlier version was kept, unless it still had TO FILL sections. */
   backup?: string;
   redactions: Record<string, number>;
+  /** TO FILL sections left in the bundle. */
+  toFill: number;
+}
+
+/** Files an agent may write: PROJECT_HANDOVER/<known name> or THREAD_HANDOVER/<slug>.md. */
+export function writableFile(name: string): string | undefined {
+  const clean = name.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  if (!clean.includes('/')) {
+    // A bare name: a PROJECT_HANDOVER file.
+    return knownName(`${PROJECT_DIR}/${clean}`);
+  }
+  return knownName(clean);
 }
 
 /**
- * Replaces a bundle's HANDOVER.md, redacting likely secrets. A filled-in
- * handover is kept as `HANDOVER.<time>.md` first, so nothing an agent wrote is lost.
+ * Writes one handover file of a bundle (PROJECT_HANDOVER/<name> or
+ * THREAD_HANDOVER/<slug>.md), redacting likely secrets. A version without TO
+ * FILL sections is kept as `<name>.<time>.bak` first, so nothing an agent wrote
+ * is lost. Then the bundle's index and verification are brought up to date.
  */
-export async function writeHandover(dir: string, markdown: string, now = new Date()): Promise<HandoverWriteResult> {
+export async function writeHandover(
+  dir: string,
+  fileName: string,
+  markdown: string,
+  now = new Date(),
+): Promise<HandoverWriteResult> {
   const root = await bundleDir(dir);
-  const file = path.join(root, 'HANDOVER.md');
+  const rel = writableFile(fileName);
+  if (!rel) {
+    throw new NotABundleError(
+      `${fileName} is not a handover file. Use one of: ${PROJECT_FILES.filter((f) => f.kind !== 'generated')
+        .map((f) => f.name)
+        .join(', ')}, or THREAD_HANDOVER/<name>.md.`,
+    );
+  }
+  const file = path.join(root, ...rel.split('/'));
   const previous = await fs.readFile(file, 'utf8').catch(() => undefined);
   let backup: string | undefined;
-  if (previous !== undefined && !previous.includes(TEMPLATE_MARKER)) {
-    backup = path.join(root, `HANDOVER.${now.toISOString().replace(/[:.]/g, '-')}.md`);
+  if (previous !== undefined && countToFill(previous) === 0) {
+    backup = `${file}.${now.toISOString().replace(/[:.]/g, '-')}.bak`;
     await fs.writeFile(backup, previous, 'utf8');
   }
   const { text, counts } = redact(markdown);
+  await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, text.endsWith('\n') ? text : `${text}\n`, 'utf8');
-  return { file, ...(backup ? { backup } : {}), redactions: counts };
+  const { toFill } = await refreshBundle(root, now);
+  return { file, ...(backup ? { backup } : {}), redactions: counts, toFill };
 }

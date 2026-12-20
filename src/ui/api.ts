@@ -87,6 +87,12 @@ export const prepareBundle = (input: PrepareInput) => post<PrepareResult>('/api/
 /** Same as `agent-handoff link <key> <folder>`. */
 export const linkProject = (key: string, folder: string) => post<LinkInfo>('/api/link', { key, folder });
 
+/** Same as `agent-handoff prompt coordinator|thread`. */
+export const getPrompt = (kind: 'coordinator' | 'thread', name?: string) =>
+  request<{ kind: string; prompt: string }>(
+    `/api/prompt?kind=${kind}${name ? `&name=${encodeURIComponent(name)}` : ''}`,
+  );
+
 /** Same as `agent-handoff group list`. */
 export const getGroups = () => request<ProjectGroupDefinition[]>('/api/groups');
 

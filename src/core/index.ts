@@ -40,20 +40,34 @@ export {
 } from './groups.ts';
 export { folderKey, linksFile, readLinks, removeLink, setLink } from './links.ts';
 export { resolveEnvironment, type Environment, type EnvironmentOptions } from './env.ts';
+export { exportBundle, renderSessionMarkdown, type ExportOptions, type ExportResult } from './export/bundle.ts';
 export {
-  exportBundle,
-  HANDOVER_SECTIONS,
-  renderSessionMarkdown,
-  type ExportOptions,
-  type ExportResult,
-} from './export/bundle.ts';
-export {
+  bundleDir,
   NotABundleError,
   readHandover,
+  writableFile,
   writeHandover,
   type HandoverContent,
   type HandoverWriteResult,
 } from './export/handover.ts';
+export { refreshBundle, toFillCounts } from './export/bundle-index.ts';
+export { importHandoverFiles, parsePasted, readIncoming, type HandoverImportResult } from './export/handover-import.ts';
+export {
+  BACKUP_DIR,
+  PROJECT_DIR,
+  PROJECT_FILES,
+  THREAD_DIR,
+  THREAD_SECTIONS,
+  TO_FILL,
+  VERIFICATION_FILE,
+} from './export/layout.ts';
+export {
+  coordinatorPrompt,
+  EXCHANGE_REPLY_FILE,
+  fillPrompt,
+  threadPrompt,
+  type PromptDelivery,
+} from './export/prompts.ts';
 export { redact } from './redact.ts';
 export type * from './types.ts';
 export {

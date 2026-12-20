@@ -35,6 +35,7 @@ import {
   groupDeleteCommand,
   groupRemoveCommand,
   groupsCommand,
+  promptCommand,
   type GroupInput,
   mcpAddCommand,
   mcpInstallCommand,
@@ -149,6 +150,10 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
         return json(await linkCommand(env, await readJson<LinkInput>(request)));
       }
       if (request.method === 'GET' && route === 'groups') return json(await groupsCommand(env));
+      if (request.method === 'GET' && route === 'prompt') {
+        const query = new URL(request.url).searchParams;
+        return json(promptCommand(query.get('kind') ?? undefined, query.get('name') ?? undefined));
+      }
       if (request.method === 'POST' && route === 'group/add') {
         return json(await groupAddCommand(env, await readJson<GroupInput>(request)));
       }
