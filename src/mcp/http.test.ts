@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { resolveEnvironment, type Environment } from '../core/index.ts';
+import { Identities } from '../core/exchange/identities.ts';
 import { createHttpMcpHandler, type HttpServerOptions } from './http.ts';
 import type { ApprovalRequest } from './oauth.ts';
 
@@ -119,6 +120,58 @@ async function mcpClient(h: Handler, token: string) {
   await client.connect(transport);
   return client;
 }
+
+const text = (result: unknown) => JSON.stringify(result);
+
+describe('agent identities over mcp serve --http', () => {
+  it('lets an identity key in, only to its channels, under its own name', async () => {
+    const h = make();
+    const { key } = await new Identities(env).add('Codex', { channels: ['game'], key: true });
+    const client = await mcpClient(h, key!);
+    await client.callTool({ name: 'post_message', arguments: { channel: 'docs', text: 'x' } });
+    const posted = await client.callTool({ name: 'post_message', arguments: { channel: 'game', text: 'hello' } });
+    expect(text(posted)).toContain('\\"from\\": \\"Codex\\"');
+    const refused = await client.callTool({ name: 'read_messages', arguments: { channel: 'docs' } });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toContain('No access to channel docs');
+    const put = await client.callTool({ name: 'put_file', arguments: { channel: 'docs', name: 'a.md', text: 'x' } });
+    expect(put.isError).toBe(true);
+    await fs.mkdir(path.join(dataDir, 'exchange', 'docs'), { recursive: true });
+    const channels = await client.callTool({ name: 'list_channels', arguments: {} });
+    expect(text(channels)).toContain('game');
+    expect(text(channels)).not.toContain('docs');
+    await client.close();
+    const wrong = await call(h, `${LOCAL}/mcp`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ahk_not-a-key', 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(wrong.status).toBe(401);
+  });
+
+  it('posts as the bound identity, and keeps unbound connectors off identity names', async () => {
+    const h = make();
+    const ids = new Identities(env);
+    await ids.add('Claude', { channels: ['racing-game'] });
+    const { access_token, clientId } = await signIn(h);
+    // Signed in as "Claude" but not bound yet: it may not pose as the identity.
+    let client = await mcpClient(h, access_token);
+    const unbound = await client.callTool({ name: 'post_message', arguments: { channel: 'other', text: 'hi' } });
+    expect(text(unbound)).toContain('Claude (unverified)');
+    await client.close();
+    await ids.bind('Claude', clientId);
+    client = await mcpClient(h, access_token);
+    const bound = await client.callTool({ name: 'post_message', arguments: { channel: 'racing-game', text: 'hi' } });
+    expect(text(bound)).toContain('\\"from\\": \\"Claude\\"');
+    expect((await client.callTool({ name: 'list_files', arguments: { channel: 'other' } })).isError).toBe(true);
+    await client.close();
+    await ids.bind('Claude', clientId, true);
+    await ids.setUnbound('none');
+    client = await mcpClient(h, access_token);
+    expect((await client.callTool({ name: 'list_files', arguments: { channel: 'other' } })).isError).toBe(true);
+    await client.close();
+  });
+});
 
 describe('mcp serve --http', () => {
   it('asks for sign-in with the metadata claude.ai and ChatGPT discover', async () => {

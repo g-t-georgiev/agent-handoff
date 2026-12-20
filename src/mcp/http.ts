@@ -9,8 +9,10 @@
 //      URL given with --public-url; browsers on other sites are refused, which
 //      also blocks DNS rebinding.
 //   2. Rate limits per client and for the sign-in routes.
-//   3. Bearer tokens on /mcp: OAuth (oauth.ts) or a static token from the
-//      AGENT_HANDOFF_MCP_TOKEN environment variable.
+//   3. Bearer tokens on /mcp: OAuth (oauth.ts), an agent identity's own key
+//      (core/exchange/identities.ts), or a static token from the
+//      AGENT_HANDOFF_MCP_TOKEN environment variable. An identity, or a
+//      connector bound to one, reaches only its channels.
 //   4. Only the exchange tools (core/exchange): messages and files in their
 //      own folder. Nothing that reads this computer; text going out redacted.
 //   5. Every request logged locally (method, path, status, client, tool; never
@@ -21,6 +23,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { Environment } from '../core/index.ts';
+import { ALL_CHANNELS, Identities, KEY_PREFIX, type Caller } from '../core/exchange/identities.ts';
 import { OAuthServer, type ApprovalRequest } from './oauth.ts';
 import { createHandoffMcpServer } from './server.ts';
 
@@ -127,22 +130,34 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
       headers: { 'content-type': 'application/json', ...headers },
     });
 
-  async function authenticate(request: Request): Promise<{ clientId: string; clientName: string } | undefined> {
+  const identities = new Identities(options.env);
+
+  /**
+   * Who sent the request: an agent identity (its own key, or a connector bound
+   * to it), a signed-in connector under its own name, or the static token.
+   */
+  async function authenticate(request: Request): Promise<{ clientId: string; caller: Caller } | undefined> {
     const header = request.headers.get('authorization') ?? '';
     if (!header.startsWith('Bearer ')) return undefined;
     const presented = header.slice(7).trim();
     if (!presented) return undefined;
     if (staticHash && timingSafeEqual(sha256(presented), staticHash)) {
-      return { clientId: 'static-token', clientName: 'token client' };
+      return { clientId: 'static-token', caller: { name: 'token client', channels: [ALL_CHANNELS] } };
+    }
+    if (presented.startsWith(KEY_PREFIX)) {
+      const caller = await identities.byKey(presented);
+      return caller ? { clientId: `identity:${caller.name}`, caller } : undefined;
     }
     const info = await oauth.verify(presented);
-    return info ? { clientId: info.clientId, clientName: info.clientName } : undefined;
+    return info
+      ? { clientId: info.clientId, caller: await identities.byClient(info.clientId, info.clientName) }
+      : undefined;
   }
 
   async function serveMcp(
     request: Request,
     clientId: string,
-    clientName: string,
+    caller: Caller,
   ): Promise<{ response: Response; tool?: string }> {
     let body: unknown;
     let tool: string | undefined;
@@ -160,7 +175,8 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
     // Stateless: a new server and transport per request, as the SDK recommends without sessions.
     const server = createHandoffMcpServer(options.env, options.version, options.cwd, {
       mode: 'remote',
-      from: clientName,
+      from: caller.name,
+      channels: caller.channels,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);
@@ -206,7 +222,7 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
             clientId = who.clientId;
             const wait = mcpLimit.take(who.clientId);
             if (wait) return plain(429, 'Too many requests.', { 'retry-after': String(wait) });
-            const served = await serveMcp(request, who.clientId, who.clientName);
+            const served = await serveMcp(request, who.clientId, who.caller);
             tool = served.tool;
             return served.response;
           }

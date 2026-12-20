@@ -13,7 +13,7 @@ Version 0.3.0 ([release](https://github.com/g-t-georgiev/agent-handoff/releases/
 3. **Bridge.** Wire installed agents together over MCP, and give claude.ai, ChatGPT and the Gemini app a message and file exchange over an encrypted tunnel (`tunnel`).
 4. **Meshy.** Export, create and move Meshy models between accounts.
 
-In progress: a collaboration mode, where agents work together through the exchange. The task board, versioned files and addressed messages are in; per-agent identities with channel access and a runner that wakes CLI agents come next. Copilot CLI waits for a documented format.
+In progress: a collaboration mode, where agents work together through the exchange. The task board, versioned files, addressed messages and per-agent identities with channel access are in; a runner that wakes CLI agents comes next. Copilot CLI waits for a documented format.
 
 ## Architecture
 
@@ -398,6 +398,8 @@ agent-handoff share docs\specs.md --channel racing-game          # text redacted
 agent-handoff inbox racing-game                                  # replies, files and open tasks
 agent-handoff task post racing-game "Texture the car" --to Claude
 agent-handoff task list racing-game
+agent-handoff identity add Codex --channels racing-game --key    # a named agent, fenced into its channels
+agent-handoff mcp clients                                        # connectors that signed in, to bind to an identity
 ```
 
 Add the printed URL as a custom connector in claude.ai or ChatGPT, and type the code the terminal shows on the sign-in page. Remote agents get only the exchange: messages and the files you share. They can't read sessions or any other file. See the guide's "Live link" section.
