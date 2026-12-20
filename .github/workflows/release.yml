@@ -21,6 +21,8 @@ jobs:
       - run: bun run check
       - run: bun run test
       - run: bun run compile:all
+        env:
+          AGENT_HANDOFF_BIN_DIR: dist/bin # the paths below expect it here
       - run: bun run smoke:binary dist/bin/agent-handoff-linux-x64
       - name: Upload to the release
         env:
