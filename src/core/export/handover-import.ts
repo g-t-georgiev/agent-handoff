@@ -10,7 +10,7 @@ import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { redact } from '../redact.ts';
 import { refreshBundle } from './bundle-index.ts';
-import { countToFill, NOTES_FILE, PROJECT_DIR, PROJECT_FILES, THREAD_DIR } from './layout.ts';
+import { countToFill, NOTES_FILE, PROJECT_DIR, PROJECT_FILES, REPO_DIR, REPO_FILES, THREAD_DIR } from './layout.ts';
 
 /** One file found in the input. */
 export interface IncomingFile {
@@ -31,6 +31,8 @@ export interface HandoverImportResult {
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_FILES = 500;
 const THREAD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.md$/;
+const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const REPO_NAMES = new Set(REPO_FILES.map((f) => f.name));
 /** START_HERE.md and THREAD_HANDOVERS.md are the tool's own indexes; they are rewritten, never imported. */
 const PROJECT_NAMES = new Set(
   PROJECT_FILES.map((f) => f.name).filter((n) => n !== 'START_HERE.md' && n !== 'THREAD_HANDOVERS.md'),
@@ -40,6 +42,11 @@ const PROJECT_NAMES = new Set(
 export function knownName(raw: string): string | undefined {
   const parts = raw.replace(/\\/g, '/').split('/').filter(Boolean);
   if (parts.at(-1) === NOTES_FILE) return NOTES_FILE;
+  // PROJECT_HANDOVER/REPOS/<repo>/<file>
+  const [top, repos, repo, file] = parts.slice(-4);
+  if (top === PROJECT_DIR && repos === REPO_DIR && repo && REPO_NAME.test(repo) && REPO_NAMES.has(file ?? '')) {
+    return `${PROJECT_DIR}/${REPO_DIR}/${repo}/${file}`;
+  }
   const [dir, name] = parts.slice(-2);
   if (!dir || !name) return undefined;
   if (dir === PROJECT_DIR && PROJECT_NAMES.has(name)) return `${PROJECT_DIR}/${name}`;
@@ -83,8 +90,12 @@ async function readDir(dir: string): Promise<Array<{ path: string; text: string 
         });
       }
     }
-    for (const sub of [PROJECT_DIR, THREAD_DIR]) {
-      const folder = path.join(root, sub);
+    const repoSubs = (await fs.readdir(path.join(root, PROJECT_DIR, REPO_DIR), { withFileTypes: true }).catch(() => []))
+      .filter((e) => e.isDirectory() && REPO_NAME.test(e.name))
+      .map((e) => `${PROJECT_DIR}/${REPO_DIR}/${e.name}`)
+      .sort();
+    for (const sub of [PROJECT_DIR, ...repoSubs, THREAD_DIR]) {
+      const folder = path.join(root, ...sub.split('/'));
       for (const name of (await fs.readdir(folder).catch(() => [] as string[])).sort()) {
         const file = path.join(folder, name);
         const stat = await fs.stat(file).catch(() => undefined);

@@ -5,9 +5,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { redact } from '../redact.ts';
-import { refreshBundle, toFillCounts } from './bundle-index.ts';
+import { refreshBundle, repoFolders, toFillCounts } from './bundle-index.ts';
 import { knownName } from './handover-import.ts';
-import { countToFill, PROJECT_DIR, PROJECT_FILES } from './layout.ts';
+import { countToFill, PROJECT_DIR, PROJECT_FILES, REPO_DIR, REPO_FILES } from './layout.ts';
 
 /** The parts of a bundle an agent reads to pick up a project. */
 export interface HandoverContent {
@@ -72,6 +72,13 @@ export async function readHandover(dir: string): Promise<HandoverContent> {
     const text = await read(`${PROJECT_DIR}/${spec.name}`);
     if (text.trim()) parts.push(text.trim());
   }
+  // A project that spans several repositories: each REPOS/<repo>/ folder after the project files.
+  for (const repo of await repoFolders(root)) {
+    for (const spec of REPO_FILES) {
+      const text = await read(`${PROJECT_DIR}/${REPO_DIR}/${repo}/${spec.name}`);
+      if (text.trim()) parts.push(text.trim());
+    }
+  }
   const counts = await toFillCounts(root);
   const files = Object.entries(counts).map(([file, toFill]) => ({ file, toFill }));
   const toFill = files.reduce((n, f) => n + f.toFill, 0);
@@ -88,7 +95,7 @@ export interface HandoverWriteResult {
   toFill: number;
 }
 
-/** Files an agent may write: PROJECT_HANDOVER/<known name> or THREAD_HANDOVER/<slug>.md. */
+/** Files an agent may write: PROJECT_HANDOVER/<known name>, PROJECT_HANDOVER/REPOS/<repo>/<known name> or THREAD_HANDOVER/<slug>.md. */
 export function writableFile(name: string): string | undefined {
   const clean = name.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   if (!clean.includes('/')) {
@@ -116,7 +123,9 @@ export async function writeHandover(
     throw new NotABundleError(
       `${fileName} is not a handover file. Use one of: ${PROJECT_FILES.filter((f) => f.kind !== 'generated')
         .map((f) => f.name)
-        .join(', ')}, or THREAD_HANDOVER/<name>.md.`,
+        .join(', ')}, PROJECT_HANDOVER/${REPO_DIR}/<repo>/<${REPO_FILES.filter((f) => f.kind !== 'generated')
+        .map((f) => f.name)
+        .join('|')}>, or THREAD_HANDOVER/<name>.md.`,
     );
   }
   const file = path.join(root, ...rel.split('/'));

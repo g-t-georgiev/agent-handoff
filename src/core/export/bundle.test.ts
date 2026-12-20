@@ -50,6 +50,7 @@ describe('exportBundle', () => {
         'PROJECT_ARCHITECTURE',
         'PROJECT_INSTRUCTIONS',
         'PROJECT_MEMORY',
+        'REFERENCES',
         'START_HERE',
         'THREAD_HANDOVERS',
         'THREAD_REGISTRY',

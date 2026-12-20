@@ -12,19 +12,27 @@ import { redact } from '../redact.ts';
 import { type CarriedFile, projectConfigFiles, readConfigFile, redactJsonl, userConfigFiles } from './claude-extras.ts';
 import type { ProjectGroup, SessionDetail } from '../types.ts';
 import { refreshBundle } from './bundle-index.ts';
-import { readGitState, renderGitState } from './git-state.ts';
+import { readGitState, renderGitState, type GitState } from './git-state.ts';
+import { collectPlaces, isSplit } from './places.ts';
 import { importHandoverFiles, readIncoming } from './handover-import.ts';
 import {
   BACKUP_DIR,
   PROJECT_DIR,
-  PROJECT_FILES,
   renderInstructions,
   renderMasterContext,
   renderMemory,
+  renderReferences,
+  renderRepoContext,
   renderThreadHandover,
   renderThreadRegistry,
   renderToFill,
+  REPO_DIR,
+  REPO_FILES,
+  repoScope,
   THREAD_DIR,
+  topFiles,
+  topScope,
+  type GitLine,
   THREAD_MIN_MESSAGES,
   VERIFICATION_FILE,
   type SessionEntry,
@@ -142,11 +150,10 @@ const INSTRUCTION_FILES = ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md', 'GEMIN
 const INSTRUCTION_MAX = 256 * 1024;
 
 async function findInstructions(
-  project: ProjectGroup,
+  folders: string[],
   scrub: (text: string) => string,
   webInstructions: Array<{ name: string; text: string }>,
 ): Promise<Array<{ source: string; text: string }>> {
-  const folders = project.folders?.map((f) => f.path) ?? (project.path ? [project.path] : []);
   const found: Array<{ source: string; text: string }> = [];
   for (const folder of folders) {
     for (const rel of INSTRUCTION_FILES) {
@@ -159,6 +166,14 @@ async function findInstructions(
   for (const note of webInstructions) found.push({ source: note.name, text: note.text });
   return found;
 }
+
+/** Claude Code keeps a folder's memory under projects/<its path with every other character as ->/. */
+const encodedFolder = (folder: string) => folder.replace(/[^A-Za-z0-9]/g, '-').toLowerCase();
+const noteBelongsTo = (notePath: string, folder: string) =>
+  notePath
+    .replace(/\\/g, '/')
+    .toLowerCase()
+    .includes(`/${encodedFolder(folder)}/`);
 
 /** Exports the chosen projects (or sessions) as handover bundles. */
 export async function exportBundle(env: Environment, options: ExportOptions): Promise<ExportResult> {
@@ -203,8 +218,15 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
       written.push(rel);
     };
 
-    // Transcripts and thread handovers.
+    // Git state of the project's folders first: their remotes name the REPOS/ folders.
+    const gitFolders = project.folders ?? (project.path ? [{ path: project.path }] : []);
+    const gitStates: GitState[] = [];
+    for (const f of gitFolders) gitStates.push(await readGitState(f.path, 'role' in f ? f.role : undefined));
+    const remotes = new Map(gitStates.map((g) => [g.folder, g.remote]));
+
+    // Transcripts; thread handovers once the places each session touched are known.
     const sessionEntries: SessionEntry[] = [];
+    const details: SessionDetail[] = [];
     for (const summary of project.sessions) {
       if (sessionFilter && !sessionFilter.has(summary.id)) continue;
       const session = await readSession(env, summary.id);
@@ -224,18 +246,23 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
         ...(session.updatedAt ? { updatedAt: session.updatedAt } : {}),
         messageCount: session.messageCount,
       };
-      if (session.messageCount >= THREAD_MIN_MESSAGES) {
-        entry.thread = `${THREAD_DIR}/${base}`;
-        await put(entry.thread, renderThreadHandover(project, entry), true);
-      }
+      if (session.messageCount >= THREAD_MIN_MESSAGES) entry.thread = `${THREAD_DIR}/${base}`;
       sessionEntries.push(entry);
+      details.push(session);
+    }
+    const places = await collectPlaces(env, project, details, remotes);
+    const split = isSplit(places.project);
+    for (const entry of sessionEntries) {
+      const touched = places.bySession.get(entry.id)?.places;
+      if (touched?.length) entry.places = touched;
+      if (entry.thread) await put(entry.thread, renderThreadHandover(project, entry), true);
     }
 
     // Notes, as backups and as PROJECT_MEMORY.md.
     const noteFiles: string[] = [];
-    const memory: Array<{ name: string; file: string; text: string }> = [];
+    const memory: Array<{ name: string; file: string; text: string; source?: string }> = [];
     const webInstructions: Array<{ name: string; text: string }> = [];
-    const addNote = async (name: string, content: string) => {
+    const addNote = async (name: string, content: string, source?: string) => {
       const base = slugify(name.replace(/\.md$/i, ''), 'note');
       let file = `${BACKUP_DIR}/notes/${base}.md`;
       for (let i = 2; noteFiles.includes(file); i++) file = `${BACKUP_DIR}/notes/${base}-${i}.md`;
@@ -243,9 +270,9 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
       await put(file, text);
       noteFiles.push(file);
       if (base === 'claude-ai-instructions') webInstructions.push({ name: 'claude.ai Project instructions', text });
-      else memory.push({ name, file, text });
+      else memory.push({ name, file, text, ...(source ? { source } : {}) });
     };
-    for (const note of project.notes) await addNote(note.name, note.content);
+    for (const note of project.notes) await addNote(note.name, note.content, note.path);
     const accountMemory = options.includeAccountMemory ? await readClaudeAiAccountMemory(env) : undefined;
     if (accountMemory) await addNote('claude-ai-account-memory', accountMemory);
 
@@ -265,22 +292,66 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
     written.push(...config.project, ...config.user);
 
     // PROJECT_HANDOVER/: generated files are rewritten, TO FILL files kept if they exist.
+    // With two or more repositories worked in, what belongs to one goes to REPOS/<repo>/.
     const p = (name: string) => `${PROJECT_DIR}/${name}`;
+    const repoPlaces = split ? places.project.filter((pl) => pl.repoFolder) : [];
+    const inRepo = (source?: string) => (source ? repoPlaces.find((pl) => noteBelongsTo(source, pl.path)) : undefined);
+    const top = topScope(project, split);
     await put(p('MASTER_CONTEXT.md'), renderMasterContext(project, sessionEntries), true);
     await put(
       p('PROJECT_INSTRUCTIONS.md'),
-      renderInstructions(project, await findInstructions(project, scrub, webInstructions)),
+      renderInstructions(
+        project,
+        await findInstructions(split ? [] : gitFolders.map((f) => f.path), scrub, webInstructions),
+        top,
+      ),
     );
-    await put(p('PROJECT_MEMORY.md'), renderMemory(project, memory));
+    await put(
+      p('PROJECT_MEMORY.md'),
+      renderMemory(project, split ? memory.filter((m) => !inRepo(m.source)) : memory, top),
+    );
     await put(p('THREAD_REGISTRY.md'), renderThreadRegistry(project, sessionEntries));
-    const gitFolders = project.folders ?? (project.path ? [{ path: project.path }] : []);
-    const gitStates = [];
-    for (const f of gitFolders) gitStates.push(await readGitState(f.path, 'role' in f ? f.role : undefined));
-    await put(p('GIT_STATE.md'), renderGitState(project.name, gitStates, generatedAt));
-    for (const spec of PROJECT_FILES) {
+    if (!split) await put(p('GIT_STATE.md'), renderGitState(project.name, gitStates, generatedAt));
+    // A bundle that became split keeps no stale top-level Git state (it is generated, so nothing is lost).
+    else await fs.rm(path.join(projectDir, PROJECT_DIR, 'GIT_STATE.md'), { force: true });
+    for (const spec of topFiles(split)) {
       if (spec.kind === 'to-fill') await put(p(spec.name), renderToFill(spec, project), true);
     }
 
+    for (const place of repoPlaces) {
+      const r = (name: string) => `${PROJECT_DIR}/${REPO_DIR}/${place.name}/${name}`;
+      const scope = repoScope(project, place.name);
+      const state = gitStates.find((g) => g.folder === place.path);
+      const threads = sessionEntries.filter((s) => s.thread && s.places?.some((x) => x.name === place.name)).length;
+      await put(
+        r('REPO_CONTEXT.md'),
+        renderRepoContext(project, place, { ...(state?.remote ? { remote: state.remote } : {}), threads }),
+        true,
+      );
+      await put(
+        r('INSTRUCTIONS.md'),
+        renderInstructions(project, await findInstructions([place.path], scrub, []), scope),
+      );
+      await put(
+        r('MEMORY.md'),
+        renderMemory(
+          project,
+          memory.filter((m) => inRepo(m.source) === place),
+          scope,
+        ),
+      );
+      await put(r('GIT_STATE.md'), renderGitState(scope.subject, state ? [state] : [], generatedAt));
+      for (const spec of REPO_FILES) {
+        if (spec.kind === 'to-fill') await put(r(spec.name), renderToFill(spec, project, [], scope.subject), true);
+      }
+    }
+
+    // REFERENCES.md, with the Git line of each repository only read or history only.
+    const gitLines = new Map<string, GitLine>(gitStates.map((g) => [g.folder, g]));
+    for (const o of places.outside) {
+      if (o.kind === 'repository') gitLines.set(o.path, await readGitState(o.path));
+    }
+    await put(p('REFERENCES.md'), renderReferences(project, places.project, places.outside, gitLines, generatedAt));
     const manifest = {
       manifestVersion: MANIFEST_VERSION,
       generator: 'agent-handoff',
@@ -295,6 +366,15 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
         ...(project.linked?.length ? { linked: project.linked } : {}),
         ...(project.folders?.length ? { folders: project.folders } : {}),
       },
+      split,
+      repos: places.project.map((pl) => ({
+        name: pl.name,
+        path: pl.path,
+        ...(pl.role ? { role: pl.role } : {}),
+        usage: pl.usage,
+        folder: pl.repoFolder && split ? `${PROJECT_DIR}/${REPO_DIR}/${pl.name}` : undefined,
+      })),
+      outside: places.outside,
       sessions: sessionEntries,
       notes: noteFiles,
       gitFolders: gitStates.map((g) => ({ folder: g.folder, ...(g.error ? { error: g.error } : {}) })),
