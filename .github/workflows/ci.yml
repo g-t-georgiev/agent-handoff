@@ -38,4 +38,6 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run compile
+        env:
+          AGENT_HANDOFF_BIN_DIR: dist/bin # the paths below expect it here
       - run: bun run smoke:binary dist/bin/agent-handoff${{ runner.os == 'Windows' && '.exe' || '' }}
