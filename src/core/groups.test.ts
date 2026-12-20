@@ -77,6 +77,10 @@ describe('groups file', () => {
       role: 'reference/deprecated',
     });
     expect(parseGroupFolder('C:\\a=b\\c')).toEqual({ path: 'C:\\a=b\\c' });
+    expect(parseGroupFolder('C:\\code\\old=reference/deprecated')).toEqual({
+      path: 'C:\\code\\old',
+      role: 'reference/deprecated',
+    });
   });
 });
 
