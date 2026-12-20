@@ -4,6 +4,10 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- `bun run compile` writes to the folder in `AGENT_HANDOFF_BIN_DIR`, read from the environment or the repo's `.env` (see `.env.example`), and still defaults to `dist/bin`. A copy that agents are running is moved aside to `.old` instead of failing the build on Windows. `/bin/` is ignored by Git.
+
 ## [0.3.0] - 2026-12-20
 
 ### Changed
