@@ -6,12 +6,16 @@
 // user publishes them with `agent-handoff share`.
 //
 //   <channel>/messages.jsonl   one JSON object per line: messages and acks
-//   <channel>/files/<name>     files put into the channel
+//   <channel>/tasks.jsonl      the task board (core/exchange/tasks.ts)
+//   <channel>/files/<name>     files put into the channel: version 1 of a name
+//   <channel>/files/<stem>@v<n><ext>   later versions of the same name
 //
 // Every write stays inside the exchange folder: channel and file names are
 // checked against strict patterns, paths are resolved and compared, files are
 // created exclusively (never overwritten, never through a link), and sizes,
-// counts and types are capped. Text going out is redacted.
+// counts and types are capped. Text going out is redacted. Writes to a channel
+// hold a lock file, so the CLI, the local MCP server and `mcp serve --http`
+// (separate processes) never interleave.
 
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -62,15 +66,30 @@ export interface ExchangeMessage {
   from: string;
   text: string;
   replyTo?: number;
+  /** The agent it is addressed to; the local runner wakes that agent. */
+  to?: string;
   /** Who acknowledged it. */
   ackedBy?: string[];
 }
 
 export interface ExchangeFile {
+  /** The file's name; every version shares it. */
   name: string;
   bytes: number;
   type: string;
   time: string;
+  /** Version of this content: 1 for the first put of a name, then 2, 3, ... */
+  version: number;
+  /** How many versions the name has (in listings). */
+  versions?: number;
+}
+
+/** Options of {@link Exchange.post}. */
+export interface PostOptions {
+  /** Id of the message this answers. */
+  replyTo?: number;
+  /** Agent the message is addressed to. */
+  to?: string;
 }
 
 interface MessageLine {
@@ -80,6 +99,7 @@ interface MessageLine {
   from: string;
   text: string;
   replyTo?: number;
+  to?: string;
 }
 interface AckLine {
   kind: 'ack';
@@ -91,6 +111,31 @@ interface AckLine {
 export const exchangeDir = (env: Environment) => path.join(env.dataDir, 'exchange');
 
 const CHANNEL = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$/;
+
+/** Checks an agent name used to address messages and tasks: letters, digits, spaces, dots, dashes, underscores. */
+export function checkAgentName(name: string): string {
+  const trimmed = name.trim();
+  if (!AGENT_NAME.test(trimmed)) {
+    throw new ExchangeError('An agent name is 1 to 60 letters, digits, spaces, dots, dashes or underscores.');
+  }
+  return trimmed;
+}
+
+/** Splits a stored file name into the name it was put as and its version. */
+function parseStored(stored: string): { name: string; version: number } {
+  const match = /^(.+)@v(\d+)(\.[A-Za-z0-9]+)$/.exec(stored);
+  if (!match) return { name: stored, version: 1 };
+  return { name: `${match[1]}${match[3]}`, version: Number(match[2]) };
+}
+
+/** The stored file name of a version. */
+function storedName(name: string, version: number): string {
+  if (version === 1) return name;
+  const ext = path.extname(name);
+  return `${name.slice(0, -ext.length)}@v${version}${ext}`;
+}
 
 /** Checks a channel name: lowercase letters, digits and dashes, up to 40 characters. */
 export function checkChannel(channel: string): string {
@@ -149,13 +194,51 @@ async function noLinks(root: string, target: string): Promise<void> {
   }
 }
 
-/** Serialises writes per channel within this process. */
+/** A lock file older than this belongs to a process that died; it is taken over. */
+const STALE_LOCK_MS = 30_000;
+const LOCK_WAIT_MS = 10_000;
+
+/**
+ * Holds `.<channel>.lock` in the exchange folder while `run` runs, so separate processes (the CLI, the
+ * local MCP server, `mcp serve --http`, the runner) take turns. Created with
+ * 'wx', so only one process can hold it.
+ */
+async function fileLocked<T>(dir: string, run: () => Promise<T>): Promise<T> {
+  // Beside the channel, not in it: creating the channel folder here would skip the channel limit.
+  await fs.mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
+  const lock = path.join(path.dirname(dir), `.${path.basename(dir)}.lock`);
+  const started = Date.now();
+  for (;;) {
+    try {
+      const handle = await fs.open(lock, 'wx', 0o600);
+      await handle.close();
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      const info = await fs.lstat(lock).catch(() => undefined);
+      if (info && Date.now() - info.mtimeMs > STALE_LOCK_MS) {
+        await fs.rm(lock, { force: true });
+        continue;
+      }
+      if (Date.now() - started > LOCK_WAIT_MS) throw new ExchangeError('The channel is busy; try again.');
+      await new Promise((resolve) => setTimeout(resolve, 20 + Math.random() * 30));
+    }
+  }
+  try {
+    return await run();
+  } finally {
+    await fs.rm(lock, { force: true });
+  }
+}
+
+/** Serialises writes per channel: in this process by a promise chain, across processes by a lock file. */
 const locks = new Map<string, Promise<unknown>>();
-function locked<T>(key: string, run: () => Promise<T>): Promise<T> {
-  const previous = locks.get(key) ?? Promise.resolve();
-  const next = previous.then(run, run);
+function locked<T>(dir: string, run: () => Promise<T>): Promise<T> {
+  const previous = locks.get(dir) ?? Promise.resolve();
+  const guarded = () => fileLocked(dir, run);
+  const next = previous.then(guarded, guarded);
   locks.set(
-    key,
+    dir,
     next.catch(() => {}),
   );
   return next;
@@ -167,11 +250,18 @@ export class Exchange {
     this.root = path.resolve(root);
   }
 
-  private channelDir(channel: string) {
+  /** The folder of a channel (checked; it may not exist yet). */
+  channelDir(channel: string) {
     return inside(this.root, checkChannel(channel));
   }
 
-  private async ensureChannel(channel: string): Promise<string> {
+  /** Runs `run` holding the channel's write lock. For the task board and other writers in core. */
+  withLock<T>(channel: string, run: () => Promise<T>): Promise<T> {
+    return locked(this.channelDir(channel), run);
+  }
+
+  /** Creates the channel if needed and returns its folder. */
+  async ensureChannel(channel: string): Promise<string> {
     const dir = this.channelDir(channel);
     const existing = await fs.stat(dir).catch(() => undefined);
     if (!existing) {
@@ -189,7 +279,7 @@ export class Exchange {
     for (const name of names.sort()) {
       if (!CHANNEL.test(name)) continue;
       const lines = await this.lines(name);
-      const files = await fs.readdir(path.join(this.root, name, 'files')).catch(() => []);
+      const files = await this.files(name);
       out.push({ channel: name, messages: lines.filter((l) => l.kind === 'message').length, files: files.length });
     }
     return out;
@@ -217,11 +307,14 @@ export class Exchange {
     await fs.appendFile(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
   }
 
-  post(channel: string, from: string, text: string, replyTo?: number): Promise<ExchangeMessage> {
-    return locked(this.channelDir(channel), () => this.postNow(channel, from, text, replyTo));
+  /** Posts a message; `to` addresses it to one agent. */
+  post(channel: string, from: string, text: string, options: PostOptions = {}): Promise<ExchangeMessage> {
+    return locked(this.channelDir(channel), () => this.postNow(channel, from, text, options));
   }
 
-  private async postNow(channel: string, from: string, text: string, replyTo?: number): Promise<ExchangeMessage> {
+  private async postNow(channel: string, from: string, text: string, options: PostOptions): Promise<ExchangeMessage> {
+    const { replyTo } = options;
+    const to = options.to === undefined ? undefined : checkAgentName(options.to);
     if (!text.trim()) throw new ExchangeError('The message is empty.');
     if (text.length > EXCHANGE_LIMITS.messageChars) {
       throw new ExchangeError(
@@ -240,6 +333,7 @@ export class Exchange {
       from: from.slice(0, 100),
       text,
       ...(replyTo !== undefined ? { replyTo } : {}),
+      ...(to !== undefined ? { to } : {}),
     };
     await this.append(channel, line);
     const { kind: _kind, ...message } = line;
@@ -260,6 +354,7 @@ export class Exchange {
         from: l.from,
         text: redact(l.text).text,
         ...(l.replyTo !== undefined ? { replyTo: l.replyTo } : {}),
+        ...(l.to !== undefined ? { to: l.to } : {}),
         ...(acks.get(l.id) ? { ackedBy: [...new Set(acks.get(l.id))] } : {}),
       }));
   }
@@ -275,59 +370,89 @@ export class Exchange {
     await this.append(channel, { kind: 'ack', id, by: by.slice(0, 100), time: new Date().toISOString() });
   }
 
-  async files(channel: string): Promise<ExchangeFile[]> {
+  /** Every stored version, oldest first per name. */
+  private async stored(channel: string): Promise<Array<ExchangeFile & { stored: string }>> {
     const dir = path.join(this.channelDir(channel), 'files');
     const names = await fs.readdir(dir).catch(() => [] as string[]);
-    const out: ExchangeFile[] = [];
-    for (const name of names.sort()) {
-      const info = await fs.lstat(path.join(dir, name)).catch(() => undefined);
+    const out: Array<ExchangeFile & { stored: string }> = [];
+    for (const stored of names) {
+      const info = await fs.lstat(path.join(dir, stored)).catch(() => undefined);
       if (!info?.isFile()) continue;
-      out.push({ name, bytes: info.size, type: typeOf(name), time: info.mtime.toISOString() });
+      const { name, version } = parseStored(stored);
+      out.push({ stored, name, version, bytes: info.size, type: typeOf(name), time: info.mtime.toISOString() });
     }
-    return out;
+    return out.sort((a, b) => a.name.localeCompare(b.name) || a.version - b.version);
   }
 
-  /** Puts a file into a channel. An existing name gets a numbered suffix; nothing is overwritten. */
-  put(channel: string, name: string, data: Uint8Array): Promise<ExchangeFile> {
-    return locked(this.channelDir(channel), () => this.putNow(channel, name, data));
+  /** The files in a channel: the latest version of each name, with how many versions it has. */
+  async files(channel: string): Promise<ExchangeFile[]> {
+    const latest = new Map<string, ExchangeFile>();
+    for (const { stored: _stored, ...file } of await this.stored(channel)) {
+      const before = latest.get(file.name);
+      latest.set(file.name, { ...file, versions: (before?.versions ?? 0) + 1 });
+    }
+    return [...latest.values()];
   }
 
-  private async putNow(channel: string, name: string, data: Uint8Array): Promise<ExchangeFile> {
+  /** Every version of one file, oldest first. */
+  async versions(channel: string, name: string): Promise<ExchangeFile[]> {
+    const safe = safeFileName(name);
+    const found = (await this.stored(channel)).filter((f) => f.name === safe).map(({ stored: _s, ...f }) => f);
+    if (!found.length) throw new ExchangeError(`No file ${name} in ${channel}.`);
+    return found;
+  }
+
+  /**
+   * Puts a file into a channel. Putting a name again adds a version; nothing is
+   * overwritten. With `baseVersion` the put succeeds only if that is still the
+   * latest version, so two agents editing the same file notice each other.
+   */
+  put(channel: string, name: string, data: Uint8Array, baseVersion?: number): Promise<ExchangeFile> {
+    return locked(this.channelDir(channel), () => this.putNow(channel, name, data, baseVersion));
+  }
+
+  private async putNow(channel: string, name: string, data: Uint8Array, baseVersion?: number): Promise<ExchangeFile> {
     const safe = safeFileName(name);
     if (data.byteLength > EXCHANGE_LIMITS.fileBytes) {
       throw new ExchangeError(`Files are limited to ${EXCHANGE_LIMITS.fileBytes / 1024 / 1024} MB.`);
     }
     const dir = path.join(await this.ensureChannel(channel), 'files');
-    const existing = await this.files(channel);
+    const existing = await this.stored(channel);
     if (existing.length >= EXCHANGE_LIMITS.filesPerChannel)
       throw new ExchangeError('This channel holds too many files.');
     const used = existing.reduce((sum, f) => sum + f.bytes, 0);
     if (used + data.byteLength > EXCHANGE_LIMITS.channelBytes) throw new ExchangeError('This channel is full.');
-    const ext = path.extname(safe);
-    const stem = safe.slice(0, -ext.length);
-    for (let n = 1; n < 1000; n++) {
-      const candidate = n === 1 ? safe : `${stem}-${n}${ext}`;
-      const target = inside(dir, candidate);
-      try {
-        // 'wx' creates the file or fails; it never follows or replaces an existing entry.
-        await fs.writeFile(target, data, { flag: 'wx', mode: 0o600 });
-        return { name: candidate, bytes: data.byteLength, type: typeOf(candidate), time: new Date().toISOString() };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      }
+    const latest = existing.filter((f) => f.name === safe).reduce((max, f) => Math.max(max, f.version), 0);
+    if (baseVersion !== undefined && baseVersion !== latest) {
+      throw new ExchangeError(
+        latest
+          ? `${safe} is at version ${latest}, not ${baseVersion}: read the latest version and try again.`
+          : `${safe} does not exist yet; put it without a base version.`,
+      );
     }
-    throw new ExchangeError('Too many files with that name.');
+    const version = latest + 1;
+    const target = inside(dir, storedName(safe, version));
+    // 'wx' creates the file or fails; it never follows or replaces an existing entry.
+    await fs.writeFile(target, data, { flag: 'wx', mode: 0o600 });
+    return { name: safe, bytes: data.byteLength, type: typeOf(safe), time: new Date().toISOString(), version };
   }
 
-  /** Reads a file. Text types come back redacted. */
-  async get(channel: string, name: string): Promise<{ file: ExchangeFile; text?: string; data?: Uint8Array }> {
+  /** Reads a file: the latest version, or the one asked for. Text types come back redacted. */
+  async get(
+    channel: string,
+    name: string,
+    version?: number,
+  ): Promise<{ file: ExchangeFile; text?: string; data?: Uint8Array }> {
     const safe = safeFileName(name);
     if (safe !== name) throw new ExchangeError(`No file ${name} in ${channel}.`);
-    const target = inside(path.join(this.channelDir(channel), 'files'), safe);
+    const all = (await this.stored(channel)).filter((f) => f.name === safe);
+    const chosen = version === undefined ? all.at(-1) : all.find((f) => f.version === version);
+    if (!chosen) throw new ExchangeError(`No file ${name}${version ? ` version ${version}` : ''} in ${channel}.`);
+    const target = inside(path.join(this.channelDir(channel), 'files'), chosen.stored);
     await noLinks(this.root, target);
     const info = await fs.lstat(target).catch(() => undefined);
     if (!info?.isFile()) throw new ExchangeError(`No file ${name} in ${channel}.`);
-    const file = { name: safe, bytes: info.size, type: typeOf(safe), time: info.mtime.toISOString() };
+    const { stored: _stored, ...file } = chosen;
     const data = new Uint8Array(await fs.readFile(target));
     if (isTextFile(safe)) return { file, text: redact(new TextDecoder().decode(data)).text };
     return { file, data };

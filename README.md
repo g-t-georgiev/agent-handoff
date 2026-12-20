@@ -13,7 +13,7 @@ Version 0.3.0 ([release](https://github.com/g-t-georgiev/agent-handoff/releases/
 3. **Bridge.** Wire installed agents together over MCP, and give claude.ai, ChatGPT and the Gemini app a message and file exchange over an encrypted tunnel (`tunnel`).
 4. **Meshy.** Export, create and move Meshy models between accounts.
 
-Next: a collaboration mode, where agents work together through the exchange (identities, a task board, versioned files, a runner that wakes CLI agents). Copilot CLI waits for a documented format.
+In progress: a collaboration mode, where agents work together through the exchange. The task board, versioned files and addressed messages are in; per-agent identities with channel access and a runner that wakes CLI agents come next. Copilot CLI waits for a documented format.
 
 ## Architecture
 
@@ -373,13 +373,18 @@ agent-handoff never edits an agent's config on its own. Every change comes from 
 | `request_handover`    | Asks another agent for them (exchange or a local CLI agent); preview, then confirm |
 | `list_channels`       | Exchange channels, with message and file counts                                    |
 | `read_messages`       | A channel's messages (redacted), with who read them                                |
-| `post_message`        | Posts a message to a channel (redacted)                                            |
+| `post_message`        | Posts a message to a channel, optionally addressed `to` one agent                  |
 | `ack_message`         | Marks a message as read by this agent                                              |
-| `list_files`          | Files shared in a channel                                                          |
-| `get_file`            | One shared file (text redacted)                                                    |
-| `put_file`            | Adds a file to a channel; never overwrites                                         |
+| `list_files`          | Files shared in a channel, with their latest version                               |
+| `list_file_versions`  | Every version of one file                                                          |
+| `get_file`            | One shared file, latest or a given version (text redacted)                         |
+| `put_file`            | Adds a file, or a new version of it; `baseVersion` refuses stale edits             |
+| `list_tasks`          | A channel's task board, with states, owners, history and result files              |
+| `post_task`           | Posts a task, optionally for one agent                                             |
+| `claim_task`          | Takes a task; only one agent wins                                                  |
+| `update_task`         | Reports completed (with result files), failed or input-required; reject or cancel  |
 
-Over the live link (`tunnel`), remote agents get only the seven exchange tools.
+Over the live link (`tunnel`), remote agents get only the twelve exchange tools.
 
 The `handover` prompt tells an agent how to fill in a bundle's TO FILL sections. From a terminal, `handover read <dir>` and `handover write <dir> --file <md> --as <file name>` do the same as the last two tools.
 
@@ -390,7 +395,9 @@ winget install --id Tailscale.Tailscale                          # once; open it
 agent-handoff tunnel                                             # prints https://<computer>.<tailnet>.ts.net/mcp
 agent-handoff send racing-game "Model the drift car from specs.md"
 agent-handoff share docs\specs.md --channel racing-game          # text redacted; bundles go in as a zip
-agent-handoff inbox racing-game                                  # replies and files from the agents
+agent-handoff inbox racing-game                                  # replies, files and open tasks
+agent-handoff task post racing-game "Texture the car" --to Claude
+agent-handoff task list racing-game
 ```
 
 Add the printed URL as a custom connector in claude.ai or ChatGPT, and type the code the terminal shows on the sign-in page. Remote agents get only the exchange: messages and the files you share. They can't read sessions or any other file. See the guide's "Live link" section.

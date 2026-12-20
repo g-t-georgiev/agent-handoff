@@ -5,6 +5,7 @@ import type { HandoverFillPlan, HandoverFillResult, LinkInfo, McpAddResult, Prep
 import type { MeshyTaskSummary } from '../core/meshy/client.ts';
 import type { MeshyExportResult } from '../core/meshy/export.ts';
 import type { InboxResult } from './commands/exchange.ts';
+import type { ExchangeTask } from '../core/exchange/tasks.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
@@ -374,11 +375,42 @@ export function formatInbox(result: InboxResult): string {
   }
   const lines = (result.messages ?? []).map(
     (m) =>
-      `#${m.id} ${m.time.slice(0, 16).replace('T', ' ')} ${m.from}${m.replyTo ? ` (re #${m.replyTo})` : ''}${m.ackedBy ? ` [acked by ${m.ackedBy.join(', ')}]` : ''}\n  ${m.text.replace(/\n/g, '\n  ')}`,
+      `#${m.id} ${m.time.slice(0, 16).replace('T', ' ')} ${m.from}${m.to ? ` → ${m.to}` : ''}${m.replyTo ? ` (re #${m.replyTo})` : ''}${m.ackedBy ? ` [acked by ${m.ackedBy.join(', ')}]` : ''}\n  ${m.text.replace(/\n/g, '\n  ')}`,
   );
   if (!lines.length) lines.push('No messages.');
   if (result.files?.length) {
-    lines.push('', 'Files:', ...result.files.map((f) => `  ${f.name} (${(f.bytes / 1024).toFixed(1)} KB)`));
+    lines.push(
+      '',
+      'Files:',
+      ...result.files.map(
+        (f) =>
+          `  ${f.name} (${(f.bytes / 1024).toFixed(1)} KB${(f.versions ?? 1) > 1 ? `, version ${f.version} of ${f.versions}` : ''})`,
+      ),
+    );
+  }
+  if (result.tasks?.length) lines.push('', 'Open tasks:', ...result.tasks.map((t) => `  ${taskLine(t)}`));
+  return lines.join('\n');
+}
+
+const taskLine = (t: ExchangeTask) =>
+  `#${t.id} [${t.state}${t.owner && t.state !== 'submitted' ? `, ${t.owner}` : ''}] ${t.title}${t.to ? ` (for ${t.to})` : ''}`;
+
+/** Formats `agent-handoff task list`. */
+export function formatTasks(tasks: ExchangeTask[]): string {
+  if (!tasks.length) return 'No tasks. Post one with: agent-handoff task post <channel> "<title>"';
+  return tasks.map(taskLine).join('\n');
+}
+
+/** Formats one task with its history. */
+export function formatTask(task: ExchangeTask): string {
+  const lines = [taskLine(task), `  posted by ${task.from} ${task.time.slice(0, 16).replace('T', ' ')}`];
+  if (task.text) lines.push('', `  ${task.text.replace(/\n/g, '\n  ')}`);
+  lines.push('', '  History:');
+  for (const e of task.history) {
+    lines.push(`    ${e.time.slice(0, 16).replace('T', ' ')} ${e.state} by ${e.by}${e.note ? `: ${e.note}` : ''}`);
+  }
+  if (task.files.length) {
+    lines.push('', '  Results:', ...task.files.map((f) => `    ${f.name} (version ${f.version})`));
   }
   return lines.join('\n');
 }

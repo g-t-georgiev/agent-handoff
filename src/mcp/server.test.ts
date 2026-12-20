@@ -38,19 +38,24 @@ describe('agent-handoff MCP server', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'ack_message',
+      'claim_task',
       'export_handover',
       'get_file',
       'get_handover_prompt',
       'list_agents',
       'list_channels',
+      'list_file_versions',
       'list_files',
       'list_projects',
+      'list_tasks',
       'post_message',
+      'post_task',
       'put_file',
       'read_handover',
       'read_messages',
       'read_session',
       'request_handover',
+      'update_task',
       'write_handover',
     ]);
     const prompt = await client.getPrompt({ name: 'handover', arguments: { dir: '/tmp/x' } });

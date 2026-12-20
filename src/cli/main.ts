@@ -72,8 +72,11 @@ import {
   formatSession,
   formatInbox,
   formatTunnelChoices,
+  formatTask,
+  formatTasks,
 } from './format.ts';
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
+import { taskCommand } from './commands/tasks.ts';
 import { tunnelChoices } from './commands/tunnel.ts';
 
 const VERSION = '0.3.0';
@@ -199,10 +202,25 @@ Commands:
   tunnel list            Which tunnel tools are installed, and how to install one
   send <channel> <text>  Post a message to an exchange channel
       --reply-to <id>      As a reply to that message
+      --to <agent>         Address it to one agent
   inbox [channel]        List channels, or a channel's messages and files
       --since <id>         Only newer messages
   share <file or bundle> --channel <name>
-                         Publish a file (text redacted) or a handover bundle (as a zip) to the exchange
+                         Publish a file (text redacted) or a handover bundle (as a zip) to the exchange.
+                         Sharing a name again adds a version; nothing is overwritten
+  task list <channel>    The channel's task board (states as in A2A: submitted, working,
+                         input-required, completed, failed, canceled, rejected)
+      --state <state>      Only tasks in that state
+      --to <agent>         Only tasks meant for that agent
+  task show <channel> <id>          One task with its history and result files
+  task post <channel> <title>       Post a task
+      --to <agent>         Meant for that agent (anyone may claim it otherwise)
+      --text <text>        Details
+  task claim <channel> <id>         Take a task yourself
+  task done <channel> <id>          Mark a task completed
+      --note <text>        A short note
+      --result <file>      A file in the channel holding the result (repeatable)
+  task update <channel> <id> --state <state>   Move a task: reopen (submitted), cancel, and so on
   meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
   meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
       --type <type>        text-to-3d, image-to-3d, remesh, retexture, rig ...
@@ -317,6 +335,11 @@ async function main(argv: string[]): Promise<number> {
         via: { type: 'string' },
         channel: { type: 'string' },
         'reply-to': { type: 'string' },
+        to: { type: 'string' },
+        text: { type: 'string' },
+        note: { type: 'string' },
+        state: { type: 'string' },
+        result: { type: 'string', multiple: true },
         cwd: { type: 'string' },
         bundle: { type: 'string' },
         'allow-redirect-host': { type: 'string', multiple: true },
@@ -703,8 +726,9 @@ async function main(argv: string[]): Promise<number> {
             ...(rest[0] ? { channel: rest[0] } : {}),
             ...(rest.length > 1 ? { text: rest.slice(1).join(' ') } : {}),
             ...(replyTo !== undefined ? { replyTo } : {}),
+            ...(values.to ? { to: values.to } : {}),
           }),
-          (m) => `Posted message ${m.id} to ${rest[0]}.`,
+          (m) => `Posted message ${m.id} to ${rest[0]}${m.to ? ` for ${m.to}` : ''}.`,
         );
         return 0;
       }
@@ -727,10 +751,25 @@ async function main(argv: string[]): Promise<number> {
             ...(values.channel ? { channel: values.channel } : {}),
           }),
           (r) =>
-            `Shared ${r.name} (${(r.bytes / 1024).toFixed(1)} KB) to ${r.channel}` +
+            `Shared ${r.name} (${(r.bytes / 1024).toFixed(1)} KB${r.version > 1 ? `, version ${r.version}` : ''}) to ${r.channel}` +
             (r.redacted ? `, ${r.redacted} likely secret(s) redacted` : '') +
             (r.note ? `. ${r.note}` : '.'),
         );
+        return 0;
+      }
+      case 'task':
+      case 'tasks': {
+        const result = await taskCommand(env, {
+          ...(rest[0] ? { action: rest[0] } : {}),
+          ...(rest[1] ? { channel: rest[1] } : {}),
+          args: rest.slice(2),
+          ...(values.state ? { state: values.state } : {}),
+          ...(values.to ? { to: values.to } : {}),
+          ...(values.text !== undefined ? { text: values.text } : {}),
+          ...(values.note !== undefined ? { note: values.note } : {}),
+          ...(values.result?.length ? { results: values.result } : {}),
+        });
+        print(result, (r) => ('tasks' in r ? formatTasks(r.tasks) : formatTask(r.task)));
         return 0;
       }
       case 'serve': {
