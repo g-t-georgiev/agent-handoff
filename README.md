@@ -52,28 +52,45 @@ agent-handoff also comes as a single executable with the app built in, so it run
 Download it from the [Releases](https://github.com/g-t-georgiev/agent-handoff/releases) page (`agent-handoff-windows-x64.exe`, `-linux-x64`, `-darwin-arm64` or `-darwin-x64`) and check it against `SHA256SUMS`. Or build it from the repo:
 
 ```sh
-bun run compile        # this platform: dist/bin/agent-handoff[.exe]
-bun run compile:all    # every platform: dist/bin/agent-handoff-<platform>[.exe]
+bun run compile        # this platform: <out>/agent-handoff[.exe]
+bun run compile:all    # every platform: <out>/agent-handoff-<platform>[.exe]
 ```
+
+`<out>` is the folder in `AGENT_HANDOFF_BIN_DIR`, or `dist/bin` when that is not set (see [Choosing where `compile` writes](#choosing-where-compile-writes)).
 
 #### 2. Put it in a folder of its own
 
-Rename the file to `agent-handoff` (`agent-handoff.exe` on Windows) and put it in a folder that stays where it is. Any folder works. Two common choices:
+A downloaded binary: rename it to `agent-handoff` (`agent-handoff.exe` on Windows) and put it in a folder that stays where it is, such as `%LOCALAPPDATA%\Programs\agent-handoff\` on Windows or `~/.local/bin/` on macOS and Linux.
 
-- **A per-user programs folder,** such as `%LOCALAPPDATA%\Programs\agent-handoff\` on Windows or `~/.local/bin/` on macOS and Linux.
-- **The `bin/` folder at the root of your clone,** if you build from source. Git ignores it (`/bin/` is in `.gitignore`), so the binary sits next to the code it was built from without being committed. From the repo root:
+A binary you build: let `compile` write it straight into its folder.
 
-  ```sh
-  # macOS and Linux
-  mkdir -p bin && cp dist/bin/agent-handoff bin/
-  ```
+##### Choosing where `compile` writes
 
-  ```powershell
-  # Windows
-  New-Item -ItemType Directory -Force bin; Copy-Item dist\bin\agent-handoff.exe bin\
-  ```
+`bun run compile` writes to the folder named by `AGENT_HANDOFF_BIN_DIR`. A relative path is taken from the repo root. It looks in two places, and the first one set wins:
 
-  `git clean -fdx` deletes ignored files, this folder included. If that happens, build and copy it again.
+1. **The environment,** for one build:
+
+   ```sh
+   AGENT_HANDOFF_BIN_DIR=bin bun run compile                  # macOS and Linux
+   ```
+
+   ```powershell
+   $env:AGENT_HANDOFF_BIN_DIR = 'bin'; bun run compile        # Windows (stays set for that terminal)
+   ```
+
+2. **A `.env` file at the repo root,** for every build. Git ignores it. Start from the example, which points at `bin`:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+   ```env
+   AGENT_HANDOFF_BIN_DIR=bin
+   ```
+
+With neither set, it writes to `dist/bin`, which is build output that the next build replaces.
+
+The `bin/` folder at the root of your clone is a good choice: Git ignores it (`/bin/` is in `.gitignore`), so the binary sits next to the code it was built from without being committed. `git clean -fdx` deletes ignored files, this folder and `.env` included; if that happens, set them up again and rebuild.
 
 #### 3. Add the folder to PATH
 
@@ -90,7 +107,8 @@ Run `agent-handoff mcp install --apply` (or press **Connect** on the app's **Age
 
 #### Updating or moving it
 
-- **Close connected agents before replacing the file.** Each one starts agent-handoff as an MCP server, and Windows locks an executable while it runs, so the copy fails until those agents are closed.
+- **Rebuilding in place:** `bun run compile` replaces the binary even while agents run it. Windows locks a running executable but lets it be renamed, so the build moves the running copy to `agent-handoff.exe.old` and writes the new one. Restart your agents to use the new build; the `.old` file is removed on a later build, once nothing runs it.
+- **Replacing a downloaded binary:** close the agents that run it first. On Windows, the copy fails while the file is in use.
 - **After moving it to another folder,** update PATH, run `agent-handoff mcp install --apply` from the new location (or press **Repair** on the **Agents** tab), then restart each agent. Until you do, their configs point at the old path and `mcp status` shows them as **stale**.
 
 ## Using it
@@ -384,8 +402,8 @@ bun run dev       # API on :4317 and the UI with hot reload on http://localhost:
 bun run test      # unit and end-to-end tests
 bun run check     # format, lint and type check
 bun run build     # production build of the UI into dist/ui
-bun run compile   # standalone binary into dist/bin (see above)
-bun run smoke:binary dist/bin/agent-handoff.exe   # check a built binary
+bun run compile   # standalone binary into AGENT_HANDOFF_BIN_DIR or dist/bin (see above)
+bun run smoke:binary <out>/agent-handoff.exe   # check a built binary
 ```
 
 Pushing a `v*` tag runs the release workflow, which builds every platform's binary and attaches them to a GitHub Release.
