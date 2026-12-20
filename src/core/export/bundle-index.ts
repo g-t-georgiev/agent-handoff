@@ -9,6 +9,7 @@ import type { ProjectGroup } from '../types.ts';
 import {
   BACKUP_DIR,
   countToFill,
+  NOTES_FILE,
   PROJECT_DIR,
   PROJECT_FILES,
   renderStartHere,
@@ -201,6 +202,17 @@ async function renderVerification(
     '- **Uploaded files and artifacts** from claude.ai are not in its data export (only names and extracted text).',
     '',
   ];
+  const notes = await fs.readFile(path.join(dir, NOTES_FILE), 'utf8').catch(() => '');
+  if (notes.trim()) {
+    lines.push(
+      '## Notes from the agent',
+      '',
+      `What the agents that wrote imported files said about their sources, from ${NOTES_FILE}:`,
+      '',
+      notes.trim(),
+      '',
+    );
+  }
   if (imports.length) {
     lines.push(
       '## Imports',
