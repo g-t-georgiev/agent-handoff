@@ -209,7 +209,8 @@ async function renderVerification(
       '',
       `What the agents that wrote imported files said about their sources, from ${NOTES_FILE}:`,
       '',
-      notes.trim(),
+      // One level below this section's heading.
+      notes.trim().replace(/^(#{1,5}) /gm, '#$1 '),
       '',
     );
   }

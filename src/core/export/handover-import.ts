@@ -167,7 +167,8 @@ export async function importHandoverFiles(
       action = 'replaced';
       next = `${text}\n\n_Imported from ${sourceLabel} on ${at.slice(0, 10)}; it replaced the TO FILL template._\n`;
     } else {
-      if (current.includes(text)) {
+      // Appended text is stored with its headings two levels down (one, before 2026-12-20).
+      if ([text, demote(text), demote(demote(text))].some((t) => current.includes(t))) {
         skipped.push({ file: rel, reason: 'already in the bundle' });
         continue;
       }

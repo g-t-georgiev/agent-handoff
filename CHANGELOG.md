@@ -19,7 +19,7 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ### Fixed
 
-- `handover import` takes `.handover/MIGRATION_NOTES.md` (an agent's notes on what it could not retrieve) and shows it in `MIGRATION_VERIFICATION.md` under "Notes from the agent"; other files in a handover folder are listed as skipped instead of being ignored silently.
+- `handover import` takes `.handover/MIGRATION_NOTES.md` (an agent's notes on what it could not retrieve) and shows it in `MIGRATION_VERIFICATION.md` under "Notes from the agent"; other files in a handover folder are listed as skipped instead of being ignored silently. Importing the same files twice no longer appends them a second time.
 
 - Projects: on Windows, the same folder written with different letter case (Claude Code `C:\Users`, Gemini CLI `c:\users`) is one project, and Claude Code worktrees (`.claude/worktrees/<name>`) join their repository's project (#34).
 - Session titles of Remote Control sessions show the message instead of the `<wake ...>` envelope (#34).
