@@ -10,6 +10,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readClaudeAiAccountMemory } from '../adapters/claude-ai.ts';
+import { isHistoryRole } from '../groups.ts';
 import { findProject, listProjects, readSession } from '../discovery.ts';
 import type { Environment } from '../env.ts';
 import { redact } from '../redact.ts';
@@ -161,9 +162,18 @@ function renderHandoverTemplate(project: ProjectGroup): string {
 `;
 }
 
+/** For a project group: which folder (and role) a session ran in. */
+function folderNote(project: ProjectGroup, folder?: string): string {
+  if (!project.folders || !folder) return '';
+  const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
+  const match = project.folders.find((f) => norm(folder).startsWith(norm(f.path)));
+  const name = (match?.path ?? folder).split(/[\\/]/).filter(Boolean).at(-1);
+  return match?.role ? ` (${name}, ${match.role})` : ` (${name})`;
+}
+
 function renderStartHere(
   project: ProjectGroup,
-  sessions: Array<{ file: string; agent: string }>,
+  sessions: Array<{ file: string; agent: string; folder?: string }>,
   noteFiles: string[],
   generatedAt: string,
 ): string {
@@ -185,7 +195,7 @@ function renderStartHere(
     '',
     '## Project',
     '',
-    ...(project.path ? [`- **Path:** \`${project.path}\``] : []),
+    ...(project.path && !project.folders ? [`- **Path:** \`${project.path}\``] : []),
     `- **Agents:** ${project.agents.join(', ')}`,
     `- **Sessions:** ${sessionFiles.length}${fromWeb ? ` (${fromWeb} from claude.ai, marked below)` : ''}`,
     ...(project.linked?.length
@@ -194,6 +204,25 @@ function renderStartHere(
     `- **Last activity:** ${project.updatedAt ?? 'unknown'}`,
     '',
   ];
+  if (project.folders?.length) {
+    const history = project.folders.filter((f) => isHistoryRole(f.role));
+    lines.push(
+      '## Folders',
+      '',
+      'This project spans several folders (repositories), newest activity first:',
+      '',
+      '| Folder | Role | Sessions | Last activity |',
+      '| --- | --- | --- | --- |',
+      ...project.folders.map((f) => `| \`${f.path}\` | ${f.role ?? ''} | ${f.sessions} | ${f.updatedAt ?? 'none'} |`),
+      '',
+      ...(history.length
+        ? [
+            `Folders marked ${[...new Set(history.map((f) => f.role))].join(', ')} are history only: read them for background and earlier decisions, but do the work in the other folders.`,
+            '',
+          ]
+        : []),
+    );
+  }
   if (webNotes.length) {
     lines.push(
       '## claude.ai Project instructions and documents',
@@ -212,7 +241,10 @@ function renderStartHere(
     lines.push(
       '## Sessions (newest first)',
       '',
-      ...sessions.map((s) => `- [${s.file}](${s.file})${s.agent === 'claude-ai' ? ' (claude.ai web chat)' : ''}`),
+      ...sessions.map(
+        (s) =>
+          `- [${s.file}](${s.file})${s.agent === 'claude-ai' ? ' (claude.ai web chat)' : ''}${folderNote(project, s.folder)}`,
+      ),
       '',
     );
   }
@@ -260,6 +292,7 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
       agent: string;
       title: string;
       file: string;
+      folder?: string;
       startedAt?: string;
       updatedAt?: string;
     }> = [];
@@ -276,6 +309,7 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
         agent: session.agent,
         title: safeTitle,
         file,
+        ...(project.folders && session.projectPath ? { folder: session.projectPath } : {}),
         startedAt: session.startedAt,
         updatedAt: session.updatedAt,
       });
@@ -344,6 +378,7 @@ export async function exportBundle(env: Environment, options: ExportOptions): Pr
         path: project.path,
         agents: project.agents,
         ...(project.linked?.length ? { linked: project.linked } : {}),
+        ...(project.folders?.length ? { folders: project.folders } : {}),
       },
       sessions: sessionEntries,
       notes: noteFiles,

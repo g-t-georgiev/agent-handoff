@@ -1,5 +1,7 @@
+import { normalizeProjectPath } from './adapters/files.ts';
 import { ADAPTERS, adapterFor } from './adapters/index.ts';
 import type { Environment } from './env.ts';
+import { GROUP_PREFIX, groupKey, isHistoryRole, readGroups } from './groups.ts';
 import { folderKey, readLinks } from './links.ts';
 import type { ProjectGroup, SessionDetail, SessionSummary } from './types.ts';
 
@@ -31,7 +33,7 @@ export const projectFolderOf = (folder: string) => folder.replace(WORKTREE, '');
  * Gemini CLI `c:\users`), and a worktree's sessions join its repository's project.
  */
 export function groupKeyOf(key: string): string {
-  const folder = projectFolderOf(key);
+  const folder = projectFolderOf(normalizeProjectPath(key));
   return /^[A-Za-z]:\//.test(folder) ? folder.toLowerCase() : folder;
 }
 
@@ -90,20 +92,51 @@ export async function listProjects(env: Environment): Promise<ProjectGroup[]> {
     }
   }
 
-  // A linked project (a claude.ai Project) joins its folder's group, so one bundle holds both.
-  for (const [key, folder] of Object.entries(await readLinks(env))) {
-    const source = groups.get(groupKeyOf(key));
-    if (!source) continue;
-    const target = ensure(folderKey(folder), folder);
-    if (target === source) continue;
-    target.path ??= folder;
+  const merge = (target: ProjectGroup, source: ProjectGroup) => {
     target.sessions.push(...source.sessions);
     target.sessions.sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
     target.notes.push(...source.notes);
     for (const agent of source.agents) if (!target.agents.includes(agent)) target.agents.push(agent);
     if (newestFirst(target.updatedAt, source.updatedAt) > 0) target.updatedAt = source.updatedAt;
-    (target.linked ??= []).push({ key, name: source.name });
-    groups.delete(groupKeyOf(key));
+    if (source.linked) (target.linked ??= []).push(...source.linked);
+    groups.delete(groupKeyOf(source.key));
+  };
+
+  // A linked project (a claude.ai Project) joins its folder's group, or a project
+  // group (`group:<name>`), so one bundle holds both.
+  for (const [key, folder] of Object.entries(await readLinks(env))) {
+    const source = groups.get(groupKeyOf(key));
+    if (!source) continue;
+    const toGroup = folder.startsWith(GROUP_PREFIX);
+    const target = toGroup ? ensure(folder) : ensure(folderKey(folder), folder);
+    if (target === source) continue;
+    if (!toGroup) target.path ??= folder;
+    const linked = source.linked ?? [];
+    source.linked = undefined;
+    merge(target, source);
+    (target.linked ??= []).push({ key, name: source.name }, ...linked);
+  }
+
+  // A project group joins the projects of several folders into one.
+  for (const definition of await readGroups(env)) {
+    if (definition.folders.length === 0) continue;
+    const target = ensure(groupKey(definition.name));
+    target.name = definition.name;
+    const main = definition.folders.find((f) => !isHistoryRole(f.role)) ?? definition.folders[0]!;
+    target.path = main.path;
+    target.folders = [];
+    for (const folder of definition.folders) {
+      const source = groups.get(groupKeyOf(folderKey(folder.path)));
+      const sessions = source?.sessions.length ?? 0;
+      target.folders.push({
+        path: folder.path,
+        ...(folder.role ? { role: folder.role } : {}),
+        sessions,
+        ...(source?.updatedAt ? { updatedAt: source.updatedAt } : {}),
+      });
+      if (source && source !== target) merge(target, source);
+    }
+    target.folders.sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
   }
 
   return [...groups.values()].sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
@@ -112,7 +145,11 @@ export async function listProjects(env: Environment): Promise<ProjectGroup[]> {
 /** Finds a project by its key, or by the key of a project linked into it. */
 export function findProject(projects: ProjectGroup[], key: string): ProjectGroup | undefined {
   const id = groupKeyOf(key);
-  return projects.find((p) => groupKeyOf(p.key) === id) ?? projects.find((p) => p.linked?.some((l) => l.key === key));
+  return (
+    projects.find((p) => groupKeyOf(p.key) === id) ??
+    projects.find((p) => p.linked?.some((l) => l.key === key)) ??
+    projects.find((p) => p.folders?.some((f) => groupKeyOf(folderKey(f.path)) === id))
+  );
 }
 
 /** Reads one session by its full id (`<agent>:<native id>`). */

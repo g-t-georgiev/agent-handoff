@@ -26,6 +26,18 @@ export {
   type ImportResult,
 } from './claude-ai/import.ts';
 export { NO_PROJECT_KEY } from './adapters/claude-ai.ts';
+export {
+  addToGroup,
+  deleteGroup,
+  GROUP_PREFIX,
+  groupKey,
+  groupsFile,
+  isHistoryRole,
+  readGroups,
+  removeFromGroup,
+  type GroupFolder,
+  type ProjectGroupDefinition,
+} from './groups.ts';
 export { folderKey, linksFile, readLinks, removeLink, setLink } from './links.ts';
 export { resolveEnvironment, type Environment, type EnvironmentOptions } from './env.ts';
 export {

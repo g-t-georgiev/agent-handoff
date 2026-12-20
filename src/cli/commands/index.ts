@@ -17,6 +17,13 @@ import {
   type ClaudeAiPrepared,
   type ClaudeCodePrepared,
   InvalidExportError,
+  addToGroup,
+  deleteGroup,
+  GROUP_PREFIX,
+  readGroups,
+  removeFromGroup,
+  type GroupFolder,
+  type ProjectGroupDefinition,
   readLinks,
   removeLink,
   setLink,
@@ -375,7 +382,15 @@ export async function linkCommand(env: Environment, input: LinkInput, cwd = proc
       'Give a web project key (from `projects`): claude-ai:<uuid>, chatgpt:<id> or gemini-web:app, for example: link claude-ai:<uuid> <folder>',
     );
   }
-  if (!input.folder) throw new UsageError('Give the folder to link the project to.');
+  if (!input.folder) throw new UsageError('Give the folder (or group:<name>) to link the project to.');
+  if (input.folder.startsWith(GROUP_PREFIX)) {
+    const name = input.folder.slice(GROUP_PREFIX.length);
+    if (!(await readGroups(env)).some((g) => g.name === name)) throw new NotFoundError(`No group named ${name}.`);
+    if (!findProject(await listProjects(env), key)) {
+      throw new NotFoundError(`No web project with key ${key}. Import an export first, then see \`projects\`.`);
+    }
+    return { key, folder: await setLink(env, key, input.folder, true) };
+  }
   const folder = path.resolve(cwd, input.folder);
   const stat = await fs.stat(folder).catch(() => undefined);
   if (!stat?.isDirectory()) throw new NotFoundError(`Not a folder: ${folder}`);
@@ -384,6 +399,80 @@ export async function linkCommand(env: Environment, input: LinkInput, cwd = proc
     throw new NotFoundError(`No web project with key ${input.key}. Import an export first, then see \`projects\`.`);
   }
   return { key, folder: await setLink(env, key, folder) };
+}
+
+/** Input of the `group` commands. */
+export interface GroupInput {
+  name?: string;
+  /** Folders, each with an optional role (`core`, `unreal`, `reference`...). */
+  folders?: GroupFolder[];
+}
+
+/**
+ * Reads `<folder>` or `<folder>=<role>` (as typed on the command line). The role
+ * is what follows the last `=`, if it has no slash in it.
+ */
+export function parseGroupFolder(text: string, role?: string): GroupFolder {
+  const eq = text.lastIndexOf('=');
+  if (eq > 0 && !/[\\/]/.test(text.slice(eq + 1)) && text.slice(eq + 1)) {
+    return { path: text.slice(0, eq), role: text.slice(eq + 1) };
+  }
+  return role ? { path: text, role } : { path: text };
+}
+
+/** `group` with no arguments: every project group, with its folders. */
+export async function groupsCommand(env: Environment): Promise<ProjectGroupDefinition[]> {
+  return readGroups(env);
+}
+
+/**
+ * `group add <name> <folder>...`: create a project group, or add folders to it. The
+ * sessions and notes of every folder then show up, and export, as one project
+ * (`group:<name>`).
+ */
+export async function groupAddCommand(
+  env: Environment,
+  input: GroupInput,
+  cwd = process.cwd(),
+): Promise<ProjectGroupDefinition> {
+  const name = input.name?.trim();
+  if (!name) throw new UsageError('Give the group a name, for example: group create "My game" <folder>...');
+  if (/[\\/]/.test(name)) throw new UsageError('A group name cannot contain slashes.');
+  if (!input.folders?.length) throw new UsageError('Give at least one folder.');
+  for (const folder of input.folders) {
+    const resolved = path.resolve(cwd, folder.path);
+    const stat = await fs.stat(resolved).catch(() => undefined);
+    if (!stat?.isDirectory()) throw new NotFoundError(`Not a folder: ${resolved}`);
+  }
+  return addToGroup(env, name, input.folders, cwd);
+}
+
+/** `group remove <name> <folder>...`: take folders out of a group. */
+export async function groupRemoveCommand(
+  env: Environment,
+  input: GroupInput,
+  cwd = process.cwd(),
+): Promise<ProjectGroupDefinition> {
+  if (!input.name) throw new UsageError('Give the group name.');
+  if (!input.folders?.length) throw new UsageError('Give the folders to remove.');
+  const group = await removeFromGroup(
+    env,
+    input.name,
+    input.folders.map((f) => f.path),
+    cwd,
+  );
+  if (!group) throw new NotFoundError(`No group named ${input.name}.`);
+  return group;
+}
+
+/** `group delete <name>`: delete a group. Its folders and their sessions are not touched. */
+export async function groupDeleteCommand(
+  env: Environment,
+  name: string | undefined,
+): Promise<{ name: string; deleted: boolean }> {
+  if (!name) throw new UsageError('Give the group name.');
+  if (!(await deleteGroup(env, name))) throw new NotFoundError(`No group named ${name}.`);
+  return { name, deleted: true };
 }
 
 /** Key prefixes of projects that come from a web app's export and can be linked to a folder. */

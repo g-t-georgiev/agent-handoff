@@ -160,6 +160,21 @@ claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff 
 
 Everything from the export goes through the same redaction as other sessions.
 
+### Project groups: one project, several folders
+
+Some projects span several repositories, for example a game whose core logic, engine project and old prototype live in separate folders. A group joins them into one project, so `projects` lists them together and one export holds the sessions and notes of every folder:
+
+```sh
+agent-handoff group create "Racing game" C:\code\game-core=core C:\code\game-unreal=unreal C:\code\game-prototype=reference/deprecated
+agent-handoff group add "Racing game" C:\code\game-tools --role tools   # add a folder, or change its role
+agent-handoff group remove "Racing game" C:\code\game-tools
+agent-handoff group                                                       # list groups
+agent-handoff export --project "group:Racing game" --out handoff
+agent-handoff link claude-ai:<uuid> "group:Racing game"                   # attach a claude.ai Project
+```
+
+`START_HERE.md` lists the folders with their roles and session counts, newest activity first, marks each session with the folder it ran in, and says that folders with a `reference`, `deprecated`, `archive` or `legacy` role are history only. Groups live in `~/.agent-handoff/groups.json`. In the app, a folder's project has **Add to a group**, and a group lists its folders with **Remove** and **Add**. Over MCP, `list_projects` shows the group with its `folders`.
+
 ### ChatGPT conversations
 
 `import` also takes a ChatGPT data export (ChatGPT → Settings → Data controls → Export data; the zip arrives by email). It is recognised by its format and kept apart from claude.ai imports:

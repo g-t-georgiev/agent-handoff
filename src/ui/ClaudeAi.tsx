@@ -90,7 +90,7 @@ export function LinkControls(props: { project: ProjectGroup; folders: ProjectGro
       {isWebProject ? (
         <div className="export">
           <label>
-            Link to the local folder where this work happens
+            Link to the local folder (or group:&lt;name&gt;) where this work happens
             <input
               list="link-folders"
               value={folder}
@@ -99,7 +99,7 @@ export function LinkControls(props: { project: ProjectGroup; folders: ProjectGro
             />
             <datalist id="link-folders">
               {props.folders.map((f) => (
-                <option key={f.key} value={f.path} />
+                <option key={f.key} value={f.folders ? f.key : f.path} />
               ))}
             </datalist>
           </label>

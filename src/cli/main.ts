@@ -33,6 +33,11 @@ import {
   readExportParts,
   sessionCommand,
   unlinkCommand,
+  groupAddCommand,
+  groupDeleteCommand,
+  groupRemoveCommand,
+  groupsCommand,
+  parseGroupFolder,
   UsageError,
 } from './commands/index.ts';
 import {
@@ -41,6 +46,8 @@ import {
   formatHandover,
   formatHandoverWrite,
   formatImport,
+  formatGroup,
+  formatGroups,
   formatLinks,
   formatMcpAdd,
   formatMcpList,
@@ -109,9 +116,19 @@ Commands:
                            existing files are backed up or kept)
   import <zip>...        Import a data export: claude.ai (Settings > Privacy > Export data), ChatGPT
                          (Settings > Data controls > Export data) or a Google Takeout of Gemini Apps
-  link [<key> <folder>]  Join a web project (claude.ai, ChatGPT, Gemini app) with a local folder's project;
-                         no arguments lists links
+  link [<key> <folder>]  Join a web project (claude.ai, ChatGPT, Gemini app) with a local folder's project
+                         or a group (group:<name>); no arguments lists links
   unlink <key>           Undo a link
+  group [list]           Project groups: one project made of several folders (repositories)
+  group create <name> <folder>[=<role>]...
+                         Create a group, or add folders to it; a role such as core, unreal or
+                         reference (reference/deprecated folders are history only). Its sessions
+                         and notes then list and export as one project: --project "group:<name>"
+  group add <name> <folder> [--role <role>]
+                         Add a folder, or change its role
+  group remove <name> <folder>...
+                         Take folders out of a group
+  group delete <name>    Delete a group (folders and sessions are not touched)
   handover read <dir>    Show a bundle's START_HERE.md and HANDOVER.md
   handover write <dir>   Replace a bundle's HANDOVER.md (old one backed up)
       --file <path>        Markdown to write; standard input when omitted
@@ -252,6 +269,7 @@ async function main(argv: string[]): Promise<number> {
         formats: { type: 'string' },
         'max-credits': { type: 'string' },
         as: { type: 'string' },
+        role: { type: 'string' },
         prompt: { type: 'string' },
         from: { type: 'string' },
         mode: { type: 'string' },
@@ -360,6 +378,30 @@ async function main(argv: string[]): Promise<number> {
         }
         print(await linkCommand(env, { key: rest[0], folder: rest[1] }), (l) => `Linked ${l.key} to ${l.folder}`);
         return 0;
+      }
+      case 'group':
+      case 'groups': {
+        const [sub, name, ...folders] = rest;
+        if (!sub || sub === 'list') {
+          print(await groupsCommand(env), formatGroups);
+          return 0;
+        }
+        if (sub === 'create' || sub === 'add') {
+          const parsed = folders.map((f) => parseGroupFolder(f, values.role));
+          print(await groupAddCommand(env, { name, folders: parsed }), formatGroup);
+          return 0;
+        }
+        if (sub === 'remove') {
+          print(await groupRemoveCommand(env, { name, folders: folders.map((f) => ({ path: f })) }), formatGroup);
+          return 0;
+        }
+        if (sub === 'delete') {
+          print(await groupDeleteCommand(env, name), (r) => `Deleted group ${r.name}. Its folders were not touched.`);
+          return 0;
+        }
+        throw new UsageError(
+          'Use "group list", "group create|add <name> <folder>[=<role>]...", "group remove <name> <folder>..." or "group delete <name>".',
+        );
       }
       case 'unlink':
         print(await unlinkCommand(env, rest[0]), (r) => `Unlinked ${r.key}`);

@@ -4,6 +4,10 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- Project groups: `group create|add|remove|delete|list` join several folders (repositories) into one project, `group:<name>`, with an optional role per folder. `projects`, `export`, the app and MCP `list_projects` show it as one project; `START_HERE.md` lists the folders with roles and session counts and marks reference/deprecated folders as history only. A claude.ai Project can be linked to a group (#36).
+
 ### Fixed
 
 - Projects: on Windows, the same folder written with different letter case (Claude Code `C:\Users`, Gemini CLI `c:\users`) is one project, and Claude Code worktrees (`.claude/worktrees/<name>`) join their repository's project (#34).

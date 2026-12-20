@@ -31,6 +31,11 @@ import {
   linksCommand,
   prepareCommand,
   unlinkCommand,
+  groupAddCommand,
+  groupDeleteCommand,
+  groupRemoveCommand,
+  groupsCommand,
+  type GroupInput,
   mcpAddCommand,
   mcpInstallCommand,
   mcpListCommand,
@@ -142,6 +147,16 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       if (request.method === 'GET' && route === 'links') return json(await linksCommand(env));
       if (request.method === 'POST' && route === 'link') {
         return json(await linkCommand(env, await readJson<LinkInput>(request)));
+      }
+      if (request.method === 'GET' && route === 'groups') return json(await groupsCommand(env));
+      if (request.method === 'POST' && route === 'group/add') {
+        return json(await groupAddCommand(env, await readJson<GroupInput>(request)));
+      }
+      if (request.method === 'POST' && route === 'group/remove') {
+        return json(await groupRemoveCommand(env, await readJson<GroupInput>(request)));
+      }
+      if (request.method === 'POST' && route === 'group/delete') {
+        return json(await groupDeleteCommand(env, (await readJson<{ name?: string }>(request)).name));
       }
       if (request.method === 'POST' && route === 'unlink') {
         return json(await unlinkCommand(env, (await readJson<{ key?: string }>(request)).key));
