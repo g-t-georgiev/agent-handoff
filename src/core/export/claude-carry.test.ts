@@ -93,33 +93,39 @@ describe('export with transcripts and configuration', () => {
     const files = projects[0]!.files;
     expect(files).toEqual(
       expect.arrayContaining([
-        'raw/claude-code/cc-1.jsonl',
-        'raw/claude-code/cc-1/subagents/agent-a1.jsonl',
-        'raw/claude-code/memory/MEMORY.md',
-        'raw/claude-code/memory/physics.md',
-        'config/project/CLAUDE.md',
-        'config/project/.mcp.json',
-        'config/project/.claude/settings.json',
-        'config/project/.claude/skills/track-builder/SKILL.md',
-        'config/project/.claude/agents/reviewer.md',
-        'config/user/CLAUDE.md',
-        'config/user/commands/ship.md',
+        'CLAUDE_DATA_BACKUP/raw/claude-code/cc-1.jsonl',
+        'CLAUDE_DATA_BACKUP/raw/claude-code/cc-1/subagents/agent-a1.jsonl',
+        'CLAUDE_DATA_BACKUP/raw/claude-code/memory/MEMORY.md',
+        'CLAUDE_DATA_BACKUP/raw/claude-code/memory/physics.md',
+        'CLAUDE_DATA_BACKUP/config/project/CLAUDE.md',
+        'CLAUDE_DATA_BACKUP/config/project/.mcp.json',
+        'CLAUDE_DATA_BACKUP/config/project/.claude/settings.json',
+        'CLAUDE_DATA_BACKUP/config/project/.claude/skills/track-builder/SKILL.md',
+        'CLAUDE_DATA_BACKUP/config/project/.claude/agents/reviewer.md',
+        'CLAUDE_DATA_BACKUP/config/user/CLAUDE.md',
+        'CLAUDE_DATA_BACKUP/config/user/commands/ship.md',
       ]),
     );
     expect(files.join('\n')).not.toMatch(/CLAUDE\.local|settings\.local|\.env|credentials/);
     const dir = projects[0]!.dir;
-    const transcript = await read(path.join(dir, 'raw/claude-code/cc-1.jsonl'));
+    const transcript = await read(path.join(dir, 'CLAUDE_DATA_BACKUP/raw/claude-code/cc-1.jsonl'));
     expect(transcript).not.toContain(KEY);
     expect(JSON.parse(transcript.split('\n')[0]!).sessionId).toBe('cc-1');
-    const mcp = await read(path.join(dir, 'config/project/.mcp.json'));
+    const mcp = await read(path.join(dir, 'CLAUDE_DATA_BACKUP/config/project/.mcp.json'));
     expect(mcp).not.toContain('abc');
     expect(mcp).toContain('https://mcp.meshy.ai/mcp');
-    expect(await read(path.join(dir, 'config/project/.claude/settings.json'))).toContain('[REDACTED:config]');
+    expect(await read(path.join(dir, 'CLAUDE_DATA_BACKUP/config/project/.claude/settings.json'))).toContain(
+      '[REDACTED:config]',
+    );
   });
 
   it('carries nothing extra unless asked', async () => {
     const { projects } = await exportBundle(env, { projectKeys: [key], outDir: path.join(root, 'plain') });
-    expect(projects[0]!.files.some((f) => f.startsWith('raw/') || f.startsWith('config/'))).toBe(false);
+    expect(
+      projects[0]!.files.some(
+        (f) => f.startsWith('CLAUDE_DATA_BACKUP/raw/') || f.startsWith('CLAUDE_DATA_BACKUP/config/'),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -149,7 +155,7 @@ describe('prepare for Claude Code with everything', () => {
     expect(await read(path.join(target, '.claude', 'skills', 'track-builder', 'SKILL.md'))).toContain('Build tracks');
     const claudeMd = await read(path.join(target, 'CLAUDE.md'));
     expect(claudeMd).toContain('Run bun test before committing.');
-    expect(claudeMd).toContain('@.handover/HANDOVER.md');
+    expect(claudeMd).toContain('@.handover/PROJECT_HANDOVER/MASTER_CONTEXT.md');
     expect(await read(path.join(newHome.claudeDir, 'commands', 'ship.md'))).toBe('Ship it.\n');
   });
 

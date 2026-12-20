@@ -108,12 +108,15 @@ describe('a project group', () => {
     const result = await exportBundle(env, { projectKeys: ['group:Game'], outDir });
     expect(result.projects[0]?.sessionCount).toBe(3);
     const dir = result.projects[0]!.dir;
-    const start = await fs.readFile(path.join(dir, 'START_HERE.md'), 'utf8');
+    const start = await fs.readFile(path.join(dir, 'PROJECT_HANDOVER', 'START_HERE.md'), 'utf8');
     expect(start).toContain('## Folders');
     expect(start).toMatch(/game-core.*\| core \| 2 \|/);
     expect(start).toMatch(/game-engine.*\| unreal \| 0 \| none \|/);
     expect(start).toContain('are history only');
-    expect(start).toContain('(game-prototype, reference/deprecated)');
+    const registry = await fs.readFile(path.join(dir, 'PROJECT_HANDOVER', 'THREAD_REGISTRY.md'), 'utf8');
+    expect(registry).toContain('| game-prototype (reference/deprecated) |');
+    const git = await fs.readFile(path.join(dir, 'PROJECT_HANDOVER', 'GIT_STATE.md'), 'utf8');
+    expect(git).toContain('## game-engine (unreal)');
     const manifest = JSON.parse(await fs.readFile(path.join(dir, 'manifest.json'), 'utf8'));
     expect(manifest.project.folders).toHaveLength(3);
   });

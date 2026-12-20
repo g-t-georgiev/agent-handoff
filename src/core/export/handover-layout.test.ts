@@ -1,0 +1,233 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { strToU8, zipSync } from 'fflate';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import {
+  handoverFillCommand,
+  handoverFillPlan,
+  handoverImportCommand,
+  promptCommand,
+} from '../../cli/commands/index.ts';
+import { resolveEnvironment, type Environment } from '../env.ts';
+import { exportBundle } from './bundle.ts';
+import { readHandover, writeHandover } from './handover.ts';
+import { importHandoverFiles, knownName, parsePasted } from './handover-import.ts';
+import { THREAD_SECTIONS, TO_FILL } from './layout.ts';
+import { coordinatorPrompt, threadPrompt } from './prompts.ts';
+
+// A temp home with one repository folder and a long Claude Code session in it.
+let home: string;
+let env: Environment;
+let repo: string;
+const FAKE_KEY = 'sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123';
+
+async function session(id: string, texts: string[], time: string) {
+  const dir = path.join(home, '.claude', 'projects', 'repo');
+  await fs.mkdir(dir, { recursive: true });
+  const lines = texts.map((text, i) =>
+    JSON.stringify({
+      type: i % 2 ? 'assistant' : 'user',
+      cwd: repo,
+      gitBranch: 'feat/drift',
+      timestamp: time,
+      message: { role: i % 2 ? 'assistant' : 'user', content: i % 2 ? [{ type: 'text', text }] : text },
+    }),
+  );
+  await fs.writeFile(path.join(dir, `${id}.jsonl`), `${lines.join('\n')}\n`);
+}
+
+const exportIt = async () =>
+  (
+    await exportBundle(env, {
+      projectKeys: [repo],
+      outDir: path.join(home, 'out'),
+      now: new Date('2026-12-20T00:00:00Z'),
+    })
+  ).projects[0]!;
+const read = (dir: string, rel: string) => fs.readFile(path.join(dir, ...rel.split('/')), 'utf8');
+
+beforeEach(async () => {
+  home = await fs.mkdtemp(path.join(os.tmpdir(), 'ah-layout-'));
+  env = resolveEnvironment({ homeDir: home, platform: 'linux' });
+  repo = path.join(home, 'repo');
+  await fs.mkdir(repo, { recursive: true });
+  await fs.writeFile(path.join(repo, 'CLAUDE.md'), `# Rules\n\nUse bun. Key ${FAKE_KEY}\n`);
+  await session(
+    '11111111-1111-4111-8111-111111111111',
+    ['Add drift scoring', 'Added it in src/drift.ts', 'Run the tests', 'All 12 pass'],
+    '2026-12-18T10:00:00Z',
+  );
+  await session('22222222-2222-4222-8222-222222222222', ['Quick question'], '2026-12-19T10:00:00Z');
+});
+
+afterEach(async () => {
+  await fs.rm(home, { recursive: true, force: true });
+});
+
+describe('the PROJECT_HANDOVER layout', () => {
+  it('writes a thread handover for long sessions only, with 12 sections to fill', async () => {
+    const bundle = await exportIt();
+    const threads = bundle.files.filter((f) => f.startsWith('THREAD_HANDOVER/'));
+    expect(threads).toHaveLength(1);
+    const thread = await read(bundle.dir, threads[0]!);
+    for (const [i, s] of THREAD_SECTIONS.entries()) expect(thread).toContain(`## ${i + 1}. ${s.heading}`);
+    expect(thread.split(TO_FILL)).toHaveLength(13);
+    expect(thread).toContain('- **Branch:** `feat/drift`');
+    const registry = await read(bundle.dir, 'PROJECT_HANDOVER/THREAD_REGISTRY.md');
+    expect(registry).toContain('Add drift scoring');
+    expect(registry).toContain('short, none');
+    const instructions = await read(bundle.dir, 'PROJECT_HANDOVER/PROJECT_INSTRUCTIONS.md');
+    expect(instructions).toContain('## repo/CLAUDE.md');
+    expect(instructions).not.toContain('sk-ant-');
+    expect(bundle.secretsLeft).toBe(0);
+  });
+
+  it('keeps filled files on a new export and counts what is left', async () => {
+    const bundle = await exportIt();
+    const before = (await readHandover(bundle.dir)).toFill;
+    const thread = bundle.files.find((f) => f.startsWith('THREAD_HANDOVER/'))!;
+    const written = await writeHandover(bundle.dir, thread, '# Thread handover: drift\n\nDone.\n');
+    expect(written.toFill).toBe(before - 12);
+    const again = await exportIt();
+    expect(await read(again.dir, thread)).toContain('Done.');
+    const verification = await read(again.dir, 'MIGRATION_VERIFICATION.md');
+    expect(verification).toContain('**Thread handovers:** 1 (1 filled');
+    await expect(writeHandover(bundle.dir, 'manifest.json', 'x')).rejects.toThrow(/not a handover file/);
+  });
+
+  it('reads the Git state with read-only commands', async () => {
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
+    try {
+      git('init', '-q', '-b', 'main');
+    } catch {
+      return; // No Git on this machine.
+    }
+    git('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'add', 'CLAUDE.md');
+    git('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '-m', 'chore: first commit');
+    await fs.writeFile(path.join(repo, 'new.txt'), 'x');
+    const bundle = await exportIt();
+    const state = await read(bundle.dir, 'PROJECT_HANDOVER/GIT_STATE.md');
+    expect(state).toContain('- **Branch:** `main` (no upstream)');
+    expect(state).toContain('chore: first commit');
+    expect(state).toContain('- **Uncommitted changes:** 1 file(s)');
+  });
+});
+
+describe('handover import', () => {
+  it('takes pasted files: fills templates, adds cloud threads, refuses the rest and redacts', async () => {
+    const bundle = await exportIt();
+    const pasted = path.join(home, 'reply.md');
+    await fs.writeFile(
+      pasted,
+      [
+        'Here are the files.',
+        '=== FILE: PROJECT_HANDOVER/GLOBAL_DECISIONS.md ===',
+        `# Global decisions\n\n- Use Unreal for the AAA track [thread 3]. Token ${FAKE_KEY}`,
+        '=== END FILE ===',
+        '=== FILE: THREAD_HANDOVER/cloud-plan-aaa.md ===',
+        '# Thread handover: Plan AAA direction\n\n## 1. Objective\n\nPick an engine.',
+        '=== END FILE ===',
+        '=== FILE: ../../etc/passwd ===',
+        'nope',
+        '=== END FILE ===',
+        '=== FILE: PROJECT_HANDOVER/START_HERE.md ===',
+        'mine',
+        '=== END FILE ===',
+        '=== FILE: PROJECT_HANDOVER/NEXT_ACTIONS.md ===',
+        `${TO_FILL}\n_TO FILL: x_`,
+        '=== END FILE ===',
+      ].join('\n'),
+    );
+    const result = await handoverImportCommand(pasted, bundle.dir);
+    expect(result.taken).toEqual([
+      { file: 'PROJECT_HANDOVER/GLOBAL_DECISIONS.md', action: 'replaced' },
+      { file: 'THREAD_HANDOVER/cloud-plan-aaa.md', action: 'created' },
+    ]);
+    expect(result.skipped.map((s) => s.reason)).toEqual([
+      'not a known handover file name',
+      'not a known handover file name',
+      'still has TO FILL sections',
+    ]);
+    const decisions = await read(bundle.dir, 'PROJECT_HANDOVER/GLOBAL_DECISIONS.md');
+    expect(decisions).toContain('Use Unreal');
+    expect(decisions).not.toContain('sk-ant-');
+    expect(await read(bundle.dir, 'PROJECT_HANDOVER/THREAD_HANDOVERS.md')).toContain('Plan AAA direction');
+    expect(await read(bundle.dir, 'MIGRATION_VERIFICATION.md')).toContain('1 imported without a local transcript');
+
+    // A second import into a filled file is appended under its source.
+    const again = await importHandoverFiles(
+      bundle.dir,
+      [{ path: 'PROJECT_HANDOVER/GLOBAL_DECISIONS.md', text: '# Decisions\n\n- Ship weekly.' }],
+      'meridian-drive/.handover',
+    );
+    expect(again.taken).toEqual([{ file: 'PROJECT_HANDOVER/GLOBAL_DECISIONS.md', action: 'appended' }]);
+    expect(await read(bundle.dir, 'PROJECT_HANDOVER/GLOBAL_DECISIONS.md')).toContain(
+      '## Imported from meridian-drive/.handover',
+    );
+  });
+
+  it('takes a zip, and picks up a .handover/ folder committed in the repository', async () => {
+    const bundle = await exportIt();
+    const zip = path.join(home, 'files.zip');
+    await fs.writeFile(
+      zip,
+      zipSync({ 'handover/PROJECT_HANDOVER/OPEN_QUESTIONS.md': strToU8('# Open questions\n\n- Which car first?') }),
+    );
+    expect((await handoverImportCommand(zip, bundle.dir)).taken).toHaveLength(1);
+
+    await fs.mkdir(path.join(repo, '.handover', 'PROJECT_HANDOVER'), { recursive: true });
+    await fs.writeFile(
+      path.join(repo, '.handover', 'PROJECT_HANDOVER', 'CURRENT_STATE.md'),
+      '# Current state\n\n- v0.4.0 waits on a play-test.',
+    );
+    const fresh = await exportBundle(env, { projectKeys: [repo], outDir: path.join(home, 'out2') });
+    expect(await read(fresh.projects[0]!.dir, 'PROJECT_HANDOVER/CURRENT_STATE.md')).toContain('v0.4.0');
+  });
+
+  it('knows only handover file names', () => {
+    expect(knownName('a/b/.handover/PROJECT_HANDOVER/OPEN_QUESTIONS.md')).toBe('PROJECT_HANDOVER/OPEN_QUESTIONS.md');
+    expect(knownName('THREAD_HANDOVER/x.md')).toBe('THREAD_HANDOVER/x.md');
+    expect(knownName('THREAD_HANDOVER/../x.md')).toBeUndefined();
+    expect(knownName('PROJECT_HANDOVER/START_HERE.md')).toBeUndefined();
+    expect(parsePasted('=== FILE: a ===\nb\n=== END FILE ===')).toEqual([{ path: 'a', text: 'b\n' }]);
+  });
+});
+
+describe('prompts and fill', () => {
+  it('carries the file list and the 12 sections in the paste-ready prompts', () => {
+    const coordinator = coordinatorPrompt();
+    for (const name of ['MASTER_CONTEXT.md', 'GLOBAL_DECISIONS.md', 'THREAD_REGISTRY.md', 'NEXT_ACTIONS.md']) {
+      expect(coordinator).toContain(name);
+    }
+    expect(coordinator).toContain('=== FILE: PROJECT_HANDOVER/MASTER_CONTEXT.md ===');
+    expect(threadPrompt('drift')).toContain('.handover/THREAD_HANDOVER/drift.md');
+    expect(threadPrompt()).toContain('## 12. What the coordinator must know');
+    expect(promptCommand('thread', 'Plan AAA!').prompt).toContain('THREAD_HANDOVER/plan-aaa.md');
+    expect(() => promptCommand('other')).toThrow();
+  });
+
+  it('plans a fill run without shell or web access, and runs an agent in the bundle', async () => {
+    const bundle = await exportIt();
+    const plan = await handoverFillPlan(bundle.dir);
+    expect(plan.command).toBe('claude');
+    expect(plan.args).toContain('acceptEdits');
+    expect(plan.args.join(' ')).toContain('--disallowedTools Bash,WebFetch,WebSearch');
+    expect(plan.sessions).toBe(2);
+    expect((await handoverFillPlan(bundle.dir, 'gemini')).args).toContain('auto_edit');
+    await expect(handoverFillPlan(bundle.dir, 'nope')).rejects.toThrow();
+
+    // A stand-in agent: fills one file, as the real one would.
+    const script = `require('fs').writeFileSync('PROJECT_HANDOVER/NEXT_ACTIONS.md', '# Next actions\\n\\n- Play-test.')`;
+    const result = await handoverFillCommand({
+      ...plan,
+      command: process.execPath,
+      args: ['-e', script],
+      shell: false,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.toFillAfter).toBe(result.toFillBefore - 2);
+    await expect(fs.access(path.join(bundle.dir, 'FILL_INSTRUCTIONS.md'))).rejects.toThrow();
+  });
+});

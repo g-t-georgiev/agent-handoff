@@ -12,6 +12,10 @@ import {
   exportCommand,
   handoverReadCommand,
   handoverWriteCommand,
+  handoverFillCommand,
+  handoverFillPlan,
+  handoverImportCommand,
+  promptCommand,
   importCommand,
   linkCommand,
   linksCommand,
@@ -45,6 +49,9 @@ import {
   formatExport,
   formatHandover,
   formatHandoverWrite,
+  formatFillPlan,
+  formatHandoverFill,
+  formatHandoverImport,
   formatImport,
   formatGroup,
   formatGroups,
@@ -129,9 +136,23 @@ Commands:
   group remove <name> <folder>...
                          Take folders out of a group
   group delete <name>    Delete a group (folders and sessions are not touched)
-  handover read <dir>    Show a bundle's START_HERE.md and HANDOVER.md
-  handover write <dir>   Replace a bundle's HANDOVER.md (old one backed up)
+  handover read <dir>    Show a bundle's START_HERE.md, its PROJECT_HANDOVER files and what is still TO FILL
+  handover write <dir> --as <file>
+                         Replace one handover file, such as GLOBAL_DECISIONS.md or
+                         THREAD_HANDOVER/<name>.md (a filled-in version is backed up)
       --file <path>        Markdown to write; standard input when omitted
+  handover fill <dir>    Run an agent on this computer to fill the TO FILL sections from the
+                         transcripts (your own sign-in; can take a long time and uses your plan)
+      --agent <name>       claude (default), codex or gemini
+      --dry-run            Show the command and prompt, run nothing
+  handover import <src> <dir>
+                         Merge handover files another agent wrote: a repository with .handover/,
+                         a folder or zip of PROJECT_HANDOVER/ and THREAD_HANDOVER/ files, or a
+                         text file with "=== FILE: <path> ===" blocks
+  prompt coordinator     Print a prompt to paste to a project's coordinator (or any cloud agent)
+                         so it writes the PROJECT_HANDOVER and THREAD_HANDOVER files
+  prompt thread          The same for one thread; --name <short-name> names its file
+      --file <path>        Save the prompt to a file instead of printing it
   mcp list               Show the MCP servers each installed agent uses
   mcp add <name>         Add an MCP server to agents (a dry run unless --apply)
       --url <url>          Remote server URL (Streamable HTTP)
@@ -270,6 +291,8 @@ async function main(argv: string[]): Promise<number> {
         'max-credits': { type: 'string' },
         as: { type: 'string' },
         role: { type: 'string' },
+        name: { type: 'string' },
+        'dry-run': { type: 'boolean', default: false },
         prompt: { type: 'string' },
         from: { type: 'string' },
         mode: { type: 'string' },
@@ -412,9 +435,32 @@ async function main(argv: string[]): Promise<number> {
           print(await handoverReadCommand(dir), formatHandover);
           return 0;
         }
-        if (sub !== 'write') throw new UsageError('Use "handover read <dir>" or "handover write <dir>".');
+        if (sub === 'import') {
+          print(await handoverImportCommand(rest[1], rest[2]), formatHandoverImport);
+          return 0;
+        }
+        if (sub === 'fill') {
+          const plan = await handoverFillPlan(dir, values.agent?.[0] ?? 'claude');
+          process.stderr.write(`${formatFillPlan(plan, values['dry-run'])}\n`);
+          if (values['dry-run']) return 0;
+          print(await handoverFillCommand(plan), formatHandoverFill);
+          return 0;
+        }
+        if (sub !== 'write') {
+          throw new UsageError('Use "handover read|write|fill <dir>" or "handover import <src> <dir>".');
+        }
         const markdown = values.file ? await fs.readFile(values.file, 'utf8') : await readStdin();
-        print(await handoverWriteCommand(dir, markdown), formatHandoverWrite);
+        print(await handoverWriteCommand(dir, markdown, values.as), formatHandoverWrite);
+        return 0;
+      }
+      case 'prompt': {
+        const result = promptCommand(rest[0], values.name);
+        if (values.file) {
+          await fs.writeFile(values.file, `${result.prompt}\n`, 'utf8');
+          print({ file: path.resolve(values.file) }, (r) => `Wrote the ${result.kind} prompt to ${r.file}`);
+        } else {
+          print(result, (r) => r.prompt);
+        }
         return 0;
       }
       case 'mcp': {

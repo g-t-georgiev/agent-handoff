@@ -77,7 +77,33 @@ In the app:
 
 The **Agents** tab lists every installed agent that can use MCP servers, and whether it is connected to agent-handoff (see [Letting agents use agent-handoff over MCP](#letting-agents-use-agent-handoff-over-mcp)). **Connect**, **Repair** and **Disconnect** first show the exact entry and file they would change; nothing is written until you press **Confirm**. On first start the app offers to connect the agents it found; **Not now** hides that offer for good.
 
-The export folder gets one subfolder per project. Open its `START_HERE.md` first. To pass the project on, give the folder to the next agent and ask it to read `START_HERE.md` and fill in `HANDOVER.md`.
+The export folder gets one subfolder per project:
+
+```
+<project>/
+  PROJECT_HANDOVER/      START_HERE.md first; MASTER_CONTEXT, PROJECT_INSTRUCTIONS, PROJECT_MEMORY,
+                         PROJECT_ARCHITECTURE, GLOBAL_DECISIONS, THREAD_REGISTRY, CURRENT_STATE,
+                         MASTER_ROADMAP, THREAD_HANDOVERS, GIT_STATE, CROSS_THREAD_DEPENDENCIES,
+                         OPEN_QUESTIONS, NEXT_ACTIONS
+  THREAD_HANDOVER/       one file per thread (session), 12 sections each
+  CLAUDE_DATA_BACKUP/    transcripts, notes, and with --raw/--config the raw files
+  MIGRATION_VERIFICATION.md   what was exported, filled, missing and redacted
+  manifest.json
+```
+
+agent-handoff fills what it can read for itself (the context, instructions, memory, thread registry, Git state of every folder, verification). What only the agents that did the work know (decisions, architecture, current state, roadmap, open questions, next actions, each thread's handover) starts as **TO FILL** sections: never invented, filled by an agent from the transcripts and the repository.
+
+### Filling in the handover
+
+```sh
+agent-handoff handover fill <bundle>                   # runs Claude Code in the bundle (or --agent codex|gemini)
+agent-handoff handover fill <bundle> --dry-run         # shows the command and the instructions only
+agent-handoff prompt coordinator --file coord.md       # a paste-ready prompt for a cloud coordinator session
+agent-handoff prompt thread --name "Plan AAA"          # the same for one thread
+agent-handoff handover import <dir, zip or reply.md> <bundle>
+```
+
+`handover fill` gives the agent the bundle as its working folder, lets it edit files there, and denies it shell and web access. Sessions that ran only in the cloud (a Code project's coordinator and its threads) are not on this computer: paste `prompt coordinator` or `prompt thread` into them. They carry the file format with them, so the session needs no other instructions. The answer comes back as files in the repository's `.handover/` folder (picked up by the next `export` automatically) or as `=== FILE: … ===` blocks in a reply, which `handover import` reads. Import accepts only the known file names, redacts them, fills TO FILL files and appends to filled ones under "Imported from …", then updates `MIGRATION_VERIFICATION.md`.
 
 ### The command line
 
@@ -107,7 +133,7 @@ agent-handoff prepare handoff-output/racing-game --for claude-ai
 # Claude Code on another machine or in another clone
 agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game          # preview
 agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code\racing-game --apply  # write
-# -> copies the bundle into .handover/ and adds a block to CLAUDE.md that imports .handover/HANDOVER.md
+# -> copies the bundle into .handover/ and adds a block to CLAUDE.md that imports the context, current state and next actions
 
 # Everything, so the new machine can `claude --resume` the old sessions
 agent-handoff export --project <key> --raw --config --user-config
@@ -118,7 +144,7 @@ agent-handoff prepare handoff-output/racing-game --for claude-code --out C:\code
 
 `--for claude-desktop` writes the same as `claude-ai`, with steps for the desktop app (its Projects are claude.ai Projects). `export --account-memory` adds claude.ai's account memory from an imported export. Every route is in [docs/GUIDE.md](docs/GUIDE.md#claude-to-claude-every-route).
 
-Fill in `HANDOVER.md` first: it is what the new Claude reads first. In the app, **Prepare for a new claude.ai Project** appears after an export. The Claude Code variant backs up `CLAUDE.md` and keeps an older `.handover/` aside; consider adding `.handover/` to the project's `.gitignore`.
+Fill in the TO FILL sections first: they are what the new Claude needs most. In the app, **Prepare for a new claude.ai Project** appears after an export. The Claude Code variant backs up `CLAUDE.md` and keeps an older `.handover/` aside; consider adding `.handover/` to the project's `.gitignore`.
 
 ### Handing a project to Gemini, OpenAI and other agents
 
@@ -129,7 +155,7 @@ The same `prepare` writes what each agent reads:
 | `chatgpt`                                  | `INSTRUCTIONS.md`, `files/` (at most 5, the Free plan limit), `HOW_TO_IMPORT.md` | Paste the instructions into a ChatGPT project (or a custom GPT) and upload the files |
 | `gemini-web`                               | `INSTRUCTIONS.md`, `knowledge/` (at most 10, a Gem's limit), `HOW_TO_IMPORT.md`  | Create a Gem (or a NotebookLM notebook) with them                                    |
 | `codex` (`agents-md`, `cursor`, `copilot`) | `.handover/` and a block in `AGENTS.md` telling the agent to read it             | Nothing: Codex, Cursor and GitHub Copilot read AGENTS.md                             |
-| `gemini-cli`                               | `.handover/` and a block in `GEMINI.md` that imports `@.handover/HANDOVER.md`    | Nothing: Gemini CLI loads GEMINI.md                                                  |
+| `gemini-cli`                               | `.handover/` and a block in `GEMINI.md` that imports the handover's key files    | Nothing: Gemini CLI loads GEMINI.md                                                  |
 
 Folder targets take `--out <project folder>` and preview until `--apply`. Upload targets take `--zip` for a single file; `export --zip` does the same for bundles.
 
@@ -156,7 +182,7 @@ claude.ai keeps web chats and Projects on Anthropic's servers, so agent-handoff 
    bun run cli -- unlink claude-ai:<uuid>
    ```
 
-   In the app, select the Project and use **Link** (or **Unlink** on the folder's project). Exporting either key writes the same merged bundle; `START_HERE.md` lists the Project's instructions and documents and marks which sessions came from claude.ai. Agents connected over MCP see the merged project too.
+   In the app, select the Project and use **Link** (or **Unlink** on the folder's project). Exporting either key writes the same merged bundle; `PROJECT_INSTRUCTIONS.md` and `PROJECT_MEMORY.md` hold the Project's instructions and documents, and `THREAD_REGISTRY.md` marks which sessions came from claude.ai. Agents connected over MCP see the merged project too.
 
 Everything from the export goes through the same redaction as other sessions.
 
@@ -173,7 +199,7 @@ agent-handoff export --project "group:Racing game" --out handoff
 agent-handoff link claude-ai:<uuid> "group:Racing game"                   # attach a claude.ai Project
 ```
 
-`START_HERE.md` lists the folders with their roles and session counts, newest activity first, marks each session with the folder it ran in, and says that folders with a `reference`, `deprecated`, `archive` or `legacy` role are history only. Groups live in `~/.agent-handoff/groups.json`. In the app, a folder's project has **Add to a group**, and a group lists its folders with **Remove** and **Add**. Over MCP, `list_projects` shows the group with its `folders`.
+`START_HERE.md` lists the folders with their roles and session counts, newest activity first, and says that folders with a `reference`, `deprecated`, `archive` or `legacy` role are history only. `THREAD_REGISTRY.md` marks each session with the folder it ran in, and `GIT_STATE.md` has each folder's branch, last commit and uncommitted changes. Groups live in `~/.agent-handoff/groups.json`. In the app, a folder's project has **Add to a group**, and a group lists its folders with **Remove** and **Add**. Over MCP, `list_projects` shows the group with its `folders`.
 
 ### ChatGPT conversations
 
@@ -259,7 +285,7 @@ Use `--agent <id>` to pick agents, and `--header "Authorization: Bearer ..."` fo
 
 ### Letting agents use agent-handoff over MCP
 
-agent-handoff is an MCP server too. Once it is added to an agent, that agent can list your projects and sessions, read a session, export a handover bundle, and read or fill in its `HANDOVER.md` without you copying files around.
+agent-handoff is an MCP server too. Once it is added to an agent, that agent can list your projects and sessions, read a session, export a handover bundle, and read or fill in its handover files without you copying files around.
 
 ```sh
 bun run cli -- mcp status             # which agents are connected
@@ -273,25 +299,25 @@ bun run cli -- mcp uninstall --apply  # remove the entries
 
 agent-handoff never edits an agent's config on its own. Every change comes from a command with `--apply` or a confirmed button in the app, and the changed file is backed up first.
 
-| Tool              | What it does                                                                 |
-| ----------------- | ---------------------------------------------------------------------------- |
-| `list_agents`     | Agents agent-handoff knows and whether they are installed                    |
-| `list_projects`   | Projects with their sessions, newest first (`query` filters by name or path) |
-| `read_session`    | One session as Markdown, with likely secrets redacted                        |
-| `export_handover` | Writes a bundle for one project and returns its folder                       |
-| `read_handover`   | A bundle's `START_HERE.md` and `HANDOVER.md`                                 |
-| `write_handover`  | Replaces `HANDOVER.md` (redacted; a filled-in earlier version is backed up)  |
-| `list_channels`   | Exchange channels, with message and file counts                              |
-| `read_messages`   | A channel's messages (redacted), with who read them                          |
-| `post_message`    | Posts a message to a channel (redacted)                                      |
-| `ack_message`     | Marks a message as read by this agent                                        |
-| `list_files`      | Files shared in a channel                                                    |
-| `get_file`        | One shared file (text redacted)                                              |
-| `put_file`        | Adds a file to a channel; never overwrites                                   |
+| Tool              | What it does                                                                    |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `list_agents`     | Agents agent-handoff knows and whether they are installed                       |
+| `list_projects`   | Projects with their sessions, newest first (`query` filters by name or path)    |
+| `read_session`    | One session as Markdown, with likely secrets redacted                           |
+| `export_handover` | Writes a bundle for one project and returns its folder                          |
+| `read_handover`   | A bundle's handover files, with the TO FILL count per file                      |
+| `write_handover`  | Replaces one handover file (redacted; a filled-in earlier version is backed up) |
+| `list_channels`   | Exchange channels, with message and file counts                                 |
+| `read_messages`   | A channel's messages (redacted), with who read them                             |
+| `post_message`    | Posts a message to a channel (redacted)                                         |
+| `ack_message`     | Marks a message as read by this agent                                           |
+| `list_files`      | Files shared in a channel                                                       |
+| `get_file`        | One shared file (text redacted)                                                 |
+| `put_file`        | Adds a file to a channel; never overwrites                                      |
 
 Over the live link (`tunnel`), remote agents get only the seven exchange tools.
 
-The `handover` prompt tells an agent how to fill in a bundle's `HANDOVER.md`. From a terminal, `handover read <dir>` and `handover write <dir> --file <md>` do the same as the last two tools.
+The `handover` prompt tells an agent how to fill in a bundle's TO FILL sections. From a terminal, `handover read <dir>` and `handover write <dir> --file <md> --as <file name>` do the same as the last two tools.
 
 ### Live link: an exchange for claude.ai, ChatGPT and the Gemini app
 
