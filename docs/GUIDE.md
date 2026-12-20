@@ -34,6 +34,13 @@ Web chats, Project instructions and Project knowledge live on Anthropic's server
 
 The export does not include uploaded files (only their names and extracted text) or artifact contents. Most exports do not record which Project a chat was in; those chats are listed under "claude.ai chats (no project)".
 
+### Cloud sessions (Claude Code on the web, Projects-tab threads)
+
+Sessions that ran in the cloud (claude.ai/code, including a Code project's coordinator and threads) are not on your computer and, as far as the docs say, not in the data export. Only threads that ran on your computer through Remote Control or the CLI wrote local transcripts, and those are already in step 1. Two routes for the rest:
+
+1. **Teleport each session into its repository** (see [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web)). In a clean checkout of the same repository (commit or stash first, signed in with the same claude.ai account; the session's branch must be pushed), run `claude --teleport` and pick the session, or `claude --teleport <session-id>`. In claude.ai/code, the session's menu has **Open in → Terminal**, and `/teleport` inside a cloud session prints the command. The conversation becomes a local Claude Code session in that folder, so `agent-handoff projects` and `export` pick it up like any other. Messages compacted away in the cloud arrive only as their summary.
+2. **Ask the agents to write it down.** Ask the coordinator and each thread to write a handover (findings, decisions, blockers, next steps) into the repository's `.handover/HANDOVER.md` and push it, or to post it to the agent-handoff exchange over the live link (section 6). A session's **Share** link also shows the full conversation to whoever has it, but it is not a file agent-handoff can read.
+
 ## 3. Fill in the handover
 
 Ask an agent that knows the project, ideally one connected to agent-handoff over MCP (step 5), to fill in `HANDOVER.md`:
