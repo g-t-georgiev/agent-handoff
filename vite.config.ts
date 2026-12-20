@@ -35,5 +35,10 @@ export default defineConfig({
   test: {
     root: '.',
     include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
+    // Windows CI runners are slow to spawn processes and touch files: tests that
+    // run the CLI, a stdio MCP server or many file writes passed in 2-5 s and
+    // sometimes timed out at the 5 s default there.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });
