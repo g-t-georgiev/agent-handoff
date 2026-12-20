@@ -410,11 +410,14 @@ export interface GroupInput {
 
 /**
  * Reads `<folder>` or `<folder>=<role>` (as typed on the command line). The role
- * is what follows the last `=`, if it has no slash in it.
+ * is what follows the last `=`, unless that looks like part of a path (a
+ * backslash, a drive colon, or a leading `/` or `.`). A role may hold `/`, as in
+ * `reference/deprecated`.
  */
 export function parseGroupFolder(text: string, role?: string): GroupFolder {
   const eq = text.lastIndexOf('=');
-  if (eq > 0 && !/[\\/]/.test(text.slice(eq + 1)) && text.slice(eq + 1)) {
+  const after = text.slice(eq + 1);
+  if (eq > 0 && after && !/[\\:]/.test(after) && !/^[/.]/.test(after)) {
     return { path: text.slice(0, eq), role: text.slice(eq + 1) };
   }
   return role ? { path: text, role } : { path: text };
