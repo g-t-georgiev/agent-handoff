@@ -12,6 +12,12 @@ import {
   exportCommand,
   handoverReadCommand,
   handoverWriteCommand,
+  handoverFillCommand,
+  handoverFillPlan,
+  handoverImportCommand,
+  handoverRequestCommand,
+  savePromptCommand,
+  promptCommand,
   importCommand,
   linkCommand,
   linksCommand,
@@ -33,6 +39,11 @@ import {
   readExportParts,
   sessionCommand,
   unlinkCommand,
+  groupAddCommand,
+  groupDeleteCommand,
+  groupRemoveCommand,
+  groupsCommand,
+  parseGroupFolder,
   UsageError,
 } from './commands/index.ts';
 import {
@@ -40,7 +51,13 @@ import {
   formatExport,
   formatHandover,
   formatHandoverWrite,
+  formatFillPlan,
+  formatHandoverFill,
+  formatHandoverImport,
+  formatHandoverRequest,
   formatImport,
+  formatGroup,
+  formatGroups,
   formatLinks,
   formatMcpAdd,
   formatMcpList,
@@ -59,7 +76,7 @@ import {
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
 import { tunnelChoices } from './commands/tunnel.ts';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const DEFAULT_PORT = 4317;
 const DEFAULT_MCP_HTTP_PORT = 8765;
 /** Optional static bearer token for `mcp serve --http`; read here only, never stored. */
@@ -107,12 +124,47 @@ Commands:
       --for gemini-cli     Same with a GEMINI.md block that imports the handover
                            (these three: --out <project folder>; a dry run unless --apply;
                            existing files are backed up or kept)
-  import <zip>...        Import a claude.ai data export (Settings > Privacy > Export data)
-  link [<key> <folder>]  Join a claude.ai Project with a local folder's project; no arguments lists links
+  import <zip>...        Import a data export: claude.ai (Settings > Privacy > Export data), ChatGPT
+                         (Settings > Data controls > Export data) or a Google Takeout of Gemini Apps
+  link [<key> <folder>]  Join a web project (claude.ai, ChatGPT, Gemini app) with a local folder's project
+                         or a group (group:<name>); no arguments lists links
   unlink <key>           Undo a link
-  handover read <dir>    Show a bundle's START_HERE.md and HANDOVER.md
-  handover write <dir>   Replace a bundle's HANDOVER.md (old one backed up)
+  group [list]           Project groups: one project made of several folders (repositories)
+  group create <name> <folder>[=<role>]...
+                         Create a group, or add folders to it; a role such as core, unreal or
+                         reference (reference/deprecated folders are history only). Its sessions
+                         and notes then list and export as one project: --project "group:<name>"
+  group add <name> <folder> [--role <role>]
+                         Add a folder, or change its role
+  group remove <name> <folder>...
+                         Take folders out of a group
+  group delete <name>    Delete a group (folders and sessions are not touched)
+  handover read <dir>    Show a bundle's START_HERE.md, its PROJECT_HANDOVER files and what is still TO FILL
+  handover write <dir> --as <file>
+                         Replace one handover file, such as GLOBAL_DECISIONS.md or
+                         THREAD_HANDOVER/<name>.md (a filled-in version is backed up)
       --file <path>        Markdown to write; standard input when omitted
+  handover fill <dir>    Run an agent on this computer to fill the TO FILL sections from the
+                         transcripts (your own sign-in; can take a long time and uses your plan)
+      --agent <name>       claude (default), codex or gemini
+      --dry-run            Show the command and prompt, run nothing
+  handover import <src> <dir>
+                         Merge handover files another agent wrote: a repository with .handover/,
+                         a folder or zip of PROJECT_HANDOVER/ and THREAD_HANDOVER/ files, a
+                         text file with "=== FILE: <path> ===" blocks, or exchange:<channel>
+  handover request coordinator|thread
+                         Ask another agent for the handover files (a preview unless --apply)
+      --via exchange --channel <name>
+                           Post the prompt to an agent on the live link; it answers with
+                           handover-reply.md, then: handover import exchange:<name> <bundle>
+      --via agent --cwd <repo> --bundle <dir> [--agent claude|codex|gemini]
+                           Run a CLI agent read-only in the repository and import its reply
+  prompt coordinator     Print a prompt for any agent (Claude, ChatGPT, Gemini, Codex...) to paste
+                         to a project's coordinator, so it writes the PROJECT_HANDOVER and
+                         THREAD_HANDOVER files itself
+  prompt thread          The same for one thread; --name <short-name> names its file
+      --file <path>        Save the prompt to a file instead of printing it
+      --zip                Also put it in a folder with a .zip next to it
   mcp list               Show the MCP servers each installed agent uses
   mcp add <name>         Add an MCP server to agents (a dry run unless --apply)
       --url <url>          Remote server URL (Streamable HTTP)
@@ -144,6 +196,7 @@ Commands:
                          with Ctrl+C. Uses Tailscale Funnel (encrypted to this computer, stable address)
       --via cloudflared    Cloudflare quick tunnel instead (no account; new address each run)
       --port <n>           Local port (default: ${DEFAULT_MCP_HTTP_PORT})
+  tunnel list            Which tunnel tools are installed, and how to install one
   send <channel> <text>  Post a message to an exchange channel
       --reply-to <id>      As a reply to that message
   inbox [channel]        List channels, or a channel's messages and files
@@ -155,8 +208,10 @@ Commands:
       --type <type>        text-to-3d, image-to-3d, remesh, retexture, rig ...
       --since <date>       Only tasks created since then
       --limit <n>          At most n tasks
-  meshy export           Save tasks as a catalog with their files before Meshy's links expire (free)
+  meshy export           Save tasks as a catalog with their files and texture maps before Meshy's
+                         links expire (free)
       --out <dir>          New or empty folder (default: ./meshy-export)
+      --type, --since, --limit   Only some tasks, as for meshy tasks
       --formats <list>     glb,fbx,usdz (default), any others, or all
       --links-only         Keep Meshy's links only (they expire 3 days after a task)
       --zip                Also write the catalog as <dir>.zip
@@ -170,14 +225,11 @@ Commands:
       --as rigging         5 credits, a rigged character (.glb only)
                            (a preview unless --apply --max-credits <n> --out <dir>)
   meshy import <catalog> Bring a meshy export into the account whose key is in MESHY_TARGET_API_KEY
-      --mode rehost        Remesh each saved GLB, 5 credits each (default)
+      --mode rehost        Keep each saved GLB's mesh as it is, 5 credits each (default)
       --mode recreate      Run each saved prompt again, 20 to 35 credits each, a new result
       --textures           With rehost: retexture from the saved texture maps (10 credits each)
                            Keeps import-map.json (old → new ids) in --out; run again to resume
                            (a preview unless --apply --max-credits <n> --out <dir>)
-      --type <type>        Only this task type (text-to-3d, image-to-3d, remesh, rig, ...)
-      --since <date>       Only tasks created since this date
-      --limit <n>          At most n tasks
   serve                  Start the API and web UI on localhost
       --port <n>           Port (default: ${DEFAULT_PORT})
 
@@ -250,6 +302,9 @@ async function main(argv: string[]): Promise<number> {
         formats: { type: 'string' },
         'max-credits': { type: 'string' },
         as: { type: 'string' },
+        role: { type: 'string' },
+        name: { type: 'string' },
+        'dry-run': { type: 'boolean', default: false },
         prompt: { type: 'string' },
         from: { type: 'string' },
         mode: { type: 'string' },
@@ -262,6 +317,8 @@ async function main(argv: string[]): Promise<number> {
         via: { type: 'string' },
         channel: { type: 'string' },
         'reply-to': { type: 'string' },
+        cwd: { type: 'string' },
+        bundle: { type: 'string' },
         'allow-redirect-host': { type: 'string', multiple: true },
         url: { type: 'string' },
         header: { type: 'string', multiple: true },
@@ -359,6 +416,30 @@ async function main(argv: string[]): Promise<number> {
         print(await linkCommand(env, { key: rest[0], folder: rest[1] }), (l) => `Linked ${l.key} to ${l.folder}`);
         return 0;
       }
+      case 'group':
+      case 'groups': {
+        const [sub, name, ...folders] = rest;
+        if (!sub || sub === 'list') {
+          print(await groupsCommand(env), formatGroups);
+          return 0;
+        }
+        if (sub === 'create' || sub === 'add') {
+          const parsed = folders.map((f) => parseGroupFolder(f, values.role));
+          print(await groupAddCommand(env, { name, folders: parsed }), formatGroup);
+          return 0;
+        }
+        if (sub === 'remove') {
+          print(await groupRemoveCommand(env, { name, folders: folders.map((f) => ({ path: f })) }), formatGroup);
+          return 0;
+        }
+        if (sub === 'delete') {
+          print(await groupDeleteCommand(env, name), (r) => `Deleted group ${r.name}. Its folders were not touched.`);
+          return 0;
+        }
+        throw new UsageError(
+          'Use "group list", "group create|add <name> <folder>[=<role>]...", "group remove <name> <folder>..." or "group delete <name>".',
+        );
+      }
       case 'unlink':
         print(await unlinkCommand(env, rest[0]), (r) => `Unlinked ${r.key}`);
         return 0;
@@ -368,9 +449,56 @@ async function main(argv: string[]): Promise<number> {
           print(await handoverReadCommand(dir), formatHandover);
           return 0;
         }
-        if (sub !== 'write') throw new UsageError('Use "handover read <dir>" or "handover write <dir>".');
+        if (sub === 'import') {
+          print(await handoverImportCommand(rest[1], rest[2], env), formatHandoverImport);
+          return 0;
+        }
+        if (sub === 'fill') {
+          const plan = await handoverFillPlan(dir, values.agent?.[0] ?? 'claude');
+          process.stderr.write(`${formatFillPlan(plan, values['dry-run'])}\n`);
+          if (values['dry-run']) return 0;
+          print(await handoverFillCommand(plan), formatHandoverFill);
+          return 0;
+        }
+        if (sub === 'request') {
+          print(
+            await handoverRequestCommand(env, {
+              ...(rest[1] ? { kind: rest[1] } : {}),
+              ...(values.name ? { name: values.name } : {}),
+              ...(values.via ? { via: values.via } : {}),
+              ...(values.channel ? { channel: values.channel } : {}),
+              ...(values.agent?.[0] ? { agent: values.agent[0] } : {}),
+              ...(values.cwd ? { cwd: values.cwd } : {}),
+              ...(values.bundle ? { bundle: values.bundle } : {}),
+              apply: values.apply,
+            }),
+            formatHandoverRequest,
+          );
+          return 0;
+        }
+        if (sub !== 'write') {
+          throw new UsageError(
+            'Use "handover read|write|fill <dir>", "handover import <src> <dir>" or "handover request coordinator|thread".',
+          );
+        }
         const markdown = values.file ? await fs.readFile(values.file, 'utf8') : await readStdin();
-        print(await handoverWriteCommand(dir, markdown), formatHandoverWrite);
+        print(await handoverWriteCommand(dir, markdown, values.as), formatHandoverWrite);
+        return 0;
+      }
+      case 'prompt': {
+        const result = promptCommand(rest[0], values.name);
+        if (values.file || values.zip) {
+          print(
+            await savePromptCommand(rest[0], {
+              ...(values.name ? { name: values.name } : {}),
+              ...(values.file ? { file: values.file } : {}),
+              zip: values.zip,
+            }),
+            (r) => `Wrote the ${r.kind} prompt to ${r.file}${r.zip ? `\nZip: ${r.zip}` : ''}`,
+          );
+        } else {
+          print(result, (r) => r.prompt);
+        }
         return 0;
       }
       case 'mcp': {

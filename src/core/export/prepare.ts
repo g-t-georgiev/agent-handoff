@@ -3,10 +3,10 @@
 //
 //   claude.ai  → a folder with PROJECT_INSTRUCTIONS.md (paste into the new
 //                Project's custom instructions), knowledge/ (upload as Project
-//                knowledge: HANDOVER.md, notes, sessions merged into a few
+//                knowledge: PROJECT_HANDOVER.md, THREAD_HANDOVERS.md, notes, sessions merged into a few
 //                digest files) and HOW_TO_IMPORT.md.
 //   Claude Code → the bundle copied into <project folder>/.handover/ and a short
-//                block in CLAUDE.md that imports .handover/HANDOVER.md, so every
+//                block in CLAUDE.md that imports .handover/PROJECT_HANDOVER/ files, so every
 //                new session starts from the handover. A dry run unless applied;
 //                CLAUDE.md is backed up and an old .handover/ is kept aside.
 
@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { encodeClaudeProjectDir } from './claude-extras.ts';
 import { readHandover } from './handover.ts';
+import { BACKUP_DIR, THREAD_DIR } from './layout.ts';
 
 /** The bundle's manifest, as far as preparing needs it. */
 interface BundleManifest {
@@ -26,7 +27,7 @@ interface BundleManifest {
 export class PrepareConflictError extends Error {}
 
 /** Notes made from a claude.ai Project's description and custom instructions. */
-const INSTRUCTIONS_NOTE = 'notes/claude-ai-instructions.md';
+const INSTRUCTIONS_NOTE = `${BACKUP_DIR}/notes/claude-ai-instructions.md`;
 /** Roughly how much text one knowledge digest holds, so each file stays easy to upload and read. */
 const DIGEST_CHARS = 150_000;
 
@@ -54,7 +55,7 @@ async function emptyOrMissing(dir: string): Promise<boolean> {
 export interface ClaudeAiPrepared {
   outDir: string;
   files: string[];
-  /** True when HANDOVER.md was still the blank template, so the new Project gets no summary. */
+  /** True when the handover still had TO FILL sections. */
   handoverIsTemplate: boolean;
 }
 
@@ -191,9 +192,9 @@ export async function prepareUploadFolder(
       '',
       `This ${profile.space} continues work handed over from earlier sessions. Before answering anything about the project:`,
       '',
-      `1. Read HANDOVER.md in ${target.startsWith('claude') ? 'the project knowledge' : where}: objective, current state, decisions, blockers and next steps.`,
+      `1. Read PROJECT_HANDOVER.md in ${target.startsWith('claude') ? 'the project knowledge' : where}: context, architecture, decisions, thread registry, current state, roadmap, open questions and next actions. Then THREAD_HANDOVERS.md for each thread's details.`,
       '2. Use the notes and the session digests as history. They can be out of date: check facts against the repository before relying on them, and say when you could not.',
-      '3. Keep the decisions recorded in HANDOVER.md unless the user changes them.',
+      '3. Keep the decisions recorded in PROJECT_HANDOVER.md unless the user changes them.',
     ].join('\n'),
   );
 
@@ -210,8 +211,16 @@ export async function prepareUploadFolder(
   }
 
   const dir = profile.filesDir;
-  if (!handover.isTemplate) await write(`${dir}/HANDOVER.md`, handover.handover);
-  let slots = profile.maxFiles === undefined ? Infinity : profile.maxFiles - (handover.isTemplate ? 0 : 1);
+  await write(`${dir}/PROJECT_HANDOVER.md`, `# ${name}: project handover\n\n${handover.handover}`);
+  const threads: string[] = [];
+  for (const f of handover.files) {
+    if (!f.file.startsWith(`${THREAD_DIR}/`)) continue;
+    const source = inside(f.file);
+    if (source) threads.push(await fs.readFile(source, 'utf8').catch(() => ''));
+  }
+  if (threads.length)
+    await write(`${dir}/THREAD_HANDOVERS.md`, `# ${name}: thread handovers\n\n${threads.join('\n\n---\n\n')}`);
+  let slots = profile.maxFiles === undefined ? Infinity : profile.maxFiles - 1 - (threads.length ? 1 : 0);
   if (notes.length && notes.length + (sessions.length ? 1 : 0) > slots) {
     // Too many files for the app: one notes file instead of one per note.
     await write(
@@ -240,11 +249,11 @@ export async function prepareUploadFolder(
       `# Setting up ${name} in ${APP_NAME[target]}`,
       '',
       ...profile.steps,
-      '4. Start a chat with: "Read HANDOVER.md, then tell me what is done, what is open and what you would do next."',
+      '4. Start a chat with: "Read PROJECT_HANDOVER.md, then tell me what is done, what is open and what you would do next."',
       '',
       ...(handover.isTemplate
         ? [
-            '**HANDOVER.md was still the blank template**, so it was left out. Fill it in (`agent-handoff handover write`, or ask an agent connected over MCP) and run `prepare` again for the best start.',
+            `**The handover still has ${handover.toFill} TO FILL section(s).** Fill them first for the best start (\`agent-handoff handover fill <bundle>\`), then run \`prepare\` again.`,
             '',
           ]
         : []),
@@ -280,7 +289,7 @@ export interface InstructionsPrepared {
 const INSTRUCTIONS_FILE: Record<InstructionsTarget, string> = { codex: 'AGENTS.md', 'gemini-cli': 'GEMINI.md' };
 
 function instructionsBlock(target: InstructionsTarget, name: string): string {
-  const intro = `Earlier work on ${name} is summarised in .handover/HANDOVER.md. Notes are in .handover/notes/ and transcripts in .handover/sessions/. They can be out of date: check the repository before relying on them.`;
+  const intro = `Earlier work on ${name} is handed over in .handover/PROJECT_HANDOVER/ (start with START_HERE.md there), with one file per thread in .handover/THREAD_HANDOVER/ and transcripts in .handover/CLAUDE_DATA_BACKUP/. They can be out of date: check the repository before relying on them.`;
   return [
     CLAUDE_MD_START,
     '## Handover',
@@ -290,8 +299,12 @@ function instructionsBlock(target: InstructionsTarget, name: string): string {
     // Gemini CLI imports @file references into its context; AGENTS.md readers (Codex, Cursor,
     // Copilot) have no import syntax, so they are told to read the file.
     target === 'gemini-cli'
-      ? '@.handover/HANDOVER.md'
-      : 'Before starting work, read .handover/HANDOVER.md: objective, current state, decisions, blockers and next steps.',
+      ? [
+          '@' + '.handover/PROJECT_HANDOVER/MASTER_CONTEXT.md',
+          '@.handover/PROJECT_HANDOVER/CURRENT_STATE.md',
+          '@.handover/PROJECT_HANDOVER/NEXT_ACTIONS.md',
+        ].join('\n')
+      : 'Before starting work, read .handover/PROJECT_HANDOVER/START_HERE.md and the files it lists: context, decisions, current state and next actions.',
     CLAUDE_MD_END,
   ].join('\n');
 }
@@ -334,7 +347,11 @@ export async function prepareInstructionsFile(
   let next: string | undefined;
   if (current === undefined) {
     next = `${block}\n`;
-    changes.push({ path: file, action: 'create', message: `Create ${fileName} that points at .handover/HANDOVER.md.` });
+    changes.push({
+      path: file,
+      action: 'create',
+      message: `Create ${fileName} that points at the handover in .handover/.`,
+    });
   } else if (current.includes(CLAUDE_MD_START)) {
     changes.push({ path: file, action: 'unchanged', message: `${fileName} already points at the handover.` });
   } else {
@@ -418,9 +435,11 @@ function claudeMdBlock(name: string): string {
     CLAUDE_MD_START,
     '## Handover',
     '',
-    `Earlier work on ${name} is summarised in .handover/HANDOVER.md, imported below. Notes are in .handover/notes/ and transcripts in .handover/sessions/. They can be out of date: check the repository before relying on them.`,
+    `Earlier work on ${name} is handed over in .handover/PROJECT_HANDOVER/ (start with START_HERE.md there; the context, current state and next actions are imported below), with one file per thread in .handover/THREAD_HANDOVER/ and transcripts in .handover/CLAUDE_DATA_BACKUP/. They can be out of date: check the repository before relying on them.`,
     '',
-    '@.handover/HANDOVER.md',
+    '@.handover/PROJECT_HANDOVER/MASTER_CONTEXT.md',
+    '@.handover/PROJECT_HANDOVER/CURRENT_STATE.md',
+    '@.handover/PROJECT_HANDOVER/NEXT_ACTIONS.md',
     CLAUDE_MD_END,
   ].join('\n');
 }
@@ -527,7 +546,7 @@ export async function prepareForClaudeCode(
   if (options.config) {
     for (const rel of extras.config?.project ?? []) {
       const source = inside(rel);
-      const relInProject = rel.replace(/^config\/project\//, '');
+      const relInProject = rel.replace(/^CLAUDE_DATA_BACKUP\/config\/project\//, '');
       if (!source || relInProject === rel) continue;
       if (relInProject === 'CLAUDE.md') {
         bundledClaudeMd = await fs.readFile(source, 'utf8');
@@ -538,7 +557,7 @@ export async function prepareForClaudeCode(
   }
   if (options.userConfig) {
     for (const rel of extras.config?.user ?? []) {
-      const relInHome = rel.replace(/^config\/user\//, '');
+      const relInHome = rel.replace(/^CLAUDE_DATA_BACKUP\/config\/user\//, '');
       if (relInHome === rel) continue;
       await plan(inside(rel), path.join(options.claudeDir!, ...relInHome.split('/')), `user config ${relInHome}`);
     }
@@ -582,7 +601,7 @@ export async function prepareForClaudeCode(
   let nextClaudeMd: string | undefined;
   if (current === undefined) {
     nextClaudeMd = `${block}\n`;
-    changes.push({ path: claudeMd, action: 'create', message: 'Create CLAUDE.md that imports .handover/HANDOVER.md.' });
+    changes.push({ path: claudeMd, action: 'create', message: 'Create CLAUDE.md that imports the handover.' });
   } else if (current.includes(CLAUDE_MD_START)) {
     if (existing === undefined) nextClaudeMd = current;
     changes.push({

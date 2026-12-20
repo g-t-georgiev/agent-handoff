@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { CONV, takeoutZip } from '../../../tests/gemini-takeout.ts';
+import { linkCommand } from '../../cli/commands/index.ts';
 import { importClaudeExport } from '../claude-ai/import.ts';
+import { listProjects } from '../discovery.ts';
 import { resolveEnvironment, type Environment } from '../env.ts';
 import { GEMINI_WEB_KEY, geminiWebAdapter } from './gemini-web.ts';
 
@@ -51,5 +53,16 @@ describe('Gemini Takeout import', () => {
     const notes = (await geminiWebAdapter.listNotes!(env)).get(GEMINI_WEB_KEY) ?? [];
     expect(notes.map((n) => n.name)).toEqual(['Gem: Race engineer']);
     expect(notes[0]?.content).toContain('Answer like a race engineer.');
+  });
+
+  it('links the Gemini app group to a local folder', async () => {
+    await importClaudeExport(env, [{ name: 'takeout.zip', data: takeoutZip() }]);
+    const folder = path.join(home, 'racing-game');
+    await fs.mkdir(folder);
+    await linkCommand(env, { key: GEMINI_WEB_KEY, folder });
+    const projects = await listProjects(env);
+    const merged = projects.find((p) => p.linked?.some((l) => l.key === GEMINI_WEB_KEY));
+    expect(merged?.sessions.some((s) => s.agent === 'gemini-web')).toBe(true);
+    await expect(linkCommand(env, { key: 'nope:1', folder })).rejects.toThrow(/web project key/);
   });
 });

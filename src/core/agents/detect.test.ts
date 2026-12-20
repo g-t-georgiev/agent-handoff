@@ -28,6 +28,16 @@ describe('detectAgents', () => {
     });
   });
 
+  it('uses the Windows Claude Desktop data folder for its MCP config', async () => {
+    const pkg = path.join(home, 'AppData', 'Local', 'Claude-Data', 'claude_abc123');
+    await fs.mkdir(pkg, { recursive: true });
+    await fs.mkdir(path.join(home, 'AppData', 'Roaming', 'Claude'), { recursive: true });
+    const env = resolveEnvironment({ homeDir: home, platform: 'win32' });
+    const desktop = (await detectAgents(env)).find((a) => a.id === 'claude-desktop');
+    expect(desktop?.installed).toBe(true);
+    expect(desktop?.mcpConfigs.map((c) => c.path)).toEqual([path.join(pkg, 'claude_desktop_config.json')]);
+  });
+
   it('reports MCP config locations even for agents that are not installed', async () => {
     const env = resolveEnvironment({ homeDir: home, platform: 'linux' });
     const codex = (await detectAgents(env)).find((a) => a.id === 'codex');

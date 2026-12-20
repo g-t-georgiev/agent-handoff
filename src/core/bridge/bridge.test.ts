@@ -121,6 +121,14 @@ const self = (entry = '/repo/src/cli/main.ts'): McpServerSpec => ({
   args: [entry, 'mcp', 'serve'],
 });
 
+describe('an empty config file', () => {
+  it('is treated as an empty config, not a broken one', async () => {
+    await write('.cursor/mcp.json', '');
+    const plan = await planMcpAdd(env, meshy, ['cursor']);
+    expect(plan.map((c) => [c.agent, c.status])).toEqual([['cursor', 'add']]);
+  });
+});
+
 describe('mcpConnections', () => {
   it('tells connected, stale, missing and unreadable configs apart', async () => {
     await write(

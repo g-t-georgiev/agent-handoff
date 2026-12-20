@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { importExport, linkProject, unlinkProject, type ProjectGroup } from './api.ts';
 
-/** Header button that imports a claude.ai data export (one or more zips). */
+/** Header button that imports a data export: claude.ai, ChatGPT or a Google Takeout of the Gemini app (one or more zips). */
 export function ImportButton({ onImported }: { onImported: (message: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -14,7 +14,11 @@ export function ImportButton({ onImported }: { onImported: (message: string) => 
     try {
       const result = await importExport([...files]);
       onImported(
-        `Imported the claude.ai export of ${result.exportDate}: ${result.conversations} conversations, ${result.projects} projects.`,
+        result.source === 'chatgpt'
+          ? `Imported the ChatGPT export of ${result.exportDate}: ${result.conversations} conversations.`
+          : result.source === 'gemini-web'
+            ? `Imported the Gemini app's Takeout of ${result.exportDate}: about ${result.conversations} conversations (best effort).`
+            : `Imported the claude.ai export of ${result.exportDate}: ${result.conversations} conversations, ${result.projects} projects.`,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -37,10 +41,10 @@ export function ImportButton({ onImported }: { onImported: (message: string) => 
       <button
         type="button"
         disabled={busy}
-        title="The zip from claude.ai Settings → Privacy → Export data"
+        title="A zip from claude.ai (Settings → Privacy → Export data), ChatGPT (Settings → Data controls → Export data) or Google Takeout (My Activity → Gemini Apps)"
         onClick={() => input.current?.click()}
       >
-        {busy ? 'Importing…' : 'Import claude.ai export'}
+        {busy ? 'Importing…' : 'Import an export'}
       </button>
       {error ? <span className="error">{error}</span> : null}
     </span>
@@ -70,14 +74,14 @@ export function LinkControls(props: { project: ProjectGroup; folders: ProjectGro
     }
   };
 
-  const isWebProject = project.key.startsWith('claude-ai:') || project.key.startsWith('chatgpt:');
+  const isWebProject = ['claude-ai:', 'chatgpt:', 'gemini-web:'].some((p) => project.key.startsWith(p));
   if (!isWebProject && !project.linked?.length) return null;
 
   return (
     <div className="links">
       {project.linked?.map((l) => (
         <p key={l.key} className="meta">
-          Includes the claude.ai project <strong>{l.name}</strong>: its chats, instructions and documents.{' '}
+          Includes the web project <strong>{l.name}</strong>: its chats, instructions and documents.{' '}
           <button type="button" disabled={busy} onClick={() => run(() => unlinkProject(l.key))}>
             Unlink
           </button>
@@ -86,7 +90,7 @@ export function LinkControls(props: { project: ProjectGroup; folders: ProjectGro
       {isWebProject ? (
         <div className="export">
           <label>
-            Link to the local folder where this work happens
+            Link to the local folder (or group:&lt;name&gt;) where this work happens
             <input
               list="link-folders"
               value={folder}
@@ -95,7 +99,7 @@ export function LinkControls(props: { project: ProjectGroup; folders: ProjectGro
             />
             <datalist id="link-folders">
               {props.folders.map((f) => (
-                <option key={f.key} value={f.path} />
+                <option key={f.key} value={f.folders ? f.key : f.path} />
               ))}
             </datalist>
           </label>

@@ -51,7 +51,9 @@ describe('agent-handoff CLI', () => {
       expect(code).toBe(0);
       const result = JSON.parse(stdout) as { projects: Array<{ name: string; sessionCount: number }> };
       expect(result.projects).toMatchObject([{ name: 'telemetry', sessionCount: 1 }]);
-      await expect(fs.access(path.join(out, 'telemetry', 'START_HERE.md'))).resolves.toBeUndefined();
+      await expect(
+        fs.access(path.join(out, 'telemetry', 'PROJECT_HANDOVER', 'START_HERE.md')),
+      ).resolves.toBeUndefined();
     } finally {
       await fs.rm(out, { recursive: true, force: true });
     }
@@ -132,7 +134,7 @@ describe('agent-handoff CLI', () => {
       const result = run('export', '--project', key, '--out', out);
       expect(result.projects).toMatchObject([{ name: 'racing-game', sessionCount: 2 }]);
       const files = result.projects[0].files as string[];
-      expect(files).toContain('notes/claude-ai-instructions.md');
+      expect(files).toContain('CLAUDE_DATA_BACKUP/notes/claude-ai-instructions.md');
       run('unlink', key);
       expect(run('link')).toEqual([]);
     } finally {
@@ -184,7 +186,9 @@ describe('agent-handoff CLI', () => {
           catalog: 'meshy/catalog.json',
           tasks: 3,
         });
-        expect(await fs.readFile(path.join(dir, 'START_HERE.md'), 'utf8')).toContain('Meshy assets');
+        expect(await fs.readFile(path.join(dir, 'PROJECT_HANDOVER', 'START_HERE.md'), 'utf8')).toContain(
+          'Meshy assets',
+        );
         const model = path.join(out, 'car.glb');
         await fs.writeFile(model, 'glTF');
         const preview = await run(MOCK_KEY, 'meshy', 'upload', model);
@@ -230,13 +234,17 @@ describe('agent-handoff CLI', () => {
       expect(dry).toMatchObject({ applied: false });
       await expect(fs.access(path.join(project, 'CLAUDE.md'))).rejects.toThrow();
       expect(run('prepare', bundle, '--for', 'claude-code', '--out', project, '--apply').status).toBe(0);
-      expect(await fs.readFile(path.join(project, 'CLAUDE.md'), 'utf8')).toContain('@.handover/HANDOVER.md');
+      expect(await fs.readFile(path.join(project, 'CLAUDE.md'), 'utf8')).toContain(
+        '@.handover/PROJECT_HANDOVER/MASTER_CONTEXT.md',
+      );
       expect(run('prepare', bundle, '--for', 'gemini').status).toBe(2);
       const gpt = JSON.parse(run('prepare', bundle, '--for', 'chatgpt', '--zip').stdout);
       expect(gpt).toMatchObject({ kind: 'upload', target: 'chatgpt', zip: `${bundle}-chatgpt.zip` });
       expect(run('prepare', bundle, '--for', 'codex', '--out', project, '--zip').status).toBe(2);
       expect(run('prepare', bundle, '--for', 'cursor', '--out', project, '--apply').status).toBe(0);
-      expect(await fs.readFile(path.join(project, 'AGENTS.md'), 'utf8')).toContain('.handover/HANDOVER.md');
+      expect(await fs.readFile(path.join(project, 'AGENTS.md'), 'utf8')).toContain(
+        '.handover/PROJECT_HANDOVER/START_HERE.md',
+      );
     } finally {
       await fs.rm(home, { recursive: true, force: true });
     }

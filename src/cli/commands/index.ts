@@ -3,9 +3,18 @@
 // the server returns it as JSON, so the UI, the tests and scripts all go
 // through exactly the same code.
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  bundleDir,
+  fillPrompt,
+  importHandoverFiles,
+  readIncoming,
+  refreshBundle,
+  THREAD_DIR,
+  writableFile,
+  type HandoverImportResult,
   importClaudeExport,
   prepareForClaudeCode,
   prepareInstructionsFile,
@@ -17,6 +26,13 @@ import {
   type ClaudeAiPrepared,
   type ClaudeCodePrepared,
   InvalidExportError,
+  addToGroup,
+  deleteGroup,
+  GROUP_PREFIX,
+  readGroups,
+  removeFromGroup,
+  type GroupFolder,
+  type ProjectGroupDefinition,
   readLinks,
   removeLink,
   setLink,
@@ -35,6 +51,7 @@ import {
   type McpConnection,
   type McpServerSpec,
   exportBundle,
+  findProject,
   listProjects,
   readHandover,
   readSession,
@@ -53,9 +70,11 @@ import type { MeshyClient } from '../../core/meshy/client.ts';
 import { exportMeshyCatalog } from '../../core/meshy/export.ts';
 import { NotFoundError, UsageError } from './errors.ts';
 import { meshyFromEnv, taskFilters } from './meshy.ts';
+import { readExchangeReplies } from './handover-request.ts';
 
 export { NotFoundError, UsageError } from './errors.ts';
 export * from './meshy.ts';
+export * from './handover-request.ts';
 
 /** `agents`: which agents are installed. */
 export function agentsCommand(env: Environment): Promise<AgentInfo[]> {
@@ -156,13 +175,8 @@ async function addToBundle(dir: string, catalog: string, tasks: number): Promise
   const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8')) as Record<string, unknown>;
   manifest.meshy = { catalog, tasks };
   await fs.writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-  const startHere = path.join(dir, 'START_HERE.md');
-  const text = await fs.readFile(startHere, 'utf8');
-  await fs.writeFile(
-    startHere,
-    `${text.replace(/\s*$/, '')}\n\n## Meshy assets\n\n${tasks} Meshy task(s) are listed in meshy/CATALOG.md, with their files in meshy/models/ and full inputs in meshy/catalog.json.\n`,
-    'utf8',
-  );
+  // START_HERE.md lists the Meshy assets from the manifest.
+  await refreshBundle(dir);
 }
 
 /** `mcp list`: the MCP servers each installed agent is configured with. */
@@ -194,7 +208,7 @@ export async function mcpAddCommand(env: Environment, input: McpAddInput): Promi
   return runPlan(await planMcpAdd(env, input.spec, input.agents), input.apply);
 }
 
-/** `handover read <dir>`: a bundle's START_HERE.md and HANDOVER.md. */
+/** `handover read <dir>`: a bundle's START_HERE.md and PROJECT_HANDOVER files. */
 export async function handoverReadCommand(dir: string | undefined): Promise<HandoverContent> {
   if (!dir) throw new UsageError('A bundle folder is required, for example handoff-output/racing-game');
   try {
@@ -204,18 +218,179 @@ export async function handoverReadCommand(dir: string | undefined): Promise<Hand
   }
 }
 
-/** `handover write <dir>`: replace a bundle's HANDOVER.md (the old one is backed up unless it was the template). */
+/**
+ * `handover write <dir> --as <file>`: replace one handover file of a bundle,
+ * such as GLOBAL_DECISIONS.md or THREAD_HANDOVER/<name>.md (a filled-in version
+ * is backed up first).
+ */
 export async function handoverWriteCommand(
   dir: string | undefined,
   markdown: string | undefined,
+  file?: string,
 ): Promise<HandoverWriteResult> {
   if (!dir) throw new UsageError('A bundle folder is required.');
+  if (!file) {
+    throw new UsageError(
+      'Name the file to write with --as, for example --as GLOBAL_DECISIONS.md or --as THREAD_HANDOVER/<name>.md.',
+    );
+  }
+  if (!writableFile(file)) throw new UsageError(`${file} is not a handover file an agent writes.`);
   if (!markdown?.trim()) throw new UsageError('The handover text is empty.');
   try {
-    return await writeHandover(dir, markdown);
+    return await writeHandover(dir, file, markdown);
   } catch (error) {
     throw error instanceof NotABundleError ? new NotFoundError(error.message) : error;
   }
+}
+
+/**
+ * `handover import <files> <bundle>`: merge handover files another agent wrote.
+ * `exchange:<channel>` reads the replies agents put into an exchange channel.
+ */
+export async function handoverImportCommand(
+  source: string | undefined,
+  bundle: string | undefined,
+  env?: Environment,
+): Promise<HandoverImportResult> {
+  if (!source || !bundle) {
+    throw new UsageError(
+      'Use "handover import <folder|zip|pasted .md|exchange:<channel>> <bundle>": a repository with .handover/, a zip of the files, text with "=== FILE: ... ===" blocks, or an exchange channel.',
+    );
+  }
+  let dir: string;
+  try {
+    dir = await bundleDir(bundle);
+  } catch (error) {
+    throw error instanceof NotABundleError ? new NotFoundError(error.message) : error;
+  }
+  const fromExchange = source.startsWith('exchange:');
+  if (fromExchange && !env) throw new UsageError('exchange: sources need the environment.');
+  const incoming = fromExchange
+    ? await readExchangeReplies(env!, source.slice('exchange:'.length))
+    : await readIncoming(path.resolve(source)).catch((error: Error) => {
+        throw new NotFoundError(error.message);
+      });
+  if (!incoming.length) {
+    throw new NotFoundError(
+      `No handover files found in ${source}. Expected PROJECT_HANDOVER/*.md or THREAD_HANDOVER/*.md, or "=== FILE: ... ===" blocks.`,
+    );
+  }
+  return importHandoverFiles(dir, incoming, fromExchange ? source : path.basename(path.resolve(source)));
+}
+
+/** Which agent `handover fill` runs, and how. */
+export type FillAgent = 'claude' | 'codex' | 'gemini';
+
+/** File `handover fill` leaves in the bundle for the agent to read; removed afterwards. */
+export const FILL_INSTRUCTIONS = 'FILL_INSTRUCTIONS.md';
+
+/** What `handover fill` will run (or, with --dry-run, would run). */
+export interface HandoverFillPlan {
+  dir: string;
+  agent: FillAgent;
+  command: string;
+  args: string[];
+  /** Run through the shell: npm installs (codex, gemini) are .cmd shims on Windows. */
+  shell: boolean;
+  prompt: string;
+  sessions: number;
+  threads: number;
+  toFill: number;
+  /** Size of the transcripts the agent reads, in bytes. */
+  transcriptBytes: number;
+}
+
+const FILL_ARGS: Record<FillAgent, { command: string; args: (instruction: string) => string[] }> = {
+  // Edits are accepted inside the working folder (the bundle) only; no shell, no web.
+  claude: {
+    command: 'claude',
+    args: (instruction) => [
+      '-p',
+      instruction,
+      '--permission-mode',
+      'acceptEdits',
+      '--allowedTools',
+      'Read,Glob,Grep,Edit,Write',
+      '--disallowedTools',
+      'Bash,WebFetch,WebSearch',
+    ],
+  },
+  codex: {
+    command: 'codex',
+    args: (instruction) => ['exec', '--sandbox', 'workspace-write', '--skip-git-repo-check', instruction],
+  },
+  gemini: { command: 'gemini', args: (instruction) => ['--approval-mode', 'auto_edit', '-p', instruction] },
+};
+
+/** Plans `handover fill <bundle>`: the agent, its command line and the prompt. Runs nothing. */
+export async function handoverFillPlan(bundle: string | undefined, agent = 'claude'): Promise<HandoverFillPlan> {
+  if (!bundle) throw new UsageError('A bundle folder is required: handover fill <bundle>');
+  if (!(agent in FILL_ARGS)) throw new UsageError('--agent is claude, codex or gemini.');
+  let dir: string;
+  try {
+    dir = await bundleDir(bundle);
+  } catch (error) {
+    throw error instanceof NotABundleError ? new NotFoundError(error.message) : error;
+  }
+  const content = await readHandover(dir);
+  const manifest = JSON.parse(await fs.readFile(path.join(dir, 'manifest.json'), 'utf8')) as {
+    sessions?: Array<{ file?: string; thread?: string }>;
+  };
+  let transcriptBytes = 0;
+  for (const s of manifest.sessions ?? []) {
+    if (s.file) transcriptBytes += (await fs.stat(path.join(dir, s.file)).catch(() => undefined))?.size ?? 0;
+  }
+  const spec = FILL_ARGS[agent as FillAgent];
+  const instruction = `Follow the instructions in ${FILL_INSTRUCTIONS} in this folder.`;
+  return {
+    dir,
+    agent: agent as FillAgent,
+    command: spec.command,
+    args: spec.args(instruction),
+    shell: process.platform === 'win32' && agent !== 'claude',
+    prompt: fillPrompt(),
+    sessions: manifest.sessions?.length ?? 0,
+    threads: content.files.filter((f) => f.file.startsWith(`${THREAD_DIR}/`)).length,
+    toFill: content.toFill,
+    transcriptBytes,
+  };
+}
+
+/** Result of `handover fill`. */
+export interface HandoverFillResult {
+  plan: HandoverFillPlan;
+  exitCode: number;
+  toFillBefore: number;
+  toFillAfter: number;
+}
+
+/**
+ * `handover fill <bundle>`: runs the chosen agent's CLI headless in the bundle
+ * folder, with the user's own sign-in, to fill the TO FILL sections. It can take
+ * a long time and uses the user's plan; it only ever runs when asked to.
+ */
+export async function handoverFillCommand(plan: HandoverFillPlan): Promise<HandoverFillResult> {
+  const instructions = path.join(plan.dir, FILL_INSTRUCTIONS);
+  await fs.writeFile(instructions, `${plan.prompt}\n`, 'utf8');
+  let exitCode: number;
+  try {
+    exitCode = await new Promise<number>((resolve, reject) => {
+      const child = spawn(plan.command, plan.args, {
+        cwd: plan.dir,
+        stdio: ['ignore', 'inherit', 'inherit'],
+        shell: plan.shell,
+        windowsHide: true,
+      });
+      child.on('error', (error) =>
+        reject(new NotFoundError(`Could not start ${plan.command}: ${error.message}. Is it installed and signed in?`)),
+      );
+      child.on('exit', (code) => resolve(code ?? 1));
+    });
+  } finally {
+    await fs.rm(instructions, { force: true });
+  }
+  const { toFill } = await refreshBundle(plan.dir);
+  return { plan, exitCode, toFillBefore: plan.toFill, toFillAfter: toFill };
 }
 
 /** Server name agents see for agent-handoff's own MCP server. */
@@ -362,26 +537,116 @@ export interface LinkInput {
 }
 
 /**
- * `link <key> <folder>`: merge a claude.ai Project (or the claude.ai chats with no
- * project) into the project of a local folder, so one handover holds the web chats,
- * the Project's instructions and documents, and the folder's agent sessions.
+ * `link <key> <folder>`: merge a web project (a claude.ai Project, a ChatGPT project,
+ * the Gemini app's chats, or a web app's chats with no project) into the project of a
+ * local folder, so one handover holds the web chats, the project's instructions and
+ * documents, and the folder's agent sessions.
  */
 export async function linkCommand(env: Environment, input: LinkInput, cwd = process.cwd()): Promise<LinkInfo> {
-  if (!input.key?.startsWith('claude-ai:')) {
-    throw new UsageError('Give a claude.ai project key (from `projects`), for example: link claude-ai:<uuid> <folder>');
+  const key = input.key;
+  if (!key || !WEB_PROJECT_PREFIXES.some((p) => key.startsWith(p))) {
+    throw new UsageError(
+      'Give a web project key (from `projects`): claude-ai:<uuid>, chatgpt:<id> or gemini-web:app, for example: link claude-ai:<uuid> <folder>',
+    );
   }
-  if (!input.folder) throw new UsageError('Give the folder to link the project to.');
+  if (!input.folder) throw new UsageError('Give the folder (or group:<name>) to link the project to.');
+  if (input.folder.startsWith(GROUP_PREFIX)) {
+    const name = input.folder.slice(GROUP_PREFIX.length);
+    if (!(await readGroups(env)).some((g) => g.name === name)) throw new NotFoundError(`No group named ${name}.`);
+    if (!findProject(await listProjects(env), key)) {
+      throw new NotFoundError(`No web project with key ${key}. Import an export first, then see \`projects\`.`);
+    }
+    return { key, folder: await setLink(env, key, input.folder, true) };
+  }
   const folder = path.resolve(cwd, input.folder);
   const stat = await fs.stat(folder).catch(() => undefined);
   if (!stat?.isDirectory()) throw new NotFoundError(`Not a folder: ${folder}`);
   const known = await listProjects(env);
-  if (!known.some((p) => p.key === input.key || p.linked?.some((l) => l.key === input.key))) {
-    throw new NotFoundError(
-      `No claude.ai project with key ${input.key}. Import an export first, then see \`projects\`.`,
-    );
+  if (!findProject(known, key)) {
+    throw new NotFoundError(`No web project with key ${input.key}. Import an export first, then see \`projects\`.`);
   }
-  return { key: input.key, folder: await setLink(env, input.key, folder) };
+  return { key, folder: await setLink(env, key, folder) };
 }
+
+/** Input of the `group` commands. */
+export interface GroupInput {
+  name?: string;
+  /** Folders, each with an optional role (`core`, `unreal`, `reference`...). */
+  folders?: GroupFolder[];
+}
+
+/**
+ * Reads `<folder>` or `<folder>=<role>` (as typed on the command line). The role
+ * is what follows the last `=`, unless that looks like part of a path (a
+ * backslash, a drive colon, or a leading `/` or `.`). A role may hold `/`, as in
+ * `reference/deprecated`.
+ */
+export function parseGroupFolder(text: string, role?: string): GroupFolder {
+  const eq = text.lastIndexOf('=');
+  const after = text.slice(eq + 1);
+  if (eq > 0 && after && !/[\\:]/.test(after) && !/^[/.]/.test(after)) {
+    return { path: text.slice(0, eq), role: text.slice(eq + 1) };
+  }
+  return role ? { path: text, role } : { path: text };
+}
+
+/** `group` with no arguments: every project group, with its folders. */
+export async function groupsCommand(env: Environment): Promise<ProjectGroupDefinition[]> {
+  return readGroups(env);
+}
+
+/**
+ * `group add <name> <folder>...`: create a project group, or add folders to it. The
+ * sessions and notes of every folder then show up, and export, as one project
+ * (`group:<name>`).
+ */
+export async function groupAddCommand(
+  env: Environment,
+  input: GroupInput,
+  cwd = process.cwd(),
+): Promise<ProjectGroupDefinition> {
+  const name = input.name?.trim();
+  if (!name) throw new UsageError('Give the group a name, for example: group create "My game" <folder>...');
+  if (/[\\/]/.test(name)) throw new UsageError('A group name cannot contain slashes.');
+  if (!input.folders?.length) throw new UsageError('Give at least one folder.');
+  for (const folder of input.folders) {
+    const resolved = path.resolve(cwd, folder.path);
+    const stat = await fs.stat(resolved).catch(() => undefined);
+    if (!stat?.isDirectory()) throw new NotFoundError(`Not a folder: ${resolved}`);
+  }
+  return addToGroup(env, name, input.folders, cwd);
+}
+
+/** `group remove <name> <folder>...`: take folders out of a group. */
+export async function groupRemoveCommand(
+  env: Environment,
+  input: GroupInput,
+  cwd = process.cwd(),
+): Promise<ProjectGroupDefinition> {
+  if (!input.name) throw new UsageError('Give the group name.');
+  if (!input.folders?.length) throw new UsageError('Give the folders to remove.');
+  const group = await removeFromGroup(
+    env,
+    input.name,
+    input.folders.map((f) => f.path),
+    cwd,
+  );
+  if (!group) throw new NotFoundError(`No group named ${input.name}.`);
+  return group;
+}
+
+/** `group delete <name>`: delete a group. Its folders and their sessions are not touched. */
+export async function groupDeleteCommand(
+  env: Environment,
+  name: string | undefined,
+): Promise<{ name: string; deleted: boolean }> {
+  if (!name) throw new UsageError('Give the group name.');
+  if (!(await deleteGroup(env, name))) throw new NotFoundError(`No group named ${name}.`);
+  return { name, deleted: true };
+}
+
+/** Key prefixes of projects that come from a web app's export and can be linked to a folder. */
+export const WEB_PROJECT_PREFIXES = ['claude-ai:', 'chatgpt:', 'gemini-web:'];
 
 /** `unlink <key>`: undo a link. The project shows up on its own again. */
 export async function unlinkCommand(

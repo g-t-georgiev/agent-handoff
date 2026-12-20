@@ -90,12 +90,16 @@ describe('linking a claude.ai project to a folder', () => {
     const result = await exportBundle(env, { projectKeys: [KEY], outDir: out, now: new Date('2026-12-19T00:00:00Z') });
     expect(result.missing).toEqual([]);
     const dir = result.projects[0]!.dir;
-    const startHere = await fs.readFile(path.join(dir, 'START_HERE.md'), 'utf8');
-    expect(startHere).toContain('## claude.ai Project instructions and documents');
-    expect(startHere).toContain('notes/claude-ai-doc-design.md');
-    expect(startHere).toContain('(claude.ai web chat)');
-    expect(startHere).toContain('Linked claude.ai Projects:** Racing Game');
-    const instructions = await fs.readFile(path.join(dir, 'notes', 'claude-ai-instructions.md'), 'utf8');
+    const read = (rel: string) => fs.readFile(path.join(dir, ...rel.split('/')), 'utf8');
+    expect(await read('PROJECT_HANDOVER/MASTER_CONTEXT.md')).toContain('**Linked web projects:** Racing Game');
+    expect(await read('PROJECT_HANDOVER/PROJECT_MEMORY.md')).toContain(
+      'CLAUDE_DATA_BACKUP/notes/claude-ai-doc-design.md',
+    );
+    expect(await read('PROJECT_HANDOVER/THREAD_REGISTRY.md')).toMatch(/\| claude-ai \|/);
+    const projectInstructions = await read('PROJECT_HANDOVER/PROJECT_INSTRUCTIONS.md');
+    expect(projectInstructions).toContain('## claude.ai Project instructions');
+    expect(projectInstructions).not.toContain('sk-ant-api03');
+    const instructions = await read('CLAUDE_DATA_BACKUP/notes/claude-ai-instructions.md');
     expect(instructions).toContain('[REDACTED:');
     expect(instructions).not.toContain('sk-ant-api03');
   });

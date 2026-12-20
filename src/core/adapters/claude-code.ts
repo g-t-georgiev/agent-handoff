@@ -38,6 +38,7 @@ interface RawContentBlock {
   type?: string;
   text?: string;
   name?: string;
+  input?: { file_path?: unknown; path?: unknown; notebook_path?: unknown };
 }
 
 function projectsDir(env: Environment): string {
@@ -56,12 +57,18 @@ function toMessage(record: RawRecord): SessionMessage | undefined {
   const content = record.message?.content;
   const texts: string[] = [];
   const toolCalls: string[] = [];
+  const toolTargets: Array<{ tool: string; path: string }> = [];
   if (typeof content === 'string') {
     texts.push(content);
   } else if (Array.isArray(content)) {
     for (const block of content) {
       if (block.type === 'text' && block.text) texts.push(block.text);
-      if (block.type === 'tool_use' && block.name) toolCalls.push(block.name);
+      if (block.type === 'tool_use' && block.name) {
+        toolCalls.push(block.name);
+        // The file or folder the tool worked on, to tell repositories worked in from ones only read.
+        const target = block.input?.file_path ?? block.input?.notebook_path ?? block.input?.path;
+        if (typeof target === 'string' && target.length < 1024) toolTargets.push({ tool: block.name, path: target });
+      }
     }
   }
   const text = texts.join('\n\n').trim();
@@ -72,6 +79,7 @@ function toMessage(record: RawRecord): SessionMessage | undefined {
     text,
     timestamp: record.timestamp,
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
+    ...(toolTargets.length > 0 ? { toolTargets } : {}),
   };
 }
 

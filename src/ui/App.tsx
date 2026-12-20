@@ -3,6 +3,7 @@ import {
   getAgents,
   getMcpStatus,
   getProjects,
+  getPrompt,
   getSession,
   prepareBundle,
   runExport,
@@ -14,6 +15,7 @@ import {
 } from './api.ts';
 import { AgentsPanel } from './AgentsPanel.tsx';
 import { ImportButton, LinkControls } from './ClaudeAi.tsx';
+import { GroupControls } from './GroupControls.tsx';
 import { MeshyPanel } from './MeshyPanel.tsx';
 import { McpPanel } from './McpPanel.tsx';
 
@@ -123,6 +125,25 @@ function SessionPreview({ id }: { id: string }) {
   );
 }
 
+/** Copies a paste-ready handover prompt for any agent's coordinator or thread. */
+function CopyPrompt({ kind, label }: { kind: 'coordinator' | 'thread'; label: string }) {
+  const [state, setState] = useState<string>();
+  const copy = async () => {
+    try {
+      const { prompt } = await getPrompt(kind);
+      await navigator.clipboard.writeText(prompt);
+      setState('Copied');
+    } catch (e) {
+      setState((e as Error).message);
+    }
+  };
+  return (
+    <button type="button" onClick={copy} title="Paste it into the coordinator or thread session">
+      {state ?? label}
+    </button>
+  );
+}
+
 function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<string> }) {
   const [outDir, setOutDir] = useState('handoff-output');
   const [redact, setRedact] = useState(true);
@@ -154,7 +175,9 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
             }
           : { bundle: dir, target, out: projectFolder, apply, sessions: raw, memory: raw, config, userConfig },
       );
-      const blank = done.handoverIsTemplate ? ' HANDOVER.md is still blank: fill it in first for the best start.' : '';
+      const blank = done.handoverIsTemplate
+        ? ' The handover still has TO FILL sections: fill them first for the best start.'
+        : '';
       if (done.kind === 'upload') {
         setPrepared(
           `Wrote ${done.files.length} files to ${done.outDir}${done.zip ? ` and ${done.zip}` : ''}. Follow HOW_TO_IMPORT.md there.${blank}`,
@@ -256,29 +279,49 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
         </div>
       ) : null}
       {result?.projects.map((p) => (
-        <p key={p.key} className="done">
-          Wrote {p.files.length} files to <code>{p.dir}</code>
-          {p.zip ? (
-            <>
-              {' '}
-              and <code>{p.zip}</code>
-            </>
-          ) : null}{' '}
-          {uploadTarget ? (
-            <button type="button" disabled={busy} onClick={() => prepare(p.dir)}>
-              Prepare
-            </button>
-          ) : (
-            <>
-              <button type="button" disabled={busy || !projectFolder} onClick={() => prepare(p.dir)}>
-                Preview
-              </button>{' '}
-              <button type="button" disabled={busy || !projectFolder} onClick={() => prepare(p.dir, true)}>
-                Apply
+        <div key={p.key}>
+          <p className="done">
+            Start with <code>PROJECT_HANDOVER/START_HERE.md</code>; <code>MIGRATION_VERIFICATION.md</code> lists what is
+            filled and what is missing.{' '}
+            {p.toFill ? (
+              <>
+                {p.toFill} section(s) still say TO FILL. Fill them on this computer with{' '}
+                <code>agent-handoff handover fill "{p.dir}"</code>, or paste a prompt into any agent (Claude, ChatGPT,
+                Gemini, Codex...) and bring its files back with <code>agent-handoff handover import</code>:{' '}
+                <CopyPrompt kind="coordinator" label="Copy the coordinator prompt" />{' '}
+                <CopyPrompt kind="thread" label="Copy the thread prompt" />
+              </>
+            ) : (
+              'Every section is filled in.'
+            )}
+            {p.secretsLeft ? (
+              <strong> The secret check still found {p.secretsLeft} likely secret(s): review before sharing.</strong>
+            ) : null}
+          </p>
+          <p className="done">
+            Wrote {p.files.length} files to <code>{p.dir}</code>
+            {p.zip ? (
+              <>
+                {' '}
+                and <code>{p.zip}</code>
+              </>
+            ) : null}{' '}
+            {uploadTarget ? (
+              <button type="button" disabled={busy} onClick={() => prepare(p.dir)}>
+                Prepare
               </button>
-            </>
-          )}
-        </p>
+            ) : (
+              <>
+                <button type="button" disabled={busy || !projectFolder} onClick={() => prepare(p.dir)}>
+                  Preview
+                </button>{' '}
+                <button type="button" disabled={busy || !projectFolder} onClick={() => prepare(p.dir, true)}>
+                  Apply
+                </button>
+              </>
+            )}
+          </p>
+        </div>
       ))}
       {prepared ? <p className="done">{prepared}</p> : null}
     </div>
@@ -392,6 +435,14 @@ export function App() {
                 folders={projects?.filter((p) => p.path) ?? []}
                 onChanged={() => {
                   setSelectedKey(undefined);
+                  load();
+                }}
+              />
+              <GroupControls
+                project={project}
+                groups={projects?.filter((p) => p.folders) ?? []}
+                onChanged={(key) => {
+                  setSelectedKey(key);
                   load();
                 }}
               />

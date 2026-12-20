@@ -7,7 +7,7 @@
 //   GET  /api/sessions/<id>
 //   POST /api/export        body: ExportInput
 //   POST /api/prepare       body: PrepareInput
-//   POST /api/import        multipart form, one or more `file` fields: claude.ai export zips
+//   POST /api/import        multipart form, one or more `file` fields: export zips (claude.ai, ChatGPT, Google Takeout)
 //   GET  /api/links
 //   POST /api/link          body: LinkInput
 //   POST /api/unlink        body: { key }
@@ -31,6 +31,12 @@ import {
   linksCommand,
   prepareCommand,
   unlinkCommand,
+  groupAddCommand,
+  groupDeleteCommand,
+  groupRemoveCommand,
+  groupsCommand,
+  promptCommand,
+  type GroupInput,
   mcpAddCommand,
   mcpInstallCommand,
   mcpListCommand,
@@ -142,6 +148,20 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       if (request.method === 'GET' && route === 'links') return json(await linksCommand(env));
       if (request.method === 'POST' && route === 'link') {
         return json(await linkCommand(env, await readJson<LinkInput>(request)));
+      }
+      if (request.method === 'GET' && route === 'groups') return json(await groupsCommand(env));
+      if (request.method === 'GET' && route === 'prompt') {
+        const query = new URL(request.url).searchParams;
+        return json(promptCommand(query.get('kind') ?? undefined, query.get('name') ?? undefined));
+      }
+      if (request.method === 'POST' && route === 'group/add') {
+        return json(await groupAddCommand(env, await readJson<GroupInput>(request)));
+      }
+      if (request.method === 'POST' && route === 'group/remove') {
+        return json(await groupRemoveCommand(env, await readJson<GroupInput>(request)));
+      }
+      if (request.method === 'POST' && route === 'group/delete') {
+        return json(await groupDeleteCommand(env, (await readJson<{ name?: string }>(request)).name));
       }
       if (request.method === 'POST' && route === 'unlink') {
         return json(await unlinkCommand(env, (await readJson<{ key?: string }>(request)).key));

@@ -2,7 +2,39 @@
 
 All notable changes, grouped by release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] - 2026-12-20
+## [Unreleased]
+
+## [0.3.0] - 2026-12-20
+
+### Changed
+
+- Bundles use the PROJECT_HANDOVER layout: `PROJECT_HANDOVER/` (14 files, from `START_HERE.md` to `NEXT_ACTIONS.md`), one `THREAD_HANDOVER/<thread>.md` with 12 sections per session, `CLAUDE_DATA_BACKUP/` for transcripts, notes and raw files, and `MIGRATION_VERIFICATION.md`. agent-handoff fills what it can read (context, instructions, memory, thread registry, each folder's Git state); the rest starts as TO FILL sections and is never invented. `handover write` and MCP `write_handover` take the file name. Manifest version 2.
+
+### Added
+
+- Projects that span several repositories get `PROJECT_HANDOVER/REPOS/<repo>/` (REPO_CONTEXT, INSTRUCTIONS, MEMORY, ARCHITECTURE, DECISIONS, CURRENT_STATE, GIT_STATE, NEXT_ACTIONS) for each repository worked in, named after the Git repository; the top-level files then cover the whole project. New `REFERENCES.md` lists what was only read and what is history only (deprecated), with the branch and commit it is at, and what was written outside the project's folders. Claude Code sessions record the files their tools used, so worked and read-only places are detected; group roles win. The prompts, `handover import`, `handover read` and `write_handover` know the new files.
+
+- `handover fill` runs Claude Code, Codex or Gemini CLI in a bundle to fill its TO FILL sections, with no shell or web access; `--dry-run` shows the plan.
+- `prompt coordinator` and `prompt thread` print self-contained, agent-neutral prompts that carry the file format, for any agent (Claude, ChatGPT, Gemini, Codex); `--file` and `--zip` save them. `handover import` brings the answers back from a folder, a zip, a pasted reply or an exchange channel (`exchange:<channel>`).
+- `handover request` and MCP `request_handover`: one agent asks another for the handover files, through the exchange or by running a CLI agent read-only in a repository; a preview until confirmed. MCP `get_handover_prompt` returns the prompt. `export` picks up `.handover/` folders committed in the project's repositories.
+- The app shows what is still TO FILL after an export and copies the coordinator and thread prompts.
+
+- Project groups: `group create|add|remove|delete|list` join several folders (repositories) into one project, `group:<name>`, with an optional role per folder. `projects`, `export`, the app and MCP `list_projects` show it as one project; `START_HERE.md` lists the folders with roles and session counts and marks reference/deprecated folders as history only. A claude.ai Project can be linked to a group (#36).
+
+### Fixed
+
+- `handover import` takes `.handover/MIGRATION_NOTES.md` (an agent's notes on what it could not retrieve) and shows it in `MIGRATION_VERIFICATION.md` under "Notes from the agent"; other files in a handover folder are listed as skipped instead of being ignored silently. Importing the same files twice no longer appends them a second time.
+
+- Projects: on Windows, the same folder written with different letter case (Claude Code `C:\Users`, Gemini CLI `c:\users`) is one project, and Claude Code worktrees (`.claude/worktrees/<name>`) join their repository's project (#34).
+- Session titles of Remote Control sessions show the message instead of the `<wake ...>` envelope (#34).
+- `mcp install` writes Claude Desktop's config where the Windows (MSIX) build reads it, `%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json`, instead of the old `%APPDATA%\Claude` folder (#35).
+- An empty MCP config file (such as VS Code's `mcp.json`) counts as an empty config instead of an error (#34).
+- `link` accepts ChatGPT and Gemini app keys (`chatgpt:...`, `gemini-web:app`), not only claude.ai ones, as the docs said (#33).
+- The app's import button and message name all three exports (claude.ai, ChatGPT, Google Takeout) (#33).
+- CLI help: `import` names every export, `meshy export` lists `--type`, `--since` and `--limit` (they were shown under `meshy import`, which ignores them), and `tunnel list` is listed (#33).
+- README, GUIDE and CONTRIBUTING brought up to date with 0.2.0 (#33).
+
+## [0.2.0] - 2026-12-19
 
 The first release.
 
@@ -34,4 +66,5 @@ The first release.
 - The UI dev server proxies only `/api/` paths (#3).
 - A step-by-step GUIDE replaces the data-locations doc (#11), with a matrix of which agents can reach which (#22). Version 0.2.0 (#23).
 
+[0.3.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.3.0
 [0.2.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0

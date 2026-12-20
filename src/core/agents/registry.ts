@@ -13,6 +13,7 @@
 //   MCP configs     each vendor's MCP docs; Copilot CLI, Cursor, Windsurf and VS Code as
 //                   listed in Meshy's per-client setup guide (docs.meshy.ai/api/remote-mcp)
 
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Environment } from '../env.ts';
 import type { AgentKind, McpConfigFormat, McpConfigLocation } from '../types.ts';
@@ -48,6 +49,26 @@ const userMcp = (p: string, format: McpConfigFormat, verified = true): McpConfig
   verified,
 });
 
+/**
+ * Claude Desktop's data folders. The Windows (MSIX) build keeps its data, its
+ * `claude_desktop_config.json` included, in %LOCALAPPDATA%\Claude-Data\<package>\,
+ * and leaves only a marker file in %APPDATA%\Claude. Other builds use <appData>/Claude.
+ */
+export function claudeDesktopDirs(env: Environment): string[] {
+  const root = path.join(env.localAppDataDir, 'Claude-Data');
+  let packages: string[] = [];
+  try {
+    packages = fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => path.join(root, d.name))
+      .sort();
+  } catch {
+    // No MSIX data folder.
+  }
+  return packages.length > 0 ? packages : [path.join(env.appDataDir, 'Claude')];
+}
+
 /** Every agent the tool knows about. Add new agents here. */
 export const AGENTS: readonly AgentDefinition[] = [
   {
@@ -68,11 +89,10 @@ export const AGENTS: readonly AgentDefinition[] = [
     // Code tab sessions are Claude Code sessions (transcripts in ~/.claude/projects).
     // Cowork sessions kept locally live in <appData>/Claude(-3p)/local-agent-mode-sessions/
     // (or the MSIX Claude-Data folder); Chat lives on claude.ai. See adapters/claude-desktop.ts.
-    probes: (env) => [v(path.join(env.appDataDir, 'Claude'))],
+    probes: (env) => [v(path.join(env.appDataDir, 'Claude')), v(path.join(env.localAppDataDir, 'Claude-Data'))],
     sessionStore: (env) => path.join(env.appDataDir, 'Claude', 'local-agent-mode-sessions'),
-    mcpConfigs: (env) => [
-      userMcp(path.join(env.appDataDir, 'Claude', 'claude_desktop_config.json'), 'json-mcpServers'),
-    ],
+    mcpConfigs: (env) =>
+      claudeDesktopDirs(env).map((dir) => userMcp(path.join(dir, 'claude_desktop_config.json'), 'json-mcpServers')),
   },
   {
     id: 'github-copilot-cli',

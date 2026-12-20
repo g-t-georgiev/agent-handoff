@@ -61,9 +61,30 @@ export function normalizeProjectPath(projectPath: string): string {
 
 const TITLE_MAX = 80;
 
+/**
+ * The words of a prompt that arrived wrapped in markup, such as a Remote Control
+ * `<wake ...><message ...>text</message></wake>` envelope: the innermost
+ * `<message>` text, else the text with the tags taken out.
+ */
+export function unwrapPrompt(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('<')) return text;
+  const messages = [...trimmed.matchAll(/<message\b[^>]*>([\s\S]*?)<\/message>/g)];
+  const inner = messages.at(-1)?.[1] ?? trimmed;
+  const plain = inner
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+  return plain.trim() ? plain : text;
+}
+
 /** One line of text, cut to a title's length. */
 export function titleFrom(text: string): string {
-  const oneLine = text.replace(/\s+/g, ' ').trim();
+  const oneLine = unwrapPrompt(text).replace(/\s+/g, ' ').trim();
   return oneLine.length > TITLE_MAX ? `${oneLine.slice(0, TITLE_MAX - 1)}…` : oneLine;
 }
 

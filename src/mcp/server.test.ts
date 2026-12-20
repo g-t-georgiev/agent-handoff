@@ -40,6 +40,7 @@ describe('agent-handoff MCP server', () => {
       'ack_message',
       'export_handover',
       'get_file',
+      'get_handover_prompt',
       'list_agents',
       'list_channels',
       'list_files',
@@ -49,6 +50,7 @@ describe('agent-handoff MCP server', () => {
       'read_handover',
       'read_messages',
       'read_session',
+      'request_handover',
       'write_handover',
     ]);
     const prompt = await client.getPrompt({ name: 'handover', arguments: { dir: '/tmp/x' } });
@@ -78,24 +80,38 @@ describe('agent-handoff MCP server', () => {
       outDir: 'out',
     });
     expect(bundle!.dir).toBe(path.join(outDir, 'out', 'telemetry'));
-    expect(await callJson('read_handover', { dir: bundle!.dir })).toMatchObject({ isTemplate: true });
+    const before = await callJson<{ toFill: number; isTemplate: boolean }>('read_handover', { dir: bundle!.dir });
+    expect(before.isTemplate).toBe(true);
 
-    const first = await callJson<{ backup?: string }>('write_handover', {
+    const first = await callJson<{ backup?: string; toFill: number }>('write_handover', {
       dir: bundle!.dir,
-      markdown: '# Handover\n\nToken: sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123',
+      file: 'GLOBAL_DECISIONS.md',
+      markdown: '# Global decisions\n\nToken: sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123',
     });
     expect(first.backup).toBeUndefined();
-    const read = await callJson<{ handover: string; isTemplate: boolean }>('read_handover', { dir: bundle!.dir });
-    expect(read.isTemplate).toBe(false);
+    expect(first.toFill).toBe(before.toFill - 1);
+    const read = await callJson<{ handover: string; toFill: number }>('read_handover', { dir: bundle!.dir });
+    expect(read.toFill).toBe(before.toFill - 1);
     expect(read.handover).toContain('[REDACTED:ANTHROPIC_KEY]');
 
-    const second = await callJson<{ backup?: string }>('write_handover', { dir: bundle!.dir, markdown: '# v2' });
-    expect(await fs.readFile(second.backup!, 'utf8')).toContain('# Handover');
+    const second = await callJson<{ backup?: string }>('write_handover', {
+      dir: bundle!.dir,
+      file: 'GLOBAL_DECISIONS.md',
+      markdown: '# v2',
+    });
+    expect(await fs.readFile(second.backup!, 'utf8')).toContain('# Global decisions');
+    // Only handover files can be written.
+    expect((await call('write_handover', { dir: bundle!.dir, file: 'manifest.json', markdown: 'x' })).isError).toBe(
+      true,
+    );
+    expect((await call('write_handover', { dir: bundle!.dir, file: '../../evil.md', markdown: 'x' })).isError).toBe(
+      true,
+    );
   });
 
   it('refuses to read or write folders that are not bundles', async () => {
     expect((await call('read_handover', { dir: outDir })).isError).toBe(true);
-    expect((await call('write_handover', { dir: outDir, markdown: 'x' })).isError).toBe(true);
-    await expect(fs.access(path.join(outDir, 'HANDOVER.md'))).rejects.toThrow();
+    expect((await call('write_handover', { dir: outDir, file: 'CURRENT_STATE.md', markdown: 'x' })).isError).toBe(true);
+    await expect(fs.access(path.join(outDir, 'PROJECT_HANDOVER'))).rejects.toThrow();
   });
 });
