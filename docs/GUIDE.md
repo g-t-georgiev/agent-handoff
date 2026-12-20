@@ -4,6 +4,7 @@ Everything you need to move a project's context (what was decided, what is open,
 
 ## 0. Before you start
 
+- **Install agent-handoff** as the standalone binary and put its folder on PATH (see [The standalone binary](../README.md#the-standalone-binary)). The commands in this guide use `agent-handoff`; from a clone without the binary, use `bun run cli --` instead.
 - **Claude Code deletes transcripts after 30 days** by default. For long projects, raise `cleanupPeriodDays` in `~/.claude/settings.json`, and export early.
 - **Close running Claude Code sessions** before exporting or connecting agents. Claude Code rewrites `~/.claude.json` while it runs.
 - **Transcripts are plain text and can hold secrets.** Exports redact likely secrets, but review a bundle before sharing it.
@@ -116,7 +117,7 @@ Never copy login files (`~/.claude/.credentials.json`, `~/.codex/auth.json` and 
 
 ## 5. Connect agents to each other and to Meshy
 
-- **agent-handoff for every agent:** `agent-handoff mcp install` previews, then add `--apply` (or Connect on the app's **Agents** tab). Agents can then list projects, read sessions, export bundles, fill in handovers, and use the exchange themselves.
+- **agent-handoff for every agent:** `agent-handoff mcp install` previews, then add `--apply` (or Connect on the app's **Agents** tab), and restart each agent. Run it from the binary, so each config holds the binary's own path; if you move the binary later, run it again from the new folder (or Repair on the **Agents** tab). Agents can then list projects, read sessions, export bundles, fill in handovers, and use the exchange themselves.
 - **Meshy for every agent:** `agent-handoff mcp add meshy --url https://mcp.meshy.ai/mcp --apply`, then restart each agent and sign in to Meshy when it asks. In Claude Code, run `/mcp`, choose `meshy` and Authenticate. In Claude Desktop you can instead add `https://mcp.meshy.ai/mcp` under Customize → Connectors → Add custom connector. Meshy Desktop itself has no MCP server; the hosted one is what agents use. Meshy is a 3D generation service, not an LLM agent: it cannot write a handover or answer `request_handover`. Its models move with `meshy export` and `meshy import` (section 7).
 
 ## 6. Live link: an exchange for claude.ai, ChatGPT and the Gemini app
