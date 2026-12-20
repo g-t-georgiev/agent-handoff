@@ -3,6 +3,9 @@ node_modules/
 
 # Build output
 dist/
+
+# Local install folder for the standalone binary (see README)
+/bin/
 coverage/
 
 # Exports written by the tool during local runs

@@ -54,6 +54,19 @@ bun run compile:all    # every platform: dist/bin/agent-handoff-<platform>[.exe]
 
 Rename it to `agent-handoff` (`agent-handoff.exe` on Windows) and put it somewhere permanent, for example `%LOCALAPPDATA%\Programs\agent-handoff\` on Windows or `~/.local/bin/` on macOS and Linux. Then use it in place of `bun run cli --` in every example below, and `agent-handoff serve` in place of `bun run start`.
 
+You can also keep it in a `bin\` folder at the root of this repo, which Git ignores (`/bin/` is in `.gitignore`):
+
+```powershell
+New-Item -ItemType Directory -Force bin
+Copy-Item dist\bin\agent-handoff.exe bin\agent-handoff.exe
+```
+
+Then add that folder (for example `C:\Users\<you>\Desktop\Github\agent-handoff\bin`) to your user PATH in **Settings > System > About > Advanced system settings > Environment Variables**, and open a new terminal. A few things to know about this spot:
+
+- **After moving the binary,** run `agent-handoff mcp install --apply` from the new location (or **Repair** on the app's **Agents** tab), then restart each agent. Their configs still point at the old path until you do.
+- **Windows locks the exe while it runs.** Every connected agent starts it as an MCP server, so close those agents (or rename the running file to `agent-handoff-prev.exe`) before you replace it with a new build.
+- **`git clean -fdx` deletes ignored files,** this folder included. Rebuild with `bun run compile` and copy it back if that happens.
+
 The binary matters for connecting agents: `mcp install` run from the binary writes the binary's own path into each agent's config (`agent-handoff mcp serve`), instead of a Bun path plus this repo's path. That entry keeps working when the repo moves or Bun is updated. If you move the binary, run `agent-handoff mcp install` again to repair the entries. When the binary is on your PATH and every agent sees that PATH, `--bin agent-handoff` (or the `AGENT_HANDOFF_BIN` variable) writes just the command name.
 
 ## Using it
