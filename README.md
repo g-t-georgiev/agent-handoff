@@ -84,14 +84,17 @@ The export folder gets one subfolder per project:
   PROJECT_HANDOVER/      START_HERE.md first; MASTER_CONTEXT, PROJECT_INSTRUCTIONS, PROJECT_MEMORY,
                          PROJECT_ARCHITECTURE, GLOBAL_DECISIONS, THREAD_REGISTRY, CURRENT_STATE,
                          MASTER_ROADMAP, THREAD_HANDOVERS, GIT_STATE, CROSS_THREAD_DEPENDENCIES,
-                         OPEN_QUESTIONS, NEXT_ACTIONS
+                         REFERENCES, OPEN_QUESTIONS, NEXT_ACTIONS
+    REPOS/<repo>/        only when two or more repositories were worked in: REPO_CONTEXT,
+                         INSTRUCTIONS, MEMORY, ARCHITECTURE, DECISIONS, CURRENT_STATE, GIT_STATE,
+                         NEXT_ACTIONS for each (PROJECT_ARCHITECTURE and GIT_STATE then live here only)
   THREAD_HANDOVER/       one file per thread (session), 12 sections each
   CLAUDE_DATA_BACKUP/    transcripts, notes, and with --raw/--config the raw files
   MIGRATION_VERIFICATION.md   what was exported, filled, missing and redacted
   manifest.json
 ```
 
-agent-handoff fills what it can read for itself (the context, instructions, memory, thread registry, Git state of every folder, verification). What only the agents that did the work know (decisions, architecture, current state, roadmap, open questions, next actions, each thread's handover) starts as **TO FILL** sections: never invented, filled by an agent from the transcripts and the repository.
+agent-handoff fills what it can read for itself (the context, instructions, memory, thread registry, Git state of every folder, verification). What only the agents that did the work know (decisions, architecture, current state, roadmap, open questions, next actions, each thread's handover) starts as **TO FILL** sections: never invented, filled by an agent from the transcripts and the repository. Each folder, repository and file the sessions touched is labelled **worked** (edited, written or committed there), **reference** (only read) or **deprecated** (a group role such as reference/deprecated: history only). With two or more repositories worked in (deprecated ones with past work count), `PROJECT_HANDOVER/` is split: the top-level files cover the whole project and each repository gets `REPOS/<repo>/` with the same eight files, named after its Git repository. What was only read, or is history only, is listed in `REFERENCES.md` with the branch and commit it is at. Claude Code transcripts record the files each tool used, so this is detected; a group folder's role always wins.
 
 ### Filling in the handover
 

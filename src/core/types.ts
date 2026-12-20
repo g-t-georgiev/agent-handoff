@@ -50,6 +50,8 @@ export interface SessionMessage {
   timestamp?: string;
   /** Names of tools the assistant called in this message, such as `Edit` or `Bash`. */
   toolCalls?: string[];
+  /** Files or folders those tools worked on, where the agent records them (Claude Code). */
+  toolTargets?: Array<{ tool: string; path: string }>;
 }
 
 /** A session as listed, without its messages. */

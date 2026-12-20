@@ -194,6 +194,12 @@ describe('handover import', () => {
     expect(knownName('THREAD_HANDOVER/x.md')).toBe('THREAD_HANDOVER/x.md');
     expect(knownName('THREAD_HANDOVER/../x.md')).toBeUndefined();
     expect(knownName('PROJECT_HANDOVER/START_HERE.md')).toBeUndefined();
+    expect(knownName('.handover/PROJECT_HANDOVER/REPOS/meridian-drive/CURRENT_STATE.md')).toBe(
+      'PROJECT_HANDOVER/REPOS/meridian-drive/CURRENT_STATE.md',
+    );
+    expect(knownName('PROJECT_HANDOVER/REPOS/meridian-drive/README.md')).toBeUndefined();
+    expect(knownName('PROJECT_HANDOVER/REPOS/../CURRENT_STATE.md')).toBeUndefined();
+    expect(knownName('PROJECT_HANDOVER/REFERENCES.md')).toBe('PROJECT_HANDOVER/REFERENCES.md');
     expect(parsePasted('=== FILE: a ===\nb\n=== END FILE ===')).toEqual([{ path: 'a', text: 'b\n' }]);
   });
 });

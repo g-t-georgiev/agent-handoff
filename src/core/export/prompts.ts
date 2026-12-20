@@ -4,7 +4,7 @@
 // self-contained ones for a project's coordinator and its threads (`prompt
 // coordinator`, `prompt thread`, and `request_handover` over MCP).
 
-import { PROJECT_DIR, PROJECT_FILES, THREAD_DIR, THREAD_SECTIONS, TO_FILL } from './layout.ts';
+import { PROJECT_DIR, PROJECT_FILES, REPO_DIR, REPO_FILES, THREAD_DIR, THREAD_SECTIONS, TO_FILL } from './layout.ts';
 
 /** Name of the one reply file an agent returns over the exchange. */
 export const EXCHANGE_REPLY_FILE = 'handover-reply.md';
@@ -26,11 +26,18 @@ const DERIVED_CONTENT: Record<string, string> = {
     'Notes and memory the project keeps for agents (memory files, notes folders, pinned facts), each under "## <source>".',
   'THREAD_REGISTRY.md':
     'A table with one row per session or thread you know of: title, agent, repository folder and its role, branch, first and last date, status (active, done, abandoned), message count if known, link (session URL or chat link) if known, and its thread handover file name.',
+  'REFERENCES.md':
+    'Everything only read or history only: under "## History only (deprecated)" the deprecated repositories (with a link to their REPOS/ folder if work happened there), under "## Read only" each repository, folder or file that was only read, with its path, what it was used for, which threads used it and, for a repository, its branch and HEAD commit.',
   'GIT_STATE.md':
     'One section per repository: current branch, HEAD commit SHA and subject, local and remote branches, ahead/behind its upstream, and the number of uncommitted changes. Use read-only Git commands.',
 };
 
 const SKIP_IN_PROMPT = new Set(['START_HERE.md', 'THREAD_HANDOVERS.md']);
+
+const repoFileLines = REPO_FILES.map(
+  (f) =>
+    `     - ${f.name}: ${f.purpose}${f.sections?.length ? ` Sections: ${f.sections.map((s) => `"## ${s.heading}"`).join('; ')}` : ''}`,
+);
 
 const threadSections = THREAD_SECTIONS.map((s, i) => `   ## ${i + 1}. ${s.heading} (${s.ask})`);
 
@@ -84,7 +91,7 @@ export function fillPrompt(): string {
     '',
     `1. Read ${PROJECT_DIR}/START_HERE.md, then ${PROJECT_DIR}/THREAD_REGISTRY.md, PROJECT_INSTRUCTIONS.md, PROJECT_MEMORY.md and GIT_STATE.md.`,
     `2. Fill every thread handover in ${THREAD_DIR}/ first: read the transcript linked at its top (in CLAUDE_DATA_BACKUP/sessions/) and answer each of its 12 sections.`,
-    `3. Then fill the ${PROJECT_DIR}/ files that still have TO FILL blocks (MASTER_CONTEXT, PROJECT_ARCHITECTURE, GLOBAL_DECISIONS, CURRENT_STATE, MASTER_ROADMAP, CROSS_THREAD_DEPENDENCIES, OPEN_QUESTIONS, NEXT_ACTIONS), drawing on the thread handovers and the transcripts, newest first.`,
+    `3. Then fill the ${PROJECT_DIR}/ files that still have TO FILL blocks (MASTER_CONTEXT, PROJECT_ARCHITECTURE, GLOBAL_DECISIONS, CURRENT_STATE, MASTER_ROADMAP, CROSS_THREAD_DEPENDENCIES, OPEN_QUESTIONS, NEXT_ACTIONS), drawing on the thread handovers and the transcripts, newest first. If ${PROJECT_DIR}/${REPO_DIR}/ exists, fill each repository's folder too, with only what belongs to that repository; the top-level files then cover the whole project.`,
     `4. A TO FILL block is the line \`${TO_FILL}\` and the "_TO FILL: ..._" line under it. Replace both lines with your answer; keep the headings and the facts the tool wrote above them. Leave no marker behind unless you truly found nothing, and then write "Unknown: <what is missing>" in its place.`,
     '5. Folders marked reference or deprecated are history: use them for background and earlier decisions, not as the current state.',
     '6. Do not edit START_HERE.md, THREAD_HANDOVERS.md, MIGRATION_VERIFICATION.md, manifest.json or anything in CLAUDE_DATA_BACKUP/.',
@@ -104,7 +111,11 @@ export function coordinatorPrompt(delivery: PromptDelivery = { to: 'repo-or-repl
     '1. Inspect the repositories you can reach (files, README, docs, CI config), their Git state (branches, latest commits, open pull requests), and your conversations and threads and their results.',
     `2. Write these files, each as Markdown starting with "# <title>", under .handover/${PROJECT_DIR}/ in the main repository:`,
     ...projectFileLines,
-    '   THREAD_REGISTRY.md must list every thread you know, including ones that ran in the cloud or in another app.',
+    '   THREAD_REGISTRY.md must list every thread you know, including ones that ran in the cloud or in another app, with the repositories each one worked in or only read.',
+    `   Label every repository, folder or file by how it was used: worked (edited, written or committed there), reference (only read) or deprecated (history only).`,
+    `   If two or more repositories were worked in (deprecated ones where work happened count too), split the handover: PROJECT_ARCHITECTURE.md and GIT_STATE.md move into one folder per repository, .handover/${PROJECT_DIR}/${REPO_DIR}/<repository name>/, and every such folder holds these files; the other files above stay at the top and cover the whole project only:`,
+    ...repoFileLines,
+    `   Repositories that were only read get no folder: list them in REFERENCES.md. A deprecated repository with past work gets its folder and is also listed in REFERENCES.md as deprecated.`,
     `3. For each thread whose results matter, write .handover/${THREAD_DIR}/<short-name>.md (lowercase, hyphens) with these 12 sections, or ask that thread to answer the "thread" version of this prompt:`,
     ...threadSections,
     `4. End THREAD_REGISTRY.md with "## Could not retrieve": the threads you cannot open and the data that only lived in a chat you cannot read.`,
@@ -120,7 +131,7 @@ export function threadPrompt(name = '<short-name>', delivery: PromptDelivery = {
     'Please write the handover of this thread so another agent, on any platform or account, can continue its work. The format is described in full below; you need no other tool.',
     '',
     '1. Inspect the repository, the branch and the commits this thread made, and this conversation.',
-    `2. Write .handover/${THREAD_DIR}/${name}.md, starting with "# Thread handover: <thread title>", then a short list (agent, repository, branch, dates, link to this thread if you have one), then these 12 sections:`,
+    `2. Write .handover/${THREAD_DIR}/${name}.md, starting with "# Thread handover: <thread title>", then a short list (agent, repository, branch, dates, link to this thread if you have one, and a "Repos:" line naming each repository, folder or file it used as worked, reference or deprecated), then these 12 sections (section 5 with one block per repository worked in):`,
     ...threadSections,
     '3. End with "## Could not retrieve": anything you could not check, such as messages compacted away or work done elsewhere.',
     `4. ${deliveryLines(delivery, `${THREAD_DIR}/${name}.md`, 'on the thread’s branch (or a new branch)').join('\n')}`,

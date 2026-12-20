@@ -115,10 +115,38 @@ describe('a project group', () => {
     expect(start).toContain('are history only');
     const registry = await fs.readFile(path.join(dir, 'PROJECT_HANDOVER', 'THREAD_REGISTRY.md'), 'utf8');
     expect(registry).toContain('| game-prototype (reference/deprecated) |');
-    const git = await fs.readFile(path.join(dir, 'PROJECT_HANDOVER', 'GIT_STATE.md'), 'utf8');
+    // Several repositories worked in: one REPOS/ folder each, the same files in every one.
+    const repos = await fs.readdir(path.join(dir, 'PROJECT_HANDOVER', 'REPOS'));
+    expect(repos.sort()).toEqual(['game-core', 'game-engine', 'game-prototype']);
+    for (const repo of repos) {
+      expect((await fs.readdir(path.join(dir, 'PROJECT_HANDOVER', 'REPOS', repo))).sort()).toEqual([
+        'ARCHITECTURE.md',
+        'CURRENT_STATE.md',
+        'DECISIONS.md',
+        'GIT_STATE.md',
+        'INSTRUCTIONS.md',
+        'MEMORY.md',
+        'NEXT_ACTIONS.md',
+        'REPO_CONTEXT.md',
+      ]);
+    }
+    const git = await fs.readFile(path.join(dir, 'PROJECT_HANDOVER', 'REPOS', 'game-engine', 'GIT_STATE.md'), 'utf8');
     expect(git).toContain('## game-engine (unreal)');
+    await expect(fs.access(path.join(dir, 'PROJECT_HANDOVER', 'GIT_STATE.md'))).rejects.toThrow();
+    await expect(fs.access(path.join(dir, 'PROJECT_HANDOVER', 'PROJECT_ARCHITECTURE.md'))).rejects.toThrow();
+    const context = await fs.readFile(
+      path.join(dir, 'PROJECT_HANDOVER', 'REPOS', 'game-prototype', 'REPO_CONTEXT.md'),
+      'utf8',
+    );
+    expect(context).toContain('**Use:** deprecated (role: reference/deprecated)');
+    expect(context).toContain('History only');
+    const references = await fs.readFile(path.join(dir, 'PROJECT_HANDOVER', 'REFERENCES.md'), 'utf8');
+    expect(references).toMatch(/## History only \(deprecated\)\n\n- \*\*game-prototype\*\* \(reference\/deprecated\)/);
+    expect(start).toContain('## Repositories');
+    expect(start).toContain('[REPOS/game-prototype/](REPOS/game-prototype/REPO_CONTEXT.md)');
     const manifest = JSON.parse(await fs.readFile(path.join(dir, 'manifest.json'), 'utf8'));
     expect(manifest.project.folders).toHaveLength(3);
+    expect(manifest.split).toBe(true);
   });
 
   it('takes a web project linked to the group or to one of its folders', async () => {

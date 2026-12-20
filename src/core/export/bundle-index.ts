@@ -12,6 +12,8 @@ import {
   NOTES_FILE,
   PROJECT_DIR,
   PROJECT_FILES,
+  REPO_DIR,
+  REPO_FILES,
   renderStartHere,
   renderThreadIndex,
   THREAD_DIR,
@@ -29,6 +31,15 @@ export interface BundleManifestShape {
   redactions?: Record<string, number>;
   imports?: Array<{ file: string; source: string; action: string; at: string }>;
   gitFolders?: Array<{ folder: string; error?: string }>;
+  split?: boolean;
+  repos?: Array<{
+    name: string;
+    path: string;
+    role?: string;
+    usage: 'worked' | 'reference' | 'deprecated';
+    folder?: string;
+  }>;
+  outside?: Array<{ path: string; kind: string; wrote: boolean; sessions: string[] }>;
   toFill?: Record<string, number>;
   [key: string]: unknown;
 }
@@ -48,9 +59,24 @@ async function walk(dir: string, rel = ''): Promise<string[]> {
   return out;
 }
 
-/** TO FILL counts per file: PROJECT_HANDOVER/<name> and THREAD_HANDOVER/<name>. */
+/** The REPOS/<repo>/ folders a bundle holds. */
+export async function repoFolders(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(path.join(dir, PROJECT_DIR, REPO_DIR), { withFileTypes: true }).catch(() => []);
+  return entries
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
+}
+
+/** TO FILL counts per file: PROJECT_HANDOVER/<name>, PROJECT_HANDOVER/REPOS/<repo>/<name> and THREAD_HANDOVER/<name>. */
 export async function toFillCounts(dir: string): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
+  for (const repo of await repoFolders(dir)) {
+    const sub = `${PROJECT_DIR}/${REPO_DIR}/${repo}`;
+    for (const name of await listMd(path.join(dir, ...sub.split('/')))) {
+      counts[`${sub}/${name}`] = countToFill(await fs.readFile(path.join(dir, ...sub.split('/'), name), 'utf8'));
+    }
+  }
   for (const sub of [PROJECT_DIR, THREAD_DIR]) {
     for (const name of await listMd(path.join(dir, sub))) {
       counts[`${sub}/${name}`] = countToFill(await fs.readFile(path.join(dir, sub, name), 'utf8'));
@@ -108,9 +134,29 @@ export async function refreshBundle(dir: string, now = new Date()): Promise<{ to
   const perProjectFile = Object.fromEntries(
     PROJECT_FILES.map((f) => [f.name, counts[`${PROJECT_DIR}/${f.name}`] ?? 0]),
   );
+  const repoNames = await repoFolders(dir);
+  const repos = repoNames.map((name) => {
+    const known = manifest.repos?.find((r) => r.name === name);
+    const left = Object.entries(counts)
+      .filter(([file]) => file.startsWith(`${PROJECT_DIR}/${REPO_DIR}/${name}/`))
+      .reduce((a, [, n]) => a + n, 0);
+    return {
+      name,
+      path: known?.path ?? '(imported)',
+      ...(known?.role ? { role: known.role } : {}),
+      usage: known?.usage ?? ('worked' as const),
+      toFill: left,
+    };
+  });
   await fs.writeFile(
     path.join(dir, PROJECT_DIR, 'START_HERE.md'),
-    renderStartHere(project, generatedAt, perProjectFile, (manifest.meshy as { tasks?: number } | undefined)?.tasks),
+    renderStartHere(
+      project,
+      generatedAt,
+      perProjectFile,
+      (manifest.meshy as { tasks?: number } | undefined)?.tasks,
+      repos,
+    ),
     'utf8',
   );
 
@@ -150,6 +196,7 @@ async function renderVerification(
   const short = sessions.filter((s) => !s.thread).length;
   const emptyFolders = (manifest.project?.folders ?? []).filter((f) => f.sessions === 0);
   const notGit = (manifest.gitFolders ?? []).filter((g) => g.error);
+  const repoNames = await repoFolders(dir);
 
   const status = (file: string, kind: string) => {
     const left = counts[file] ?? 0;
@@ -178,14 +225,23 @@ async function renderVerification(
     `- **Secrets redacted at export:** ${redactions.length ? redactions.map(([k, n]) => `${k} ${n}`).join(', ') : 'none found'}${manifest.redacted === false ? ' (redaction was turned OFF)' : ''}`,
     `- **Secret-pattern check of the bundle now:** ${leftover.length ? `**${leftover.map(([k, n]) => `${k} ${n}`).join(', ')}**. Review before sharing.` : 'no matches'}`,
     `- **Files imported from other agents:** ${imports.length}`,
+    `- **Repositories:** ${
+      repoNames.length ? `split into ${REPO_DIR}/ (${repoNames.join(', ')})` : 'one, not split'
+    }; history only: ${(manifest.repos ?? []).filter((r) => r.usage === 'deprecated').length}; outside the project, read only: ${(manifest.outside ?? []).filter((o) => !o.wrote).length}, written: ${(manifest.outside ?? []).filter((o) => o.wrote).length} (see REFERENCES.md)`,
     '',
     '## Files',
     '',
     '| File | Made by | Status |',
     '| --- | --- | --- |',
-    ...PROJECT_FILES.map(
+    ...PROJECT_FILES.filter((f) => !repoNames.length || !f.perRepo).map(
       (f) =>
         `| ${PROJECT_DIR}/${f.name} | ${f.kind === 'generated' ? 'agent-handoff' : f.kind === 'mixed' ? 'agent-handoff + agent' : 'agent'} | ${status(`${PROJECT_DIR}/${f.name}`, f.kind)} |`,
+    ),
+    ...repoNames.flatMap((repo) =>
+      REPO_FILES.map((f) => {
+        const file = `${PROJECT_DIR}/${REPO_DIR}/${repo}/${f.name}`;
+        return `| ${file} | ${f.kind === 'generated' ? 'agent-handoff' : f.kind === 'mixed' ? 'agent-handoff + agent' : 'agent'} | ${status(file, f.kind)} |`;
+      }),
     ),
     ...threadFiles.map(
       (f) => `| ${f} | ${localThreads.has(f) ? 'agent-handoff + agent' : 'imported'} | ${status(f, 'to-fill')} |`,

@@ -10,6 +10,8 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ### Added
 
+- Projects that span several repositories get `PROJECT_HANDOVER/REPOS/<repo>/` (REPO_CONTEXT, INSTRUCTIONS, MEMORY, ARCHITECTURE, DECISIONS, CURRENT_STATE, GIT_STATE, NEXT_ACTIONS) for each repository worked in, named after the Git repository; the top-level files then cover the whole project. New `REFERENCES.md` lists what was only read and what is history only (deprecated), with the branch and commit it is at, and what was written outside the project's folders. Claude Code sessions record the files their tools used, so worked and read-only places are detected; group roles win. The prompts, `handover import`, `handover read` and `write_handover` know the new files.
+
 - `handover fill` runs Claude Code, Codex or Gemini CLI in a bundle to fill its TO FILL sections, with no shell or web access; `--dry-run` shows the plan.
 - `prompt coordinator` and `prompt thread` print self-contained, agent-neutral prompts that carry the file format, for any agent (Claude, ChatGPT, Gemini, Codex); `--file` and `--zip` save them. `handover import` brings the answers back from a folder, a zip, a pasted reply or an exchange channel (`exchange:<channel>`).
 - `handover request` and MCP `request_handover`: one agent asks another for the handover files, through the exchange or by running a CLI agent read-only in a repository; a preview until confirmed. MCP `get_handover_prompt` returns the prompt. `export` picks up `.handover/` folders committed in the project's repositories.
