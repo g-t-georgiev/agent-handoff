@@ -68,6 +68,8 @@ export interface ExchangeMessage {
   replyTo?: number;
   /** The agent it is addressed to; the local runner wakes that agent. */
   to?: string;
+  /** Posted over the live link by a remote agent. The runner never gives such work write access. */
+  remote?: true;
   /** Who acknowledged it. */
   ackedBy?: string[];
 }
@@ -90,6 +92,8 @@ export interface PostOptions {
   replyTo?: number;
   /** Agent the message is addressed to. */
   to?: string;
+  /** Set by `mcp serve --http`: the sender is a remote agent. */
+  remote?: boolean;
 }
 
 interface MessageLine {
@@ -100,6 +104,7 @@ interface MessageLine {
   text: string;
   replyTo?: number;
   to?: string;
+  remote?: true;
 }
 interface AckLine {
   kind: 'ack';
@@ -334,6 +339,7 @@ export class Exchange {
       text,
       ...(replyTo !== undefined ? { replyTo } : {}),
       ...(to !== undefined ? { to } : {}),
+      ...(options.remote ? { remote: true as const } : {}),
     };
     await this.append(channel, line);
     const { kind: _kind, ...message } = line;
@@ -355,6 +361,7 @@ export class Exchange {
         text: redact(l.text).text,
         ...(l.replyTo !== undefined ? { replyTo: l.replyTo } : {}),
         ...(l.to !== undefined ? { to: l.to } : {}),
+        ...(l.remote ? { remote: true as const } : {}),
         ...(acks.get(l.id) ? { ackedBy: [...new Set(acks.get(l.id))] } : {}),
       }));
   }

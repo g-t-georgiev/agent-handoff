@@ -76,10 +76,12 @@ import {
   formatTasks,
   formatIdentity,
   formatMcpClients,
+  formatRunner,
 } from './format.ts';
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
 import { taskCommand } from './commands/tasks.ts';
 import { identityCommand, mcpClientsCommand } from './commands/identities.ts';
+import { runnerCommand } from './commands/runner.ts';
 import { tunnelChoices } from './commands/tunnel.ts';
 
 const VERSION = '0.3.0';
@@ -234,7 +236,17 @@ Commands:
   identity channels <name> --channels <a,b>   Change the channels it may use
   identity key <name>    A new key (the old one stops working); --key-file as above
   identity bind|unbind <name> --client <id>   Bind or unbind a signed-in connector
+  identity run <name> --run <claude|codex|gemini> --cwd <folder>
+                         Make it a CLI agent the runner wakes (--run none stops that)
+      --write              May edit files in the folder, for work you post yourself
+      --from-remote        Also wake it for remote agents' work (always read-only)
   identity remove <name> Remove an identity
+  runner                 Wake CLI agents for messages and tasks addressed to them (a preview unless --apply)
+      --apply              Start the agents (they use your own plans)
+      --watch              With --apply: keep going, checking every --interval seconds (default 30)
+      --channel <name>     Only this channel
+      --max <n>            At most n agents per round (default 5)
+      --timeout <minutes>  Stop an agent after this long (default 20)
   identity policy --unbound <all|none>        Channels for connectors without an identity (default all)
   meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
   meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
@@ -360,6 +372,13 @@ async function main(argv: string[]): Promise<number> {
         'key-file': { type: 'string' },
         client: { type: 'string' },
         unbound: { type: 'string' },
+        run: { type: 'string' },
+        write: { type: 'boolean', default: false },
+        'from-remote': { type: 'boolean', default: false },
+        watch: { type: 'boolean', default: false },
+        interval: { type: 'string' },
+        max: { type: 'string' },
+        timeout: { type: 'string' },
         cwd: { type: 'string' },
         bundle: { type: 'string' },
         'allow-redirect-host': { type: 'string', multiple: true },
@@ -791,9 +810,43 @@ async function main(argv: string[]): Promise<number> {
           ...(values['key-file'] ? { keyFile: values['key-file'] } : {}),
           ...(values.client ? { client: values.client } : {}),
           ...(values.unbound ? { unbound: values.unbound } : {}),
+          ...(values.run ? { run: values.run } : {}),
+          ...(values.cwd ? { cwd: values.cwd } : {}),
+          ...(values.write ? { write: true } : {}),
+          ...(values['from-remote'] ? { fromRemote: true } : {}),
         });
         print(result, formatIdentity);
         return 0;
+      }
+      case 'runner': {
+        const number = (value: string | undefined, name: string) => {
+          if (value === undefined) return undefined;
+          const n = Number(value);
+          if (!Number.isFinite(n) || n <= 0) throw new UsageError(`--${name} must be a positive number.`);
+          return n;
+        };
+        const interval = number(values.interval, 'interval') ?? 30;
+        if (values.watch && !values.apply) throw new UsageError('--watch needs --apply.');
+        if (interval < 5) throw new UsageError('--interval is at least 5 seconds.');
+        const max = number(values.max, 'max');
+        const timeoutMinutes = number(values.timeout, 'timeout');
+        const runOnce = () =>
+          runnerCommand(env, {
+            apply: values.apply,
+            ...(values.channel ? { channels: [values.channel] } : {}),
+            ...(max !== undefined ? { max } : {}),
+            ...(timeoutMinutes !== undefined ? { timeoutMinutes } : {}),
+          });
+        if (!values.watch) {
+          print(await runOnce(), formatRunner);
+          return 0;
+        }
+        process.stderr.write(`Watching the exchange every ${interval} s; Ctrl+C stops.\n`);
+        for (;;) {
+          const result = await runOnce();
+          if (result.jobs.length || values.json) print(result, formatRunner);
+          await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+        }
       }
       case 'task':
       case 'tasks': {

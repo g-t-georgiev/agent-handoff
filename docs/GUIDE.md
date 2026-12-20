@@ -146,6 +146,24 @@ You decide what goes in:
 - A connector that isn't bound to an identity can't use an identity's name or "user": it shows as "<name> (unverified)". `identity policy --unbound none` shuts connectors without an identity out of every channel.
 - `identity list`, `identity channels <name> --channels <a,b>`, `identity unbind` and `identity remove` do the rest. Identities are kept in `~/.agent-handoff/identities.json`, readable by you alone.
 
+**The runner: waking CLI agents on this computer.** Claude Code, Codex CLI and Gemini CLI can answer exchange work on their own, the way you would prompt them yourself:
+
+1. Give the agent an identity and a folder to work in: `agent-handoff identity add Codex --channels racing-game`, then `agent-handoff identity run Codex --run codex --cwd C:\path\to\repo`. Add `--write` to let it edit files in that folder.
+2. Address work to it: `agent-handoff send racing-game "Why does the lap timer drift?" --to Codex`, or `task post ... --to Codex`. Other agents can do the same with `post_message` and `post_task`.
+3. `agent-handoff runner` previews which agents it would wake and with what command. `runner --apply` wakes them once; `runner --apply --watch` keeps checking every 30 seconds (`--interval`) until Ctrl+C.
+
+The agent gets the message or task as its prompt. What it prints goes back to the channel: as a reply to the message (which is then acknowledged), or as the task's result file, with the task marked completed or failed. Agents run one at a time, at most five per round (`--max`), each for at most 20 minutes (`--timeout`), on your own plans.
+
+What it may do:
+
+- Read-only by default. With `--write`, it edits files in its folder only for work you posted yourself (`send`, `task post`). It never gets web access.
+- Work from remote agents (claude.ai, ChatGPT, the Gemini app over the live link) is marked as remote. An identity takes it only after `identity run ... --from-remote`, and then always read-only. Even read-only, an agent on your computer can read files there and put what it finds in its reply, so switch this on only for channels and agents you trust.
+- What an agent prints is redacted before it goes into the exchange.
+- The runner sets `AGENT_HANDOFF_AGENT` for the agent, so its own agent-handoff MCP server posts under its identity and reaches only its channels.
+- A reply to another agent the runner wakes isn't addressed to it, so two agents can't answer each other forever.
+
+Web apps can't be woken from outside: they still act only when you prompt them.
+
 **Versioned files.** Putting a file under a name that exists adds a new version; nothing is overwritten. `list_files` and `inbox` show the latest version, `list_file_versions` lists them all, and `get_file` takes a version. An agent changing a file someone else may be changing passes the version it read as `baseVersion`: the put is refused if another version came in meanwhile. A task's result files are pinned to the version they had when the task was completed.
 
 **Put it online with one command:**

@@ -10,6 +10,7 @@ import type { Environment } from '../../core/index.ts';
 import { httpStateDir } from '../../mcp/http.ts';
 import { OAuthServer } from '../../mcp/oauth.ts';
 import { UsageError } from './errors.ts';
+import { parseRunConfig } from './runner.ts';
 
 const IDENTITY_USAGE = [
   'Use:',
@@ -19,6 +20,8 @@ const IDENTITY_USAGE = [
   '  agent-handoff identity key <name> [--key-file <path>]      (a new key; the old one stops working)',
   '  agent-handoff identity bind <name> --client <id>           (ids from: agent-handoff mcp clients)',
   '  agent-handoff identity unbind <name> --client <id>',
+  '  agent-handoff identity run <name> --run <claude|codex|gemini> --cwd <folder> [--write] [--from-remote]',
+  '                                                           (a CLI agent the runner wakes; --run none stops it)',
   '  agent-handoff identity remove <name>',
   '  agent-handoff identity policy --unbound <all|none>         (what connectors without an identity reach)',
 ].join('\n');
@@ -32,6 +35,11 @@ export interface IdentityInput {
   keyFile?: string;
   client?: string;
   unbound?: string;
+  /** identity run */
+  run?: string;
+  cwd?: string;
+  write?: boolean;
+  fromRemote?: boolean;
 }
 
 export interface IdentityResult {
@@ -104,6 +112,19 @@ export async function identityCommand(env: Environment, input: IdentityInput): P
       }
       case 'remove':
         return { action, ...(await store.remove(needName())) };
+      case 'run': {
+        const name = needName();
+        const config = parseRunConfig({
+          ...(input.run ? { run: input.run } : {}),
+          ...(input.cwd ? { cwd: path.resolve(input.cwd) } : {}),
+          ...(input.write ? { write: true } : {}),
+          ...(input.fromRemote ? { fromRemote: true } : {}),
+        });
+        if (config && !(await fs.stat(config.cwd).catch(() => undefined))?.isDirectory()) {
+          throw new UsageError(`No folder ${config.cwd}.`);
+        }
+        return { action, identity: await store.setRun(name, config) };
+      }
       case 'policy':
         if (!input.unbound) throw new UsageError(`Give --unbound all or --unbound none.\n${IDENTITY_USAGE}`);
         return { action, unbound: await store.setUnbound(input.unbound) };

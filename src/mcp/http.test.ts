@@ -131,6 +131,11 @@ describe('agent identities over mcp serve --http', () => {
     await client.callTool({ name: 'post_message', arguments: { channel: 'docs', text: 'x' } });
     const posted = await client.callTool({ name: 'post_message', arguments: { channel: 'game', text: 'hello' } });
     expect(text(posted)).toContain('\\"from\\": \\"Codex\\"');
+    // Recorded as remote work, which the runner never runs with write access.
+    expect(text(posted)).toContain('\\"remote\\": true');
+    await client.callTool({ name: 'post_task', arguments: { channel: 'game', title: 'Check', to: 'Claude' } });
+    const tasks = await client.callTool({ name: 'list_tasks', arguments: { channel: 'game' } });
+    expect(text(tasks)).toContain('\\"remote\\": true');
     const refused = await client.callTool({ name: 'read_messages', arguments: { channel: 'docs' } });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toContain('No access to channel docs');
