@@ -11,6 +11,7 @@ import {
   type ExchangeFile,
   type ExchangeMessage,
 } from '../../core/exchange/exchange.ts';
+import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
 import { zipFolder } from '../../core/export/zip.ts';
 import { redact, type Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
@@ -20,10 +21,18 @@ const usage = <T>(run: () => Promise<T>) =>
     throw error instanceof ExchangeError ? new UsageError(error.message) : error;
   });
 
-/** `send <channel> <text>`: posts a message as the user. */
-export function sendCommand(env: Environment, input: { channel?: string; text?: string; replyTo?: number }) {
+/** `send <channel> <text>`: posts a message as the user, optionally addressed to one agent. */
+export function sendCommand(
+  env: Environment,
+  input: { channel?: string; text?: string; replyTo?: number; to?: string },
+) {
   if (!input.channel || !input.text) throw new UsageError('Use: agent-handoff send <channel> "<message>"');
-  return usage(() => new Exchange(env).post(input.channel!, 'user', input.text!, input.replyTo));
+  return usage(() =>
+    new Exchange(env).post(input.channel!, 'user', input.text!, {
+      ...(input.replyTo !== undefined ? { replyTo: input.replyTo } : {}),
+      ...(input.to !== undefined ? { to: input.to } : {}),
+    }),
+  );
 }
 
 export interface InboxResult {
@@ -31,6 +40,8 @@ export interface InboxResult {
   channel?: string;
   messages?: ExchangeMessage[];
   files?: ExchangeFile[];
+  /** Tasks still open on the channel's board. */
+  tasks?: ExchangeTask[];
 }
 
 /** `inbox [channel]`: the channels, or one channel's messages and files. */
@@ -42,6 +53,7 @@ export function inboxCommand(env: Environment, input: { channel?: string; since?
       channel: input.channel,
       messages: await exchange.read(input.channel, input.since ?? 0),
       files: await exchange.files(input.channel),
+      tasks: await new TaskBoard(exchange).list(input.channel, { open: true }),
     };
   });
 }

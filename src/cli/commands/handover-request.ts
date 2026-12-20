@@ -255,8 +255,11 @@ export async function readExchangeReplies(
   try {
     for (const file of await exchange.files(checkChannel(channel))) {
       if (!file.name.startsWith(stem) || !file.name.endsWith('.md')) continue;
-      const { text } = await exchange.get(channel, file.name);
-      if (text) out.push(...parsePasted(text));
+      // Every version: each agent that answered put its own reply under the same name.
+      for (const { version } of await exchange.versions(channel, file.name)) {
+        const { text } = await exchange.get(channel, file.name, version);
+        if (text) out.push(...parsePasted(text));
+      }
     }
   } catch (error) {
     throw error instanceof ExchangeError ? new UsageError(error.message) : error;

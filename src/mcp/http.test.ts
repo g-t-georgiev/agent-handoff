@@ -150,12 +150,17 @@ describe('mcp serve --http', () => {
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(tools).toEqual([
       'ack_message',
+      'claim_task',
       'get_file',
       'list_channels',
+      'list_file_versions',
       'list_files',
+      'list_tasks',
       'post_message',
+      'post_task',
       'put_file',
       'read_messages',
+      'update_task',
     ]);
     // Nothing that reads this computer.
     const refused = await client.callTool({ name: 'list_projects', arguments: {} });
@@ -177,6 +182,15 @@ describe('mcp serve --http', () => {
     const files = await client.callTool({ name: 'list_files', arguments: { channel: 'racing-game' } });
     expect(JSON.stringify(files)).toContain('escape.md');
     await expect(fs.stat(path.join(dataDir, 'escape.md'))).rejects.toThrow();
+    // A remote agent works the task board under its signed-in name, never as the user.
+    await client.callTool({ name: 'post_task', arguments: { channel: 'racing-game', title: 'Texture the car' } });
+    const claimed = await client.callTool({ name: 'claim_task', arguments: { channel: 'racing-game', id: 1 } });
+    expect(JSON.stringify(claimed)).toContain('\\"owner\\": \\"Claude\\"');
+    const reopen = await client.callTool({
+      name: 'update_task',
+      arguments: { channel: 'racing-game', id: 1, state: 'submitted' },
+    });
+    expect(reopen.isError).toBe(true);
     const read = await client.callTool({ name: 'read_messages', arguments: { channel: 'racing-game' } });
     expect(JSON.stringify(read)).toContain('[REDACTED:');
     expect(JSON.stringify(read)).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');

@@ -7,6 +7,8 @@ import { Exchange } from '../../core/exchange/exchange.ts';
 import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import { cloudflaredUrl, findExecutable, installHint, tailscaleUrl } from './tunnel.ts';
 import { inboxCommand, sendCommand, shareCommand } from './exchange.ts';
+import { taskCommand } from './tasks.ts';
+import { UsageError } from './errors.ts';
 
 let home: string;
 let env: Environment;
@@ -26,6 +28,33 @@ describe('send, inbox and share', () => {
       from: 'user',
       text: 'Please model the car',
     });
+  });
+
+  it('addresses messages and runs the task board as the user', async () => {
+    expect((await sendCommand(env, { channel: 'game', text: 'Review', to: 'Codex' })).to).toBe('Codex');
+    const posted = await taskCommand(env, {
+      action: 'post',
+      channel: 'game',
+      args: ['Model', 'the', 'car'],
+      to: 'Claude',
+    });
+    expect(posted).toMatchObject({ task: { id: 1, title: 'Model the car', to: 'Claude', from: 'user' } });
+    expect((await inboxCommand(env, { channel: 'game' })).tasks?.map((t) => t.id)).toEqual([1]);
+    // The user may take any task, even one meant for another agent.
+    await taskCommand(env, { action: 'claim', channel: 'game', args: ['1'] });
+    await new Exchange(env).put('game', 'car.md', new TextEncoder().encode('done'));
+    const done = await taskCommand(env, { action: 'done', channel: 'game', args: ['1'], results: ['car.md'] });
+    expect(done).toMatchObject({ task: { state: 'completed', files: [{ name: 'car.md', version: 1 }] } });
+    expect((await inboxCommand(env, { channel: 'game' })).tasks).toEqual([]);
+    const reopened = await taskCommand(env, { action: 'update', channel: 'game', args: ['1'], state: 'submitted' });
+    expect(reopened).toMatchObject({ task: { state: 'submitted' } });
+    expect(await taskCommand(env, { action: 'list', channel: 'game', state: 'submitted' })).toMatchObject({
+      tasks: [{ id: 1 }],
+    });
+    await expect(taskCommand(env, { action: 'update', channel: 'game', args: ['1'], state: 'nope' })).rejects.toThrow(
+      UsageError,
+    );
+    await expect(taskCommand(env, { action: 'show', channel: 'game', args: [] })).rejects.toThrow(/task id/);
   });
 
   it('shares text redacted, a bundle as a zip, and refuses other folders', async () => {

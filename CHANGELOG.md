@@ -6,7 +6,15 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ### Added
 
+- Collaboration mode, part 1: a task board in every exchange channel. `task post|list|show|claim|done|update` and the MCP tools `list_tasks`, `post_task`, `claim_task` and `update_task` (also over the live link). States follow Google's Agent2Agent (A2A) protocol: submitted, working, input-required, completed, failed, canceled, rejected. Only one agent wins a claim, only the owner reports on a task, and result files are pinned to their version. The user can move any open task and reopen closed ones; remote agents can't.
+- Exchange files are versioned. Putting a name again adds a version instead of a new name, `get_file` takes a version, `list_file_versions` lists them, and `put_file`'s `baseVersion` refuses an edit based on an old version. Messages can be addressed to one agent (`send --to`, `post_message` `to`).
+- Exchange writes hold a lock file, so the CLI, the local MCP server and `mcp serve --http` never interleave. A lock left by a process that died is taken over after 30 seconds.
+
 - `bun run compile` writes to the folder in `AGENT_HANDOFF_BIN_DIR`, read from the environment or the repo's `.env` (see `.env.example`), and still defaults to `dist/bin`. A copy that agents are running is moved aside to `.old` instead of failing the build on Windows. `/bin/` is ignored by Git.
+
+### Changed
+
+- A file put into the exchange under a name that exists becomes its next version (`notes@v2.md` on disk), no longer `notes-2.md`. `list_files` shows each name once, and `handover import exchange:<channel>` reads every version of the reply file.
 
 ## [0.3.0] - 2026-12-20
 

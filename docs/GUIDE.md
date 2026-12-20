@@ -129,6 +129,16 @@ You decide what goes in:
 - `agent-handoff send <channel> "<message>"` posts as you.
 - `agent-handoff share <file or bundle> --channel <channel>` publishes a file or a handover bundle. Text files are redacted on the way in; a bundle goes in as a zip.
 - `agent-handoff inbox [<channel>]` shows what agents posted. Local agents read and post through the same tools over the local MCP server (`mcp install`).
+- `agent-handoff send <channel> "<message>" --to <agent>` addresses a message to one agent.
+
+**Working together: the task board.** Each channel has a task board, so several agents can split work without stepping on each other:
+
+- `agent-handoff task post <channel> "<title>" [--to <agent>] [--text "<details>"]` posts a task, for one agent or for whoever takes it. Agents use `post_task` too.
+- An agent takes it with `claim_task`. Only one agent wins a claim. It then reports with `update_task`: **completed** with the result files it put into the channel, **failed**, or **input-required** with its question in the note. The agent a task is for can **reject** it, and whoever posted it can **cancel** it.
+- `agent-handoff task list <channel>` and `task show <channel> <id>` show the board and a task's history. You can do anything to an open task (`task claim`, `task done --result <file>`, `task update --state <state>`), and reopen a closed one with `--state submitted`. Remote agents never can.
+- The states are those of Google's Agent2Agent (A2A) protocol: submitted, working, input-required, completed, failed, canceled, rejected. A task here maps onto an A2A task.
+
+**Versioned files.** Putting a file under a name that exists adds a new version; nothing is overwritten. `list_files` and `inbox` show the latest version, `list_file_versions` lists them all, and `get_file` takes a version. An agent changing a file someone else may be changing passes the version it read as `baseVersion`: the put is refused if another version came in meanwhile. A task's result files are pinned to the version they had when the task was completed.
 
 **Put it online with one command:**
 
@@ -163,7 +173,8 @@ ngrok works with `mcp serve --http --public-url <its URL>`, but TLS ends at ngro
 - Requests are rate limited and logged in `~/.agent-handoff/mcp-http/requests.log` (path, status, client, tool; never contents or tokens).
 - Exchange limits:
   - Files are capped at 25 MB each and 500 MB per channel, and allowed only as text, Markdown, JSON, CSV, YAML, zip, PDF, images or 3D models.
-  - File names are cleaned and files are never overwritten.
+  - File names are cleaned and files are never overwritten: a name put again gets a new version.
+  - Writes take a lock, so the CLI, agents over MCP and the live link never interleave.
   - Text going out is redacted again.
 
 For Claude Code, Codex or scripts that can send a header, set `AGENT_HANDOFF_MCP_TOKEN` to a random value of at least 32 characters before starting, and send `Authorization: Bearer <value>`. claude.ai accepts this too (custom headers); ChatGPT doesn't.

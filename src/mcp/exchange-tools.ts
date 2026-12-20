@@ -5,6 +5,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { EXCHANGE_LIMITS, Exchange, ExchangeError } from '../core/exchange/exchange.ts';
+import { TASK_STATES, TaskBoard } from '../core/exchange/tasks.ts';
 
 type Content =
   | { type: 'text'; text: string }
@@ -64,10 +65,19 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
         channel,
         text: z.string().describe('The message'),
         replyTo: z.number().int().positive().optional().describe('Id of the message this answers'),
+        to: z.string().optional().describe('Name of the agent the message is for, if it is for one agent'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ channel: name, text, replyTo }) => guard(async () => json(await exchange.post(name, from(), text, replyTo))),
+    ({ channel: name, text, replyTo, to }) =>
+      guard(async () =>
+        json(
+          await exchange.post(name, from(), text, {
+            ...(replyTo !== undefined ? { replyTo } : {}),
+            ...(to !== undefined ? { to } : {}),
+          }),
+        ),
+      ),
   );
 
   server.registerTool(
@@ -89,7 +99,8 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     'list_files',
     {
       title: 'List files',
-      description: 'Files in a channel: name, size, type and time.',
+      description:
+        'Files in a channel: name, size, type, time, and the latest version with how many versions there are.',
       inputSchema: { channel },
       annotations: { readOnlyHint: true },
     },
@@ -100,14 +111,24 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     'get_file',
     {
       title: 'Get a file',
-      description: 'A file from a channel: text files as text (with likely secrets redacted), others as base64.',
-      inputSchema: { channel, name: z.string().describe('File name from list_files') },
+      description:
+        'A file from a channel, the latest version unless you ask for another: text files as text (with likely secrets redacted), others as base64. The first line names the version.',
+      inputSchema: {
+        channel,
+        name: z.string().describe('File name from list_files'),
+        version: z.number().int().positive().optional().describe('A version from list_file_versions'),
+      },
       annotations: { readOnlyHint: true },
     },
-    ({ channel: name, name: file }) =>
+    ({ channel: name, name: file, version }) =>
       guard(async () => {
-        const got = await exchange.get(name, file);
-        if (got.text !== undefined) return result([{ type: 'text', text: got.text }]);
+        const got = await exchange.get(name, file, version);
+        if (got.text !== undefined) {
+          return result([
+            { type: 'text', text: `${got.file.name}, version ${got.file.version}:` },
+            { type: 'text', text: got.text },
+          ]);
+        }
         return result([
           { type: 'text', text: JSON.stringify(got.file) },
           {
@@ -126,23 +147,134 @@ export function registerExchangeTools(server: McpServer, exchange: Exchange, fro
     'put_file',
     {
       title: 'Put a file',
-      description: `Adds a file to a channel, as text or base64 (up to ${EXCHANGE_LIMITS.fileBytes / 1024 / 1024} MB). Allowed: Markdown, text, JSON, CSV, YAML, zip, PDF, images and 3D models (glb, gltf, fbx, obj, stl, usdz). Existing files are never replaced: a new name is chosen.`,
+      description: `Adds a file to a channel, as text or base64 (up to ${EXCHANGE_LIMITS.fileBytes / 1024 / 1024} MB). Allowed: Markdown, text, JSON, CSV, YAML, zip, PDF, images and 3D models (glb, gltf, fbx, obj, stl, usdz). Putting an existing name adds a new version; nothing is replaced. To change a file someone else may also be changing, pass the version you read as baseVersion: the put fails if another version came in meanwhile.`,
       inputSchema: {
         channel,
         name: z.string().describe('File name with its extension, e.g. notes.md or car.glb'),
         text: z.string().optional().describe('Content, for text files'),
         base64: z.string().optional().describe('Content as base64, for other files'),
+        baseVersion: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('The version your change is based on; refused if the file has moved on'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ channel: name, name: file, text, base64 }) =>
+    ({ channel: name, name: file, text, base64, baseVersion }) =>
       guard(async () => {
         if ((text === undefined) === (base64 === undefined)) throw new ExchangeError('Give either text or base64.');
         if (base64 !== undefined && !/^[A-Za-z0-9+/=\s]*$/.test(base64))
           throw new ExchangeError('base64 is not valid.');
         const data =
           text !== undefined ? new TextEncoder().encode(text) : new Uint8Array(Buffer.from(base64!, 'base64'));
-        return json(await exchange.put(name, file, data));
+        return json(await exchange.put(name, file, data, baseVersion));
       }),
+  );
+
+  server.registerTool(
+    'list_file_versions',
+    {
+      title: 'List file versions',
+      description: 'Every version of one file in a channel, oldest first: version, size and time.',
+      inputSchema: { channel, name: z.string().describe('File name from list_files') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ channel: name, name: file }) => guard(async () => json(await exchange.versions(name, file))),
+  );
+
+  const board = new TaskBoard(exchange);
+  const actor = () => ({ name: from() });
+  const taskId = z.number().int().positive().describe('Task id from list_tasks');
+
+  server.registerTool(
+    'list_tasks',
+    {
+      title: 'List tasks',
+      description:
+        'The task board of a channel: tasks with their state (as in A2A: submitted, working, input-required, completed, failed, canceled, rejected), who posted them, who they are for, who works on them, history and result files.',
+      inputSchema: {
+        channel,
+        state: z.enum(TASK_STATES).optional().describe('Only tasks in this state'),
+        to: z.string().optional().describe('Only tasks meant for this agent'),
+        open: z.boolean().optional().describe('Only tasks not yet completed, failed, canceled or rejected'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    ({ channel: name, state, to, open }) =>
+      guard(async () =>
+        json(
+          await board.list(name, {
+            ...(state ? { state } : {}),
+            ...(to ? { to } : {}),
+            ...(open ? { open } : {}),
+          }),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'post_task',
+    {
+      title: 'Post a task',
+      description: "Puts a task on a channel's board for another agent (or anyone) to claim.",
+      inputSchema: {
+        channel,
+        title: z.string().describe('What to do, in one line'),
+        text: z.string().optional().describe('Details; put long material in a file'),
+        to: z.string().optional().describe('The agent it is meant for; anyone may claim it if left out'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ channel: name, title, text, to }) =>
+      guard(async () =>
+        json(
+          await board.post(name, actor(), {
+            title,
+            ...(text !== undefined ? { text } : {}),
+            ...(to !== undefined ? { to } : {}),
+          }),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'claim_task',
+    {
+      title: 'Claim a task',
+      description:
+        'Takes a submitted task (or one waiting for your input) and marks it working, owned by you. Fails if another agent got it first.',
+      inputSchema: { channel, id: taskId, note: z.string().optional() },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ channel: name, id, note }) => guard(async () => json(await board.claim(name, actor(), id, note))),
+  );
+
+  server.registerTool(
+    'update_task',
+    {
+      title: 'Update a task',
+      description:
+        'Reports on a task you claimed: completed (attach the result files you put in the channel), failed, or input-required (say what you need in the note). The agent a task is meant for may reject it before claiming; whoever posted it may cancel it.',
+      inputSchema: {
+        channel,
+        id: taskId,
+        state: z.enum(['input-required', 'completed', 'failed', 'rejected', 'canceled']),
+        note: z.string().optional().describe('A short note: the outcome, the question or the reason'),
+        files: z.array(z.string()).optional().describe('Names of files in the channel that hold the result'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ channel: name, id, state, note, files }) =>
+      guard(async () =>
+        json(
+          await board.update(name, actor(), id, {
+            state,
+            ...(note !== undefined ? { note } : {}),
+            ...(files ? { files } : {}),
+          }),
+        ),
+      ),
   );
 }
