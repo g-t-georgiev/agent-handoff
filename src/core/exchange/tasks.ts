@@ -48,6 +48,8 @@ export const TASK_LIMITS = {
 export interface Actor {
   name: string;
   admin?: boolean;
+  /** A remote agent over the live link; recorded on the tasks it posts. */
+  remote?: boolean;
 }
 
 /** A file attached to a task, pinned to the version it had when attached. */
@@ -72,6 +74,8 @@ export interface ExchangeTask {
   from: string;
   /** The agent it is meant for; anyone may claim it when unset. */
   to?: string;
+  /** Posted by a remote agent over the live link. */
+  remote?: true;
   state: TaskState;
   /** The agent that claimed it. */
   owner?: string;
@@ -90,6 +94,7 @@ interface TaskLine {
   title: string;
   text?: string;
   to?: string;
+  remote?: true;
 }
 interface UpdateLine {
   kind: 'update';
@@ -145,6 +150,7 @@ export class TaskBoard {
           ...(line.text !== undefined ? { text: line.text } : {}),
           from: line.from,
           ...(line.to !== undefined ? { to: line.to } : {}),
+          ...(line.remote ? { remote: true as const } : {}),
           state: 'submitted',
           time: line.time,
           updated: line.time,
@@ -221,6 +227,7 @@ export class TaskBoard {
         title,
         ...(input.text?.trim() ? { text: input.text } : {}),
         ...(to !== undefined ? { to } : {}),
+        ...(actor.remote ? { remote: true as const } : {}),
       };
       await this.append(channel, line);
       return this.get(channel, line.id);

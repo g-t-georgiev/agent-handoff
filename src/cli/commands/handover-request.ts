@@ -72,7 +72,7 @@ export async function savePromptCommand(
  * repository. The prompt goes in on standard input: it is long and has line
  * breaks, which a Windows shell would mangle as an argument.
  */
-const REQUEST_AGENTS = {
+export const REQUEST_AGENTS = {
   claude: {
     command: 'claude',
     args: [
@@ -124,6 +124,14 @@ export interface HandoverRequestResult {
 
 const MAX_REPLY = 16 * 1024 * 1024;
 
+/** Extra settings of {@link runCapture}. */
+export interface RunOptions {
+  /** Added to the environment the agent sees. */
+  env?: Record<string, string>;
+  /** Stops the agent after this long; it then counts as failed. */
+  timeoutMs?: number;
+}
+
 /** Runs a CLI agent and collects its standard output. */
 export function runCapture(
   command: string,
@@ -131,9 +139,18 @@ export function runCapture(
   cwd: string,
   shell: boolean,
   input: string,
+  options: RunOptions = {},
 ): Promise<{ exitCode: number; stdout: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'inherit'], shell, windowsHide: true });
+    const child = spawn(command, args, {
+      cwd,
+      stdio: ['pipe', 'pipe', 'inherit'],
+      shell,
+      windowsHide: true,
+      ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
+    });
+    const timer = options.timeoutMs ? setTimeout(() => child.kill(), options.timeoutMs) : undefined;
+    child.on('close', () => clearTimeout(timer));
     child.stdin.end(input, 'utf8');
     let stdout = '';
     child.stdout.setEncoding('utf8');

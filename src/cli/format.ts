@@ -7,6 +7,8 @@ import type { MeshyExportResult } from '../core/meshy/export.ts';
 import type { InboxResult } from './commands/exchange.ts';
 import type { ExchangeTask } from '../core/exchange/tasks.ts';
 import type { IdentityResult } from './commands/identities.ts';
+import type { IdentityView } from '../core/exchange/identities.ts';
+import type { RunnerResult } from './commands/runner.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
@@ -416,8 +418,11 @@ export function formatTask(task: ExchangeTask): string {
   return lines.join('\n');
 }
 
-const identityLine = (i: { name: string; channels: string[]; hasKey: boolean; clients: string[] }) =>
-  `${i.name.padEnd(24)} channels: ${i.channels.join(', ')}${i.hasKey ? '; has a key' : ''}${i.clients.length ? `; connectors: ${i.clients.join(', ')}` : ''}`;
+const identityLine = (i: IdentityView) =>
+  `${i.name.padEnd(24)} channels: ${i.channels.join(', ')}${i.hasKey ? '; has a key' : ''}${i.clients.length ? `; connectors: ${i.clients.join(', ')}` : ''}` +
+  (i.run
+    ? `\n${' '.repeat(25)}runs ${i.run.agent} in ${i.run.cwd}, ${i.run.write ? 'may edit files for your own work' : 'read-only'}${i.run.remote ? ', also for remote agents (read-only)' : ', local work only'}`
+    : '');
 
 /** Formats `agent-handoff identity ...`. A new key is shown here once, and never again. */
 export function formatIdentity(result: IdentityResult): string {
@@ -459,4 +464,24 @@ export function formatMcpClients(
         `${c.clientName.padEnd(20)} ${c.clientId}  ${c.signedIn ? 'signed in' : 'signed out'}${c.identity ? `, as ${c.identity}` : ', no identity'}`,
     )
     .join('\n');
+}
+
+/** Formats `agent-handoff runner`. */
+export function formatRunner(result: RunnerResult): string {
+  const lines: string[] = [];
+  const at = (j: { channel: string; kind: string; id: number }) => `${j.channel} ${j.kind} #${j.id}`;
+  for (const job of result.jobs) {
+    lines.push(
+      `${result.applied ? 'Woke' : 'Would wake'} ${job.identity} (${job.agent}, ${job.write ? 'may edit files' : 'read-only'}) for ${at(job)} from ${job.from}${job.remote ? ' (remote)' : ''}: ${job.summary.split('\n')[0]}`,
+    );
+    if (job.outcome) {
+      lines.push(
+        `  exit ${job.outcome.exitCode}; ${job.outcome.posted}${job.outcome.file ? `, result in ${job.outcome.file}` : ''}`,
+      );
+    } else lines.push(`  ${job.command} ${job.args.join(' ')}   in ${job.cwd}`);
+  }
+  for (const skip of result.skipped) lines.push(`Skipped ${skip.identity} for ${at(skip)}: ${skip.why}`);
+  if (!lines.length) lines.push(`Nothing to do (${result.identities} agent(s) with a run config).`);
+  lines.push('', result.next);
+  return lines.join('\n');
 }

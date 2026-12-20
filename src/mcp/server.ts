@@ -105,7 +105,7 @@ export function createHandoffMcpServer(
           'addressed to one agent with "to". It holds only what was put into it; nothing else on the computer is reachable.',
       },
     );
-    registerExchangeTools(server, exchange, from, may);
+    registerExchangeTools(server, exchange, from, may, true);
     return server;
   }
   const json = (value: unknown) => text(JSON.stringify(value, null, 2));

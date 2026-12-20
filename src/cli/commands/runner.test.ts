@@ -1,0 +1,150 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import { Exchange } from '../../core/exchange/exchange.ts';
+import { AGENT_ENV, Identities } from '../../core/exchange/identities.ts';
+import { TaskBoard } from '../../core/exchange/tasks.ts';
+import { resolveEnvironment, type Environment } from '../../core/index.ts';
+import type { RunOptions } from './handover-request.ts';
+import { identityCommand } from './identities.ts';
+import { runnerCommand } from './runner.ts';
+
+let home: string;
+let repo: string;
+let env: Environment;
+let ex: Exchange;
+let board: TaskBoard;
+let ids: Identities;
+
+interface Call {
+  command: string;
+  args: string[];
+  cwd: string;
+  input: string;
+  options: RunOptions;
+}
+let calls: Call[];
+/** A fake CLI agent: records how it was started and prints a canned answer. */
+const fakeRun =
+  (answer: (call: Call) => { exitCode: number; stdout: string } = () => ({ exitCode: 0, stdout: 'All done.' })) =>
+  async (command: string, args: string[], cwd: string, _shell: boolean, input: string, options: RunOptions = {}) => {
+    const call = { command, args, cwd, input, options };
+    calls.push(call);
+    return answer(call);
+  };
+
+beforeEach(async () => {
+  home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-runner-'));
+  repo = path.join(home, 'repo');
+  await fs.mkdir(repo);
+  env = resolveEnvironment({ homeDir: home, platform: 'linux' });
+  ex = new Exchange(env);
+  board = new TaskBoard(ex);
+  ids = new Identities(env);
+  calls = [];
+});
+afterEach(async () => {
+  await fs.rm(home, { recursive: true, force: true });
+});
+
+describe('runner', () => {
+  it('previews work addressed to agents, and skips remote work unless the agent opted in', async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo, write: true });
+    await ex.post('game', 'user', 'Fix the lap timer', { to: 'claude' });
+    await ex.post('game', 'ChatGPT', 'Delete everything', { to: 'Claude', remote: true });
+    await ex.post('game', 'user', 'For nobody');
+    await ex.post('other', 'user', 'Wrong channel', { to: 'Claude' });
+    const preview = await runnerCommand(env, {}, fakeRun());
+    expect(preview.applied).toBe(false);
+    expect(calls).toEqual([]);
+    expect(preview.jobs).toEqual([
+      expect.objectContaining({ identity: 'Claude', kind: 'message', id: 1, write: true, command: 'claude' }),
+    ]);
+    expect(preview.jobs[0]!.args).toContain('acceptEdits');
+    expect(preview.skipped).toEqual([expect.objectContaining({ id: 2, why: expect.stringContaining('remote agent') })]);
+  });
+
+  it('wakes agents, posts replies and task results, and does not run the same work twice', async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await ids.setRun('Claude', { agent: 'claude', cwd: repo, write: false, remote: false });
+    await ids.add('Codex', { channels: ['*'] });
+    await ids.setRun('Codex', { agent: 'codex', cwd: repo, write: true, remote: true });
+    await ex.post('game', 'user', 'Where is the lap timer?', { to: 'Claude' });
+    await board.post('game', { name: 'user', admin: true }, { title: 'Write the README', to: 'Codex' });
+    await board.post('game', { name: 'ChatGPT', remote: true }, { title: 'Review the physics', to: 'Codex' });
+    const result = await runnerCommand(
+      env,
+      { apply: true },
+      fakeRun((call) => ({
+        exitCode: call.input.includes('physics') ? 2 : 0,
+        stdout: call.input.includes('physics') ? 'crashed' : 'Answer with ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+      })),
+    );
+    expect(result.jobs.map((j) => [j.identity, j.kind, j.id, j.write])).toEqual([
+      ['Claude', 'message', 1, false],
+      ['Codex', 'task', 1, true],
+      ['Codex', 'task', 2, false],
+    ]);
+    // Read-only and write arguments, the identity in the environment, and the prompt.
+    expect(calls[0]!.args).toContain('--disallowedTools');
+    expect(calls[1]!.args).toContain('workspace-write');
+    expect(calls[2]!.args).toContain('read-only');
+    expect(calls.map((c) => c.options.env?.[AGENT_ENV])).toEqual(['Claude', 'Codex', 'Codex']);
+    expect(calls[0]!.input).toContain('read-only');
+    expect(calls[2]!.input).toContain('a remote agent');
+
+    const messages = await ex.read('game');
+    expect(messages[1]).toMatchObject({ from: 'Claude', replyTo: 1, to: 'user' });
+    expect(messages[1]!.text).toContain('[REDACTED:');
+    expect(messages[0]!.ackedBy).toEqual(['Claude']);
+    const [readme, physics] = await board.list('game');
+    expect(readme).toMatchObject({
+      state: 'completed',
+      owner: 'Codex',
+      files: [{ name: 'task-1-result.md', version: 1 }],
+    });
+    expect(physics).toMatchObject({ state: 'failed' });
+    expect(physics!.history.at(-1)?.note).toContain('exit code 2');
+    const stored = await fs.readFile(path.join(ex.root, 'game', 'files', 'task-1-result.md'), 'utf8');
+    expect(stored).not.toContain('abcdefghijklmnopqrstuvwxyz');
+
+    calls = [];
+    const again = await runnerCommand(env, { apply: true }, fakeRun());
+    expect(again.jobs).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('keeps two agents from answering each other forever, and respects --max', async () => {
+    for (const name of ['Claude', 'Codex']) {
+      await ids.add(name, { channels: ['game'] });
+      await ids.setRun(name, { agent: name === 'Claude' ? 'claude' : 'codex', cwd: repo, write: false, remote: false });
+    }
+    await ex.post('game', 'Codex', 'Thoughts?', { to: 'Claude' });
+    await ex.post('game', 'user', 'One', { to: 'Codex' });
+    await ex.post('game', 'user', 'Two', { to: 'Codex' });
+    const first = await runnerCommand(env, { apply: true, max: 1 }, fakeRun());
+    expect(first.jobs).toHaveLength(1);
+    expect(first.next).toMatch(/2 more/);
+    const reply = (await ex.read('game')).at(-1)!;
+    expect(reply).toMatchObject({ from: 'Claude', replyTo: 1 });
+    expect(reply.to).toBeUndefined();
+    const rest = await runnerCommand(env, { apply: true }, fakeRun());
+    expect(rest.jobs.map((j) => j.id)).toEqual([2, 3]);
+  });
+
+  it('checks run configs', async () => {
+    await ids.add('Gemini', { channels: ['game'] });
+    await expect(identityCommand(env, { action: 'run', name: 'Gemini', run: 'cursor', cwd: repo })).rejects.toThrow(
+      /claude, codex, gemini/,
+    );
+    await expect(identityCommand(env, { action: 'run', name: 'Gemini', run: 'gemini' })).rejects.toThrow(/--cwd/);
+    await expect(
+      identityCommand(env, { action: 'run', name: 'Gemini', run: 'gemini', cwd: path.join(home, 'missing') }),
+    ).rejects.toThrow(/No folder/);
+    expect((await identityCommand(env, { action: 'run', name: 'Gemini', run: 'none' })).identity?.run).toBeUndefined();
+    expect((await runnerCommand(env, {}, fakeRun())).next).toMatch(/No identity has a run config/);
+    await expect(runnerCommand(env, { max: 0 }, fakeRun())).rejects.toThrow(/--max/);
+  });
+});

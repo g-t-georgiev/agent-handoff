@@ -22,6 +22,12 @@ import { checkAgentName, checkChannel, ExchangeError } from './exchange.ts';
 export const ALL_CHANNELS = '*';
 /** Prefix of identity keys, so they can be told apart from OAuth tokens. */
 export const KEY_PREFIX = 'ahk_';
+/**
+ * Names the identity an agent started by the runner acts as. The runner sets
+ * it, so the agent's own agent-handoff MCP server posts under that name and
+ * reaches only that identity's channels.
+ */
+export const AGENT_ENV = 'AGENT_HANDOFF_AGENT';
 /** The name the user at this computer posts under; no agent may take it. */
 export const USER_NAME = 'user';
 
@@ -36,6 +42,30 @@ export interface StoredIdentity {
   /** OAuth client ids bound to it. */
   clients: string[];
   created: string;
+  /** Set for a CLI agent on this computer that the runner wakes. */
+  run?: RunConfig;
+}
+
+/** CLI agents the runner can start headless. */
+export const RUN_AGENTS = ['claude', 'codex', 'gemini'] as const;
+export type RunAgent = (typeof RUN_AGENTS)[number];
+
+/** How the runner starts an identity's agent. */
+export interface RunConfig {
+  agent: RunAgent;
+  /** Folder it runs in (absolute). */
+  cwd: string;
+  /**
+   * May edit files in cwd, for work the user posted at this computer. Work
+   * from remote agents always runs read-only.
+   */
+  write: boolean;
+  /**
+   * Wakes it for work remote agents (over the live link) addressed to it,
+   * read-only. Off by default: an agent on this computer can read files here,
+   * and its replies go back to the channel.
+   */
+  remote: boolean;
 }
 
 /** What `identity list` shows: never the key hash. */
@@ -45,6 +75,7 @@ export interface IdentityView {
   hasKey: boolean;
   clients: string[];
   created: string;
+  run?: RunConfig;
 }
 
 /** What connectors not bound to an identity may reach: every channel (default) or none. */
@@ -114,6 +145,7 @@ export class Identities {
       hasKey: Boolean(identity.keyHash),
       clients: identity.clients,
       created: identity.created,
+      ...(identity.run ? { run: identity.run } : {}),
     };
   }
 
@@ -199,6 +231,30 @@ export class Identities {
     if (!client.trim()) throw new ExchangeError('Give a client id (agent-handoff mcp clients lists them).');
     const owner = state.identities.find((i) => i !== except && i.clients.includes(client));
     if (owner) throw new ExchangeError(`Client ${client} is bound to ${owner.name}; unbind it there first.`);
+  }
+
+  /** Makes an identity a CLI agent the runner wakes, or (without `run`) stops that. */
+  async setRun(name: string, run: RunConfig | undefined): Promise<IdentityView> {
+    if (run) {
+      if (!(RUN_AGENTS as readonly string[]).includes(run.agent)) {
+        throw new ExchangeError(`The runner starts ${RUN_AGENTS.join(', ')}.`);
+      }
+      if (!path.isAbsolute(run.cwd)) throw new ExchangeError('Give the folder the agent runs in as a full path.');
+    }
+    const state = await this.load();
+    const identity = Identities.find(state, name);
+    if (run) identity.run = { agent: run.agent, cwd: run.cwd, write: Boolean(run.write), remote: Boolean(run.remote) };
+    else delete identity.run;
+    await this.save(state);
+    return Identities.view(identity);
+  }
+
+  /** Identities the runner wakes. */
+  async runnable(): Promise<Array<IdentityView & { run: RunConfig }>> {
+    const state = await this.load();
+    return state.identities
+      .filter((i): i is StoredIdentity & { run: RunConfig } => Boolean(i.run))
+      .map((i) => ({ ...Identities.view(i), run: i.run }));
   }
 
   async setUnbound(policy: string): Promise<UnboundPolicy> {

@@ -29,13 +29,15 @@ const channel = z.string().describe('Channel name: lowercase letters, digits and
  * Registers the exchange tools. `from` names the caller in posted messages,
  * acks and tasks: the signed-in identity or client for remote agents, so they
  * cannot pose as each other. `may` says which channels the caller may use;
- * every tool checks it, and list_channels shows only those.
+ * every tool checks it, and list_channels shows only those. `remote` marks
+ * what the caller posts as coming over the live link.
  */
 export function registerExchangeTools(
   server: McpServer,
   exchange: Exchange,
   from: () => string,
   may: (channel: string) => boolean = () => true,
+  remote = false,
 ): void {
   const allowed = (name: string) => {
     if (!may(checkChannel(name))) throw new ExchangeError(`No access to channel ${name}.`);
@@ -85,6 +87,7 @@ export function registerExchangeTools(
           await exchange.post(allowed(name), from(), text, {
             ...(replyTo !== undefined ? { replyTo } : {}),
             ...(to !== undefined ? { to } : {}),
+            ...(remote ? { remote } : {}),
           }),
         ),
       ),
@@ -195,7 +198,7 @@ export function registerExchangeTools(
   );
 
   const board = new TaskBoard(exchange);
-  const actor = () => ({ name: from() });
+  const actor = () => ({ name: from(), ...(remote ? { remote } : {}) });
   const taskId = z.number().int().positive().describe('Task id from list_tasks');
 
   server.registerTool(
