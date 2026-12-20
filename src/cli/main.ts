@@ -76,7 +76,7 @@ import {
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
 import { tunnelChoices } from './commands/tunnel.ts';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const DEFAULT_PORT = 4317;
 const DEFAULT_MCP_HTTP_PORT = 8765;
 /** Optional static bearer token for `mcp serve --http`; read here only, never stored. */

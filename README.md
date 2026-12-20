@@ -6,7 +6,7 @@ Repository files only tell part of the story. The findings, decisions, blockers 
 
 ## Status
 
-Version 0.2.0 ([release](https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0), [changelog](CHANGELOG.md)). What works:
+Version 0.3.0 ([release](https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.3.0), [changelog](CHANGELOG.md)). What works:
 
 1. **Discover.** Sessions of Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI, Gemini CLI and Claude Desktop Cowork sessions kept on the computer, grouped by project. claude.ai, ChatGPT and the Gemini app come in through their data exports (`import`).
 2. **Export and prepare.** A handover bundle (Markdown plus `manifest.json`), and `prepare` turns it into the starting point of claude.ai, Claude Code, ChatGPT, Gemini, Codex and others.

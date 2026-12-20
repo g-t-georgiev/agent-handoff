@@ -4,6 +4,8 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Changed
 
 - Bundles use the PROJECT_HANDOVER layout: `PROJECT_HANDOVER/` (14 files, from `START_HERE.md` to `NEXT_ACTIONS.md`), one `THREAD_HANDOVER/<thread>.md` with 12 sections per session, `CLAUDE_DATA_BACKUP/` for transcripts, notes and raw files, and `MIGRATION_VERIFICATION.md`. agent-handoff fills what it can read (context, instructions, memory, thread registry, each folder's Git state); the rest starts as TO FILL sections and is never invented. `handover write` and MCP `write_handover` take the file name. Manifest version 2.
@@ -64,4 +66,5 @@ The first release.
 - The UI dev server proxies only `/api/` paths (#3).
 - A step-by-step GUIDE replaces the data-locations doc (#11), with a matrix of which agents can reach which (#22). Version 0.2.0 (#23).
 
+[0.3.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.3.0
 [0.2.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0
