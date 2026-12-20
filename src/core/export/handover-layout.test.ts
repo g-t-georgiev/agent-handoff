@@ -225,8 +225,18 @@ describe('migration notes', () => {
     expect(verification).toContain('summarised from the chat only');
     expect(verification).not.toContain(FAKE_KEY);
 
-    // Importing the same notes again changes nothing.
+    // Importing the same files again changes nothing, also for a file appended under a heading.
+    await fs.mkdir(path.join(src, '.handover', 'PROJECT_HANDOVER'), { recursive: true });
+    await fs.writeFile(
+      path.join(src, '.handover', 'PROJECT_HANDOVER', 'GIT_STATE.md'),
+      '# Git state\n\n## repo\n\nmain\n',
+    );
+    await handoverImportCommand(src, bundle.dir);
+    const gitState = await read(bundle.dir, 'PROJECT_HANDOVER/GIT_STATE.md');
+    expect(verification).not.toMatch(/^## From /m);
     const again = await handoverImportCommand(src, bundle.dir);
+    expect(again.taken).toEqual([]);
+    expect(await read(bundle.dir, 'PROJECT_HANDOVER/GIT_STATE.md')).toBe(gitState);
     expect(again.skipped).toContainEqual({ file: 'MIGRATION_NOTES.md', reason: 'already in the bundle' });
     expect(knownName('anything/MIGRATION_NOTES.md')).toBe('MIGRATION_NOTES.md');
   });
