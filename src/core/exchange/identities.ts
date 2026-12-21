@@ -11,6 +11,18 @@
 // when it is made. Signed-in connectors not bound to an identity post under
 // their own client name, never under an identity's name or "user", and reach
 // every channel unless the policy says otherwise.
+//
+// Each identity has a trust level, which decides what work it posts over the
+// live link may do on other computers (see the runner):
+//
+//   remote  web chats and unknown connectors (the default): their work wakes
+//           an agent only if it opted in (--from-remote), and always read-only
+//   peer    agents the operator vouches for: their work wakes agents like the
+//           user's own, with write access where the agent has --write
+//   owner   the operator's own tools; for now the same as peer
+//
+// Trust is checked when work runs, not when it was posted, so lowering it
+// takes effect at once.
 
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -33,6 +45,13 @@ export const USER_NAME = 'user';
 
 const MAX_IDENTITIES = 100;
 
+/** How far work an identity posts over the live link is trusted, lowest first. */
+export const TRUST_LEVELS = ['remote', 'peer', 'owner'] as const;
+export type Trust = (typeof TRUST_LEVELS)[number];
+
+/** Whether work from this trust level may wake agents like the user's own (and write, where allowed). */
+export const directsWork = (trust: Trust | undefined): boolean => trust === 'peer' || trust === 'owner';
+
 export interface StoredIdentity {
   name: string;
   /** Channel names, or ["*"] for all. */
@@ -44,6 +63,8 @@ export interface StoredIdentity {
   created: string;
   /** Set for a CLI agent on this computer that the runner wakes. */
   run?: RunConfig;
+  /** Unset means remote. */
+  trust?: Trust;
 }
 
 /** CLI agents the runner can start headless. */
@@ -76,6 +97,7 @@ export interface IdentityView {
   clients: string[];
   created: string;
   run?: RunConfig;
+  trust: Trust;
 }
 
 /** What connectors not bound to an identity may reach: every channel (default) or none. */
@@ -146,6 +168,7 @@ export class Identities {
       clients: identity.clients,
       created: identity.created,
       ...(identity.run ? { run: identity.run } : {}),
+      trust: identity.trust ?? 'remote',
     };
   }
 
@@ -247,6 +270,34 @@ export class Identities {
     else delete identity.run;
     await this.save(state);
     return Identities.view(identity);
+  }
+
+  /**
+   * Sets how far an identity's live-link work is trusted. Raising an identity with
+   * bound connectors above remote needs `confirm`: whoever is signed in to that web
+   * account then directs work, including write work, on other computers.
+   */
+  async setTrust(name: string, trust: string, confirm = false): Promise<IdentityView> {
+    if (!(TRUST_LEVELS as readonly string[]).includes(trust)) {
+      throw new ExchangeError(`Trust is one of ${TRUST_LEVELS.join(', ')}.`);
+    }
+    const state = await this.load();
+    const identity = Identities.find(state, name);
+    if (directsWork(trust as Trust) && identity.clients.length && !confirm) {
+      throw new ExchangeError(
+        `${identity.name} is a signed-in connector (${identity.clients.length} bound). As ${trust}, whoever is signed in to that account directs work, including file edits, on computers that run agents. Add --confirm if that is what you want.`,
+      );
+    }
+    if (trust === 'remote') delete identity.trust;
+    else identity.trust = trust as Trust;
+    await this.save(state);
+    return Identities.view(identity);
+  }
+
+  /** Every identity's trust, by lower-case name. */
+  async trustByName(): Promise<Map<string, Trust>> {
+    const state = await this.load();
+    return new Map(state.identities.map((i) => [i.name.toLowerCase(), i.trust ?? 'remote']));
   }
 
   /** Identities the runner wakes. */

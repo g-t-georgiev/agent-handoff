@@ -50,6 +50,8 @@ export interface Actor {
   admin?: boolean;
   /** A remote agent over the live link; recorded on the tasks it posts. */
   remote?: boolean;
+  /** The remote agent proved an identity; recorded on the tasks it posts. */
+  verified?: boolean;
 }
 
 /** A file attached to a task, pinned to the version it had when attached. */
@@ -76,6 +78,8 @@ export interface ExchangeTask {
   to?: string;
   /** Posted by a remote agent over the live link. */
   remote?: true;
+  /** Its remote poster proved an identity. */
+  verified?: true;
   state: TaskState;
   /** The agent that claimed it. */
   owner?: string;
@@ -95,6 +99,7 @@ interface TaskLine {
   text?: string;
   to?: string;
   remote?: true;
+  verified?: true;
 }
 interface UpdateLine {
   kind: 'update';
@@ -151,6 +156,7 @@ export class TaskBoard {
           from: line.from,
           ...(line.to !== undefined ? { to: line.to } : {}),
           ...(line.remote ? { remote: true as const } : {}),
+          ...(line.verified ? { verified: true as const } : {}),
           state: 'submitted',
           time: line.time,
           updated: line.time,
@@ -228,6 +234,7 @@ export class TaskBoard {
         ...(input.text?.trim() ? { text: input.text } : {}),
         ...(to !== undefined ? { to } : {}),
         ...(actor.remote ? { remote: true as const } : {}),
+        ...(actor.remote && actor.verified ? { verified: true as const } : {}),
       };
       await this.append(channel, line);
       return this.get(channel, line.id);

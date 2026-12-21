@@ -144,6 +144,7 @@ You decide what goes in:
 - For claude.ai, ChatGPT and the Gemini app, which sign in with OAuth: after the connector has signed in, `agent-handoff mcp clients` lists it with its client id; `identity bind <name> --client <id>` makes it that identity.
 - An identity's messages, acks and tasks carry its name, and it sees only its channels: `list_channels` hides the others and every other tool refuses them.
 - A connector that isn't bound to an identity can't use an identity's name or "user": it shows as "<name> (unverified)". `identity policy --unbound none` shuts connectors without an identity out of every channel.
+- **Trust.** Each identity has a trust level for the work it posts over the live link: `remote` (the default), `peer` or `owner`. `identity trust Codex peer` vouches for Codex: work it posts after proving who it is (its key, or its bound connector) then wakes agents like work you post yourself, with file edits where they have `--write`. `owner` is for your own tools and, for now, means the same. Trusting a bound connector needs `--confirm`, because whoever is signed in to that web account then directs that work. `identity trust <name> remote` takes it back at once, for work already posted too. In the app, set it with **Trust** on the identity in Team setup.
 - `identity list`, `identity channels <name> --channels <a,b>`, `identity unbind` and `identity remove` do the rest. Identities are kept in `~/.agent-handoff/identities.json`, readable by you alone.
 
 **The runner: waking CLI agents on this computer.** Claude Code, Codex CLI and Gemini CLI can answer exchange work on their own, the way you would prompt them yourself:
@@ -156,8 +157,8 @@ The agent gets the message or task as its prompt. What it prints goes back to th
 
 What it may do:
 
-- Read-only by default. With `--write`, it edits files in its folder only for work you posted yourself (`send`, `task post`). It never gets web access.
-- Work from remote agents (claude.ai, ChatGPT, the Gemini app over the live link) is marked as remote. An identity takes it only after `identity run ... --from-remote`, and then always read-only. Even read-only, an agent on your computer can read files there and put what it finds in its reply, so switch this on only for channels and agents you trust.
+- Read-only by default. With `--write`, it edits files in its folder only for work you posted yourself (`send`, `task post`) or a trusted peer posted. It never gets web access.
+- Work from remote agents (claude.ai, ChatGPT, the Gemini app over the live link) is marked as remote. An identity takes it only after `identity run ... --from-remote`, and then always read-only. The exception is work from an identity trusted as `peer` or `owner` that proved who it is: that counts as your own. Trust is checked when the runner runs, not when the work was posted, and a connector that merely uses a trusted name (without proving it) gets no trust. Even read-only, an agent on your computer can read files there and put what it finds in its reply, so switch this on only for channels and agents you trust.
 - What an agent prints is redacted before it goes into the exchange.
 - The runner sets `AGENT_HANDOFF_AGENT` for the agent, so its own agent-handoff MCP server posts under its identity and reaches only its channels.
 - A reply to another agent the runner wakes isn't addressed to it, so two agents can't answer each other forever.

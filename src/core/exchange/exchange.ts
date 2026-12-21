@@ -68,8 +68,13 @@ export interface ExchangeMessage {
   replyTo?: number;
   /** The agent it is addressed to; the local runner wakes that agent. */
   to?: string;
-  /** Posted over the live link by a remote agent. The runner never gives such work write access. */
+  /**
+   * Posted over the live link by a remote agent. The runner gives such work write access only
+   * when it is verified and the sender's identity is trusted (peer or owner).
+   */
   remote?: true;
+  /** The sender proved an identity (its key, or a connector bound to it). */
+  verified?: true;
   /** Who acknowledged it. */
   ackedBy?: string[];
 }
@@ -94,6 +99,8 @@ export interface PostOptions {
   to?: string;
   /** Set by `mcp serve --http`: the sender is a remote agent. */
   remote?: boolean;
+  /** Set by `mcp serve --http`: the sender proved an identity. */
+  verified?: boolean;
 }
 
 interface MessageLine {
@@ -105,6 +112,7 @@ interface MessageLine {
   replyTo?: number;
   to?: string;
   remote?: true;
+  verified?: true;
 }
 interface AckLine {
   kind: 'ack';
@@ -343,6 +351,7 @@ export class Exchange {
       ...(replyTo !== undefined ? { replyTo } : {}),
       ...(to !== undefined ? { to } : {}),
       ...(options.remote ? { remote: true as const } : {}),
+      ...(options.remote && options.verified ? { verified: true as const } : {}),
     };
     await this.append(channel, line);
     const { kind: _kind, ...message } = line;
@@ -365,6 +374,7 @@ export class Exchange {
         ...(l.replyTo !== undefined ? { replyTo: l.replyTo } : {}),
         ...(l.to !== undefined ? { to: l.to } : {}),
         ...(l.remote ? { remote: true as const } : {}),
+        ...(l.verified ? { verified: true as const } : {}),
         ...(acks.get(l.id) ? { ackedBy: [...new Set(acks.get(l.id))] } : {}),
       }));
   }

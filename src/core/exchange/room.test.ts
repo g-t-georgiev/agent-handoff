@@ -31,6 +31,7 @@ const identity = (name: string, over: Partial<IdentityView> = {}): IdentityView 
   channels: ['racing-game'],
   hasKey: false,
   clients: [],
+  trust: 'remote',
   created: at(0),
   ...over,
 });

@@ -78,6 +78,8 @@ export interface HandoffServerOptions {
   from?: string;
   /** Channels the caller may use (names, or "*"); all when unset. */
   channels?: string[];
+  /** The identity a remote caller proved, if any; its posts are marked verified. */
+  identity?: string;
 }
 
 /** Builds the server. The caller connects it to a transport. */
@@ -105,7 +107,7 @@ export function createHandoffMcpServer(
           'addressed to one agent with "to". It holds only what was put into it; nothing else on the computer is reachable.',
       },
     );
-    registerExchangeTools(server, exchange, from, may, true);
+    registerExchangeTools(server, exchange, from, may, true, Boolean(options.identity));
     return server;
   }
   const json = (value: unknown) => text(JSON.stringify(value, null, 2));

@@ -166,11 +166,14 @@ describe('agent identities over mcp serve --http', () => {
     let client = await mcpClient(h, access_token);
     const unbound = await client.callTool({ name: 'post_message', arguments: { channel: 'other', text: 'hi' } });
     expect(text(unbound)).toContain('Claude (unverified)');
+    expect(text(unbound)).not.toContain('verified\\": true');
     await client.close();
     await ids.bind('Claude', clientId);
     client = await mcpClient(h, access_token);
     const bound = await client.callTool({ name: 'post_message', arguments: { channel: 'racing-game', text: 'hi' } });
     expect(text(bound)).toContain('\\"from\\": \\"Claude\\"');
+    // Proved the identity: marked verified, which the runner needs before it trusts the work.
+    expect(text(bound)).toContain('\\"verified\\": true');
     expect((await client.callTool({ name: 'list_files', arguments: { channel: 'other' } })).isError).toBe(true);
     await client.close();
     await ids.bind('Claude', clientId, true);

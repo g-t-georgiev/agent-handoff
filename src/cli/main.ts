@@ -254,7 +254,11 @@ Commands:
   identity run <name> --run <claude|codex|gemini> --cwd <folder>
                          Make it a CLI agent the runner wakes (--run none stops that)
       --write              May edit files in the folder, for work you post yourself
-      --from-remote        Also wake it for remote agents' work (always read-only)
+      --from-remote        Also wake it for remote agents' work (read-only unless they are trusted)
+  identity trust <name> <remote|peer|owner>
+                         How far its work over the live link is trusted (default remote). As peer
+                         or owner, work it posts wakes agents like yours, with write access where
+                         they have --write. A bound connector needs --confirm to go above remote
   identity remove <name> Remove an identity
   runner                 Wake CLI agents for messages and tasks addressed to them (a preview unless --apply)
       --apply              Start the agents (they use your own plans)
@@ -396,6 +400,7 @@ async function main(argv: string[]): Promise<number> {
         run: { type: 'string' },
         write: { type: 'boolean', default: false },
         'from-remote': { type: 'boolean', default: false },
+        confirm: { type: 'boolean', default: false },
         watch: { type: 'boolean', default: false },
         interval: { type: 'string' },
         max: { type: 'string' },
@@ -866,6 +871,8 @@ async function main(argv: string[]): Promise<number> {
           ...(values.cwd ? { cwd: values.cwd } : {}),
           ...(values.write ? { write: true } : {}),
           ...(values['from-remote'] ? { fromRemote: true } : {}),
+          ...(rest[0] === 'trust' && rest[2] ? { trust: rest[2] } : {}),
+          ...(values.confirm ? { confirm: true } : {}),
         });
         print(result, formatIdentity);
         return 0;
