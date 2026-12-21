@@ -5,7 +5,7 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 ## Branches and pull requests
 
 - Permanent branches: `dev` (integration, default) and `main` (releases).
-- Start every work branch from `origin/dev` as `<type>/<description>` (`feat/`, `fix/`, `chore/`; `hotfix/` from `main` only). Never use `claude/` or other agent prefixes.
+- Start every work branch from `origin/dev` as `<type>/<description>` (`feat/`, `fix/`, `docs/`, `chore/`; `hotfix/` from `main` only). Never use `claude/` or other agent prefixes.
 - Pull requests target `dev`, are titled like a Conventional Commit header, and are squash-merged with a blank body.
 - `dev` reaches `main` only through a `chore: merge dev into main` pull request with a merge commit.
 - Write review comments in Conventional Comments format.
