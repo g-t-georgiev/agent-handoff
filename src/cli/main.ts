@@ -79,6 +79,7 @@ import {
   formatSignIns,
   formatRunner,
   formatRunnerConfig,
+  formatHubPolicy,
   formatRoom,
 } from './format.ts';
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
@@ -219,6 +220,10 @@ Commands:
       --public-url <url>   Or the https address in front of it
       --listen <address>   Address to listen on (default: 127.0.0.1)
       --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
+  hub policy             Show the hub policy (hub.json): model aliases, allowed vendors, budget ceilings,
+                         the trust new identities start with
+  hub policy check <file>  Check a hub policy file before it replaces hub.json
+  hub policy init        Write a starter hub.json (refuses to overwrite one)
   send <channel> <text>  Post a message to an exchange channel
       --reply-to <id>      As a reply to that message
       --to <agent>         Address it to one agent
@@ -809,8 +814,17 @@ async function main(argv: string[]): Promise<number> {
         });
       }
       case 'hub': {
+        if (rest[0] === 'policy') {
+          const { hubPolicyCommand } = await import('./commands/hub-policy.ts');
+          const result = await hubPolicyCommand(env, {
+            ...(rest[1] ? { action: rest[1] } : {}),
+            ...(rest[2] ? { file: rest[2] } : {}),
+          });
+          print(result, formatHubPolicy);
+          return result.ok ? 0 : 1;
+        }
         if (rest[0] !== 'serve')
-          throw new UsageError('Usage: agent-handoff hub serve [--tailscale | --public-url <url>]');
+          throw new UsageError('Usage: agent-handoff hub serve [--tailscale | --public-url <url>] | hub policy');
         const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
         if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
         const { runHub } = await import('./hub-run.ts');

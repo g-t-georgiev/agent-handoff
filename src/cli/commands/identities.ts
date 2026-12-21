@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ExchangeError } from '../../core/exchange/exchange.ts';
 import { Identities, type IdentityView, type UnboundPolicy } from '../../core/exchange/identities.ts';
 import type { Environment } from '../../core/index.ts';
+import { readPolicy } from '../../core/team/store.ts';
 import { httpStateDir } from '../../mcp/http.ts';
 import { OAuthServer } from '../../mcp/oauth.ts';
 import { UsageError } from './errors.ts';
@@ -96,8 +97,11 @@ export async function identityCommand(env: Environment, input: IdentityInput): P
       case 'add': {
         const name = needName();
         if (input.keyFile && !input.key) throw new UsageError('--key-file needs --key.');
+        // Hub policy may start new identities as peer; an invalid or missing policy means remote.
+        const trust = (await readPolicy(env)).policy?.defaultTrust ?? 'remote';
         const added = await store.add(name, {
           channels: splitChannels(input.channels),
+          trust,
           ...(input.key ? { key: true } : {}),
           ...(input.client ? { clients: [input.client] } : {}),
         });

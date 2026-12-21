@@ -20,7 +20,8 @@
     "check": "vp check",
     "fmt": "vp fmt",
     "lint": "vp lint",
-    "test": "vp test run"
+    "test": "vp test run",
+    "schemas": "bun scripts/schemas.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

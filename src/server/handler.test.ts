@@ -187,6 +187,31 @@ describe('sign-in routes', () => {
   });
 });
 
+describe('hub policy routes', () => {
+  it('shows the policy and writes only a starter', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-hub-policy-route-'));
+    try {
+      const local = createApiHandler(resolveEnvironment({ homeDir: home, platform: 'linux' }));
+      const call = async (method: string, body?: unknown) => {
+        const res = await local(
+          new Request('http://localhost/api/hub-policy', {
+            method,
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+          }),
+        );
+        return { status: res!.status, body: (await res!.json()) as Record<string, any> };
+      };
+      expect((await call('GET')).body).toMatchObject({ exists: false, ok: true });
+      expect((await call('POST', { action: 'check', file: '/etc/passwd' })).status).toBe(400);
+      expect((await call('POST', { action: 'init' })).body).toMatchObject({ action: 'init', ok: true });
+      expect((await call('POST', { action: 'init' })).status).toBe(400);
+      expect((await call('GET')).body.policy.models['claude-large']).toMatchObject({ vendor: 'claude' });
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('runner config routes', () => {
   it("saves this computer's runner settings for a hub, and says whether a key is set without showing it", async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-runner-config-'));

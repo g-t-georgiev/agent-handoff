@@ -1,0 +1,257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,39}$"
+    },
+    "channels": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+      }
+    },
+    "lead": {
+      "description": "The coordinator that decides when coordinators disagree",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$"
+    },
+    "leadWait": {
+      "description": "How long other coordinators wait for the lead",
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,3}[smh]$"
+    },
+    "rules": {
+      "default": {
+        "all": [],
+        "files": []
+      },
+      "type": "object",
+      "properties": {
+        "all": {
+          "default": [],
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "files": {
+          "default": [],
+          "description": "Repository files whose text is added to every brief",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "tiers": {
+      "default": {},
+      "description": "Per tier, the model alias for each vendor",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "enum": ["claude", "openai", "google"]
+        },
+        "additionalProperties": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$"
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "daily": {
+          "type": "object",
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000
+            }
+          },
+          "required": ["tokens"],
+          "additionalProperties": false
+        },
+        "perTask": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "members": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "identity": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$",
+            "description": "The hub identity this member works as"
+          },
+          "kind": {
+            "default": "cli",
+            "type": "string",
+            "enum": ["cli", "api", "connector", "person"]
+          },
+          "role": {
+            "default": "worker",
+            "type": "string",
+            "enum": ["coordinator", "worker"]
+          },
+          "skills": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$"
+            }
+          },
+          "paths": {
+            "description": "Where it may change files; checked after each run",
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "write": {
+            "default": false,
+            "description": "May change files (CLI members, for trusted work)",
+            "type": "boolean"
+          },
+          "tiers": {
+            "description": "Tiers it may run; all of the project tiers when left out",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$"
+            }
+          },
+          "rules": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "budget": {
+            "type": "object",
+            "properties": {
+              "daily": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000000
+                  }
+                },
+                "required": ["tokens"],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["identity"],
+        "additionalProperties": false
+      }
+    },
+    "review": {
+      "description": "Per tier, the member that reviews before a task is done (null: none)",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "escalation": {
+      "type": "object",
+      "properties": {
+        "retryUp": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "maxAttempts": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "notify": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["version", "project", "channels", "members"],
+  "additionalProperties": false,
+  "$id": "https://github.com/g-t-georgiev/agent-handoff/schema/team.schema.json",
+  "title": "agent-handoff project team configuration"
+}

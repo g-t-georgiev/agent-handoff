@@ -186,7 +186,7 @@ export class Identities {
   /** Adds an identity. With `key`, makes its key and returns it: the only time it is shown. */
   async add(
     name: string,
-    input: { channels: string[]; key?: boolean; clients?: string[] },
+    input: { channels: string[]; key?: boolean; clients?: string[]; trust?: 'remote' | 'peer' },
   ): Promise<{ identity: IdentityView; key?: string }> {
     const checked = checkAgentName(name);
     if (same(checked, USER_NAME)) throw new ExchangeError(`"${USER_NAME}" is you; pick another name.`);
@@ -203,6 +203,8 @@ export class Identities {
       ...(key ? { keyHash: sha256(key) } : {}),
       clients,
       created: new Date().toISOString(),
+      // Remote is stored as no field; a hub policy may start new identities as peer.
+      ...(input.trust === 'peer' ? { trust: 'peer' as const } : {}),
     };
     state.identities.push(identity);
     await this.save(state);

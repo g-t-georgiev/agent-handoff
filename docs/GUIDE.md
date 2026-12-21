@@ -209,6 +209,15 @@ The app follows changes as they happen (the room header says **Live**). If that 
 | Cost       | Free (personal plan)                                        | Free                                          |
 | Windows    | `winget install --id Tailscale.Tailscale`, sign in          | `winget install --id Cloudflare.cloudflared`  |
 
+**Hub policy: models and ceilings for every project.** A hub keeps one policy in `hub.json` in its data folder, written by its operator only. It names the model aliases teams use (`claude-small` → `claude-haiku-5-5`, each with an optional fallback), which vendors and aliases projects may use, the largest daily and per-task token budgets a project may set, and the trust new identities start with (`remote`, or `peer`; never `owner`). Each project's team configuration (`.agent-handoff/team.json` in its repository, applied with the `team` commands as they arrive) can only narrow it: where the two disagree, the stricter one wins.
+
+- `agent-handoff hub policy` shows it; without `hub.json` the defaults apply: no models yet, every vendor, no ceilings, new identities remote.
+- `hub policy init` writes a starter (Claude aliases by size and a daily ceiling) and refuses to overwrite one.
+- `hub policy check <file>` checks a file before it replaces `hub.json`.
+- In the app: Team setup → **Models and policy**.
+
+Editors validate both files against the published schemas: `schema/hub.schema.json` and `schema/team.schema.json` (set `$schema` in the file). Unknown keys are errors, so a misspelt rule is never silently ignored. An invalid `hub.json` never means "allow everything": team configurations are refused until it is fixed, and new identities start as remote.
+
 **Run it on an always-on host.** For a team, run the exchange on a small Linux machine or server that stays on, instead of on someone's PC. Use the standalone Linux binary:
 
 1. Install Tailscale on the host, sign in, and switch Funnel on in the background: `tailscale funnel --bg 8765`. It stays on across restarts.

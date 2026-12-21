@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { useExchangeEvents, usePolling } from './events.ts';
 import {
   decideSignIn,
+  getHubPolicy,
   getHubPreview,
   getIdentities,
   getRunnerConfig,
   getRunnerPreview,
   getSignIns,
   getTunnels,
+  initHubPolicy,
   runIdentity,
   saveRunnerConfig,
   type IdentityView,
@@ -153,6 +155,105 @@ function SignInRequests() {
       ) : (
         <p className="meta">No sign-in request is waiting.</p>
       )}
+    </>
+  );
+}
+
+/**
+ * Hub policy (hub.json): the operator's ceiling for every project. Shown here; the
+ * operator edits the file, and only a starter can be written from the app.
+ */
+function HubPolicySection() {
+  const [state, setState] = useState<Awaited<ReturnType<typeof getHubPolicy>>>();
+  const [error, setError] = useState<string>();
+  const load = () => getHubPolicy().then(setState, (e: Error) => setError(e.message));
+  useEffect(() => void load(), []);
+  const p = state?.policy;
+  const label = { error: 'Error', narrowed: 'Narrowed', warning: 'Warning' } as const;
+  return (
+    <>
+      <h3>Models and policy</h3>
+      <p className="meta">
+        The hub policy is the ceiling for every project on this hub: the model aliases teams name in their tiers, which
+        vendors and aliases they may use, the largest budgets, and the trust new identities start with. A project&apos;s
+        team configuration can only narrow it. Edit the file, then check it with{' '}
+        <code>agent-handoff hub policy check &lt;file&gt;</code>.
+      </p>
+      {error ? <p className="error">{error}</p> : null}
+      {state ? (
+        <>
+          <p className="meta">{state.exists ? state.file : `No hub.json yet (${state.file}); the defaults apply.`}</p>
+          {state.notes.length ? (
+            <>
+              <p className="error">This policy is invalid, so team configurations are refused until it is fixed.</p>
+              <ul className="notes">
+                {state.notes.map((n) => (
+                  <li key={`${n.path}:${n.message}`} className={`note ${n.level}`}>
+                    {label[n.level]}: <code>{n.path}</code> {n.message}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {p ? (
+            <>
+              {Object.keys(p.models).length ? (
+                <table className="policy-models">
+                  <thead>
+                    <tr>
+                      <th>Alias</th>
+                      <th>Vendor</th>
+                      <th>Model id</th>
+                      <th>Falls back to</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(p.models).map(([alias, m]) => (
+                      <tr key={alias}>
+                        <td>
+                          <code>{alias}</code>
+                        </td>
+                        <td>{m.vendor}</td>
+                        <td>
+                          {m.id}
+                          {m.effort ? <span className="meta"> ({m.effort} effort)</span> : null}
+                        </td>
+                        <td>{m.fallback ?? <span className="meta">none</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="meta">No model aliases yet, so projects cannot name tiers.</p>
+              )}
+              <ul className="policy-facts">
+                <li>Vendors allowed: {p.allow.vendors?.join(', ') ?? 'all'}</li>
+                <li>Aliases allowed: {p.allow.aliases?.join(', ') ?? 'all defined'}</li>
+                <li>
+                  Daily ceiling: {p.ceilings.daily ? `${p.ceilings.daily.tokens.toLocaleString()} tokens` : 'none'}; per
+                  task: {p.ceilings.perTask ? `${p.ceilings.perTask.toLocaleString()} tokens` : 'none'}
+                </li>
+                <li>New identities start as: {p.defaultTrust}</li>
+              </ul>
+            </>
+          ) : null}
+          {!state.exists ? (
+            <div className="row-actions">
+              <ConfirmButton
+                label="Write a starter policy"
+                confirm="Write hub.json"
+                explain="Writes hub.json with Claude model aliases by size, a 5,000,000-token daily ceiling and new identities starting as remote. Edit it afterwards to add other vendors."
+                onConfirm={() =>
+                  initHubPolicy().then(
+                    () => void load(),
+                    (e: Error) => setError(e.message),
+                  )
+                }
+              />
+            </div>
+          ) : null}
+        </>
+      ) : null}
     </>
   );
 }
@@ -639,6 +740,8 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
       ) : null}
 
       <HubWorker />
+
+      <HubPolicySection />
 
       <h3>Online access (tunnel)</h3>
       <p className="meta">
