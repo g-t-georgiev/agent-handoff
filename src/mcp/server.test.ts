@@ -40,6 +40,7 @@ describe('agent-handoff MCP server', () => {
       'ack_message',
       'claim_paths',
       'claim_task',
+      'comment_task',
       'export_handover',
       'get_brief',
       'get_file',

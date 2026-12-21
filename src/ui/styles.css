@@ -1442,3 +1442,35 @@ label.inline {
   padding: 0.2rem 0;
   border-bottom: 1px solid var(--border, #333);
 }
+
+.comment-box {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+}
+.comment-box textarea {
+  flex: 1;
+}
+.invite-link {
+  width: 100%;
+  font-family: monospace;
+}
+.people-sign-in {
+  max-width: 32rem;
+  margin: 4rem auto;
+  padding: 0 1rem;
+}
+.people-head {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border, #333);
+}
+.people-head nav {
+  display: flex;
+  gap: 0.3rem;
+}
+.people-head nav .selected {
+  font-weight: bold;
+}

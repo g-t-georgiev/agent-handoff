@@ -75,6 +75,7 @@ import {
   formatTask,
   formatTaskTree,
   formatClaims,
+  formatPerson,
   formatTasks,
   formatIdentity,
   formatMcpClients,
@@ -286,6 +287,13 @@ Commands:
   task update <channel> <id> --state <state>   Move a task: reopen (submitted), cancel, and so on
   task progress <channel> <id>      Report where a task stands, shown on the board
       --step <n> --steps <n> --percent <n> --note <text>
+  task comment <channel> <id> --text <text>   Comment on a task; @name tells that participant
+  person invite <project> <member>  A one-time link for a person on the team (kind "person")
+      --hours <n>          How long the link works (72)
+      --url <address>      The hub's address, if hub serve has not recorded it
+  person list            People, their passkeys, sessions and invites
+  person end <identity>  End their sessions now
+  person remove <identity>   End their sessions and delete their passkeys
   identity list          Agent identities: who may use which exchange channels
   identity add <name>    Add an agent identity
       --channels <a,b>     Channels it may use (* for all)
@@ -478,6 +486,7 @@ async function main(argv: string[]): Promise<number> {
         watch: { type: 'boolean', default: false },
         workers: { type: 'boolean', default: false },
         release: { type: 'boolean', default: false },
+        hours: { type: 'string' },
         standup: { type: 'string' },
         post: { type: 'boolean', default: false },
         action: { type: 'string' },
@@ -978,6 +987,21 @@ async function main(argv: string[]): Promise<number> {
             (r.redacted ? `, ${r.redacted} likely secret(s) redacted` : '') +
             (r.note ? `. ${r.note}` : '.'),
         );
+        return 0;
+      }
+      case 'person':
+      case 'people': {
+        const { personCommand } = await import('./commands/people.ts');
+        const hours = values.hours === undefined ? undefined : Number(values.hours);
+        const result = await personCommand(env, {
+          ...(rest[0] ? { action: rest[0] } : {}),
+          ...(rest[0] === 'invite' && rest[1] ? { project: rest[1] } : {}),
+          ...(rest[0] === 'invite' && rest[2] ? { member: rest[2] } : {}),
+          ...(rest[0] !== 'invite' && rest[1] ? { identity: rest[1] } : {}),
+          ...(hours !== undefined ? { hours } : {}),
+          ...(values.url ? { url: values.url } : {}),
+        });
+        print(result, formatPerson);
         return 0;
       }
       case 'identity':

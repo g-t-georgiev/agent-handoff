@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS = [
   'task.post',
   'task.state',
   'task.review',
+  'task.comment',
   'run',
   'budget',
   'paths.claim',
@@ -33,6 +34,9 @@ export const AUDIT_ACTIONS = [
   'sign-in',
   'standup',
   'notify',
+  'person.invite',
+  'person.sign-in',
+  'person.end',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

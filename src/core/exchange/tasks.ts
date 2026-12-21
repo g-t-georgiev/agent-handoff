@@ -67,6 +67,8 @@ export const TASK_LIMITS = {
   criteria: 20,
   criterionChars: 300,
   dependsOn: 20,
+  /** Comments kept on a task (older ones stay in the log). */
+  comments: 200,
 };
 
 /** A progress report: the step it is on, of how many, a percentage and a one-line note. */
@@ -171,6 +173,25 @@ export interface ExchangeTask {
   /** Result files from every update, in order. */
   files: TaskFile[];
   history: TaskEvent[];
+  /** Comments from people and agents, oldest first; the agent on the task reads them with it. */
+  comments?: TaskComment[];
+}
+
+/** A comment on a task: it does not change the task's state. */
+export interface TaskComment {
+  by: string;
+  time: string;
+  text: string;
+  remote?: true;
+}
+
+interface CommentLine {
+  kind: 'comment';
+  id: number;
+  time: string;
+  by: string;
+  text: string;
+  remote?: true;
 }
 
 interface TaskLine {
@@ -192,6 +213,8 @@ interface TaskLine {
   reviewer?: string;
   reviewOf?: number;
 }
+type BoardLine = TaskLine | UpdateLine | ProgressLine | CommentLine;
+
 interface ProgressLine {
   kind: 'progress';
   id: number;
@@ -240,13 +263,13 @@ export class TaskBoard {
     return path.join(this.exchange.channelDir(channel), 'tasks.jsonl');
   }
 
-  private async lines(channel: string): Promise<Array<TaskLine | UpdateLine | ProgressLine>> {
+  private async lines(channel: string): Promise<BoardLine[]> {
     const text = await fs.readFile(this.file(channel), 'utf8').catch(() => '');
-    const out: Array<TaskLine | UpdateLine | ProgressLine> = [];
+    const out: BoardLine[] = [];
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       try {
-        out.push(JSON.parse(line) as TaskLine | UpdateLine | ProgressLine);
+        out.push(JSON.parse(line) as BoardLine);
       } catch {
         // Skip a damaged line rather than lose the board.
       }
@@ -285,6 +308,12 @@ export class TaskBoard {
         continue;
       }
       const task = tasks.get(line.id);
+      if (line.kind === 'comment') {
+        if (!task) continue;
+        const { kind: _k, id: _i, ...comment } = line;
+        task.comments = [...(task.comments ?? []), comment].slice(-TASK_LIMITS.comments);
+        continue;
+      }
       if (line.kind === 'progress') {
         if (!task) continue;
         const { kind: _k, id: _i, ...report } = line;
@@ -332,6 +361,7 @@ export class TaskBoard {
       ...(task.progress
         ? { progress: task.progress.map((p) => (p.note !== undefined ? { ...p, note: redact(p.note).text } : p)) }
         : {}),
+      ...(task.comments ? { comments: task.comments.map((c) => ({ ...c, text: redact(c.text).text })) } : {}),
     };
   }
 
@@ -739,7 +769,34 @@ export class TaskBoard {
     }
   }
 
-  private async append(channel: string, line: TaskLine | UpdateLine | ProgressLine): Promise<void> {
+  /**
+   * Comments on a task, in any state: anyone who may use the channel. It goes into the
+   * task's thread, which the agent on it reads with the task; the state is unchanged.
+   */
+  async comment(channel: string, actor: Actor, id: number, text: string): Promise<ExchangeTask> {
+    const body = text.trim();
+    if (!body) throw new ExchangeError('The comment is empty.');
+    if (body.length > TASK_LIMITS.noteChars) {
+      throw new ExchangeError(`A comment is at most ${TASK_LIMITS.noteChars} characters; put longer text in a file.`);
+    }
+    const task = await this.exchange.withLock(channel, async () => {
+      const found = (await this.build(channel)).find((t) => t.id === id);
+      if (!found) throw new ExchangeError(`No task ${id} in ${channel}.`);
+      await this.append(channel, {
+        kind: 'comment',
+        id,
+        time: new Date().toISOString(),
+        by: actor.name.slice(0, 100),
+        text: body,
+        ...(actor.remote ? { remote: true as const } : {}),
+      });
+      return this.get(channel, id);
+    });
+    await this.record(channel, actor, task, 'task.comment', `commented on #${id} "${shortTitle(task.title)}"`);
+    return task;
+  }
+
+  private async append(channel: string, line: BoardLine): Promise<void> {
     const dir = await this.exchange.ensureChannel(channel);
     const file = path.join(dir, 'tasks.jsonl');
     const info = await fs.lstat(file).catch(() => undefined);

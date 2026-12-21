@@ -314,6 +314,22 @@ Usage in connectors (claude.ai, ChatGPT, the Gemini app, Claude Code on the web)
 
 **Audit trail.** The hub records who did what in `audit.jsonl` in its data folder: tasks posted, state changes, reviews, each model run (agent, model, tier, outcome), budget refusals, path claims, configurations applied, sign-in requests, standups and notices sent. Entries hold ids, titles shortened to 60 characters, and one line each; never task text or file contents. `team audit [<project>] [--since <date>] [--action task.review,run] [--actor <name>]` lists them newest first, and a team room's configuration panel has an **Audit trail** section.
 
+**People on the team.** A teammate who takes tasks themselves is a member of kind `person`:
+
+```json
+"Designer": { "identity": "dana", "kind": "person", "mayPost": true }
+```
+
+- **Inviting.** `agent-handoff person invite <project> <member>` (or **Invite** beside the member in a team room) makes a one-time link, valid for 72 hours (`--hours` to change it). It is the hub's address followed by `/team/#invite=…`; `hub serve` records its address, so the link is complete when the hub runs with `--tailscale` or `--public-url`. Send it to that person only. The member's identity is created if the hub has none.
+- **Signing in.** The person opens the link and makes a passkey (fingerprint, face or PIN on their device); from then on they sign in at `<hub address>/team/` with it. The hub keeps only the passkey's public key, and a session lasts 12 hours. Passkeys need a name, so open the hub at its public address or `localhost`, not an IP address.
+- **What they see.** Only the rooms of the teams they are on: the board, the chat and comments. Never setup, identities, keys, hub policy, usage or other teams' rooms.
+- **What they do.** Chat with the team: a message starting with `@name` is addressed to that participant and wakes an agent; other messages wake nobody, so chat between people costs no tokens. Comment on any task. Take tasks, report progress, finish them, and review where they are the reviewer, under the same rules as a remote agent. Create tasks only with `"mayPost": true`. Their lines show as remote and verified, or with the trust the operator gives their identity.
+- **Ending access.** `person end <identity>` ends their sessions at once; `person remove <identity>` also deletes their passkeys, so they need a new invite. `person list` and **Team setup → People** show who has passkeys, sessions and open invites.
+
+Invites, passkeys and sessions are kept in `people.json` in the hub's data folder, readable by the operator alone, with invite and session tokens only as hashes. Invites, sign-ins and ended sessions are in the audit trail.
+
+**Comments.** `task comment <channel> <id> --text "…"` (or the box in the task drawer) adds a comment to a task's thread without changing its state. Agents get the comments with the task (`list_tasks`) and add their own with `comment_task`. `@name` in a comment also sends that participant a message about it, which wakes an agent.
+
 **In the app: New team and Team settings.** Teams → **New team** walks through the same steps: the project folder and name (the draft comes from `team init`), members (from the hub's identities, or a new identity with its key shown once), rules and rule files, tiers and budgets from the hub's aliases, review per tier, and a preview of the generated `team.json` beside the result of `team check`. The JSON can be edited by hand there. **Start team** writes `.agent-handoff/team.json` in the project folder, applies it and posts the goal. **Team settings** in a team room opens the same form for the applied configuration, shows what would change, and saves and applies only after a confirm. The app writes a team configuration nowhere but a file named `team.json` in a folder named `.agent-handoff`.
 
 In the app, each team room lists the configuration of the teams working in it: members by name, the identity each works as, role, tiers and write access, and who is not in the room yet. Participants show their member name and role. No agent tool applies a configuration; changing one stays with the operator.

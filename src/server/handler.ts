@@ -28,6 +28,8 @@
 //   GET  /api/identities             (identity list)
 //   POST /api/identity     body: IdentityInput, no keyFile          (identity ...)
 //   GET  /api/runner                 what the runner would wake: a preview, never applied here
+//   GET  /api/people                 people on teams, passkeys, sessions, invites      (person list)
+//   POST /api/people       body: PersonInput (invite, end, remove)                      (person ...)
 //   GET  /api/teams                  applied team configurations                     (team show)
 //   GET  /api/teams?channel=<name>   the configurations of the teams in a channel    (team show --channel)
 //   GET  /api/teams/<project>        one, checked against today's policy             (team show <project>)
@@ -51,6 +53,7 @@
 // Writes happen only when the body says `apply: true`; the UI always asks first.
 
 import { eventStreamResponse } from '../core/exchange/event-stream.ts';
+import { personCommand, type PersonInput } from '../cli/commands/people.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
 import {
   agentsCommand,
@@ -308,6 +311,13 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
         );
       }
       if (request.method === 'POST' && route === 'hub-notify-test') return json(await notifyTestCommand(env));
+      if (route === 'people' && request.method === 'GET') return json(await personCommand(env, { action: 'list' }));
+      if (route === 'people' && request.method === 'POST') {
+        const body = await readJson<PersonInput>(request);
+        if (!['invite', 'end', 'remove'].includes(body.action ?? ''))
+          throw new UsageError('action is invite, end or remove.');
+        return json(await personCommand(env, body));
+      }
       const reportRoute = /^teams\/([^/]+)\/report$/.exec(route);
       if (request.method === 'GET' && reportRoute) {
         const since = url.searchParams.get('since');

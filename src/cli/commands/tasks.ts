@@ -6,12 +6,13 @@
 // tier, skill and reviewer against the configuration (core/team/tasks.ts).
 
 import { Exchange, ExchangeError } from '../../core/exchange/exchange.ts';
-import { checkTaskState, TaskBoard, type ExchangeTask, type TaskState } from '../../core/exchange/tasks.ts';
+import { checkTaskState, TaskBoard, type Actor, type ExchangeTask, type TaskState } from '../../core/exchange/tasks.ts';
 import type { Environment } from '../../core/index.ts';
 import { loadTeams } from '../../core/team/brief.ts';
 import { TeamError } from '../../core/team/check.ts';
 import { prepareTask, retryFor } from '../../core/team/tasks.ts';
 import { activeClaims, releasePaths, type AreaClaim } from '../../core/team/areas.ts';
+import { commentOnTask } from './people.ts';
 import { UsageError } from './errors.ts';
 
 /** The user at this computer, as the task board sees them. */
@@ -26,6 +27,7 @@ const TASK_USAGE = [
   '  agent-handoff task tree <channel> <id>',
   '  agent-handoff task review <channel> <id> --approve [--note "<text>"] | --reject --note "<what to fix>"',
   '  agent-handoff task claim <channel> <id>',
+  '  agent-handoff task comment <channel> <id> --text "<comment>"   @name in it tells that participant',
   '  agent-handoff task done <channel> <id> [--note "<text>"] [--result <file in the channel>]...',
   '  agent-handoff task update <channel> <id> --state <state> [--note "<text>"] [--result <file>]...',
   '  agent-handoff task progress <channel> <id> [--step <n>] [--steps <n>] [--percent <n>] [--note "<text>"]',
@@ -93,8 +95,11 @@ const taskId = (value: string | undefined): number => {
   return id;
 };
 
-/** `task list|show|post|claim|done|update`. */
-export async function taskCommand(env: Environment, input: TaskInput): Promise<TaskResult> {
+/**
+ * `task list|show|post|claim|done|update|comment`. As the user by default; the hub passes a
+ * person (people.ts), whom the board holds to the same rules as a remote agent.
+ */
+export async function taskCommand(env: Environment, input: TaskInput, actor: Actor = USER_ACTOR): Promise<TaskResult> {
   const { action, channel } = input;
   if (!action || !channel) throw new UsageError(TASK_USAGE);
   const board = new TaskBoard(new Exchange(env));
@@ -126,7 +131,7 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
           ...(input.dependsOn !== undefined ? { dependsOn: ids(input.dependsOn) } : {}),
           ...(input.reviewer !== undefined ? { reviewer: input.reviewer } : {}),
         });
-        return { action, task: await board.post(channel, USER_ACTOR, prepared) };
+        return { action, task: await board.post(channel, actor, prepared) };
       }
       case 'tree': {
         const id = taskId(args[0]);
@@ -145,7 +150,7 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
         const teams = input.reject ? (await loadTeams(env).catch(() => undefined))?.teams : undefined;
         return {
           action,
-          task: await board.review(channel, USER_ACTOR, id, {
+          task: await board.review(channel, actor, id, {
             approve: Boolean(input.approve),
             ...(input.note !== undefined ? { note: input.note } : {}),
             ...(input.reject ? { retry: retryFor(teams ?? [], channel, parent) ?? {} } : {}),
@@ -164,7 +169,7 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
         const percent = num(input.percent, 'percent');
         return {
           action,
-          task: await board.progress(channel, USER_ACTOR, taskId(args[0]), {
+          task: await board.progress(channel, actor, taskId(args[0]), {
             ...(step !== undefined ? { step } : {}),
             ...(steps !== undefined ? { steps } : {}),
             ...(percent !== undefined ? { percent } : {}),
@@ -173,14 +178,18 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
         };
       }
       case 'claim':
-        return { action, task: await board.claim(channel, USER_ACTOR, taskId(args[0]), input.note) };
+        return { action, task: await board.claim(channel, actor, taskId(args[0]), input.note) };
+      case 'comment': {
+        if (!input.text?.trim()) throw new UsageError(`Give the comment with --text.\n${TASK_USAGE}`);
+        return { action, task: await commentOnTask(env, channel, actor, taskId(args[0]), input.text) };
+      }
       case 'paths': {
         const exchange = new Exchange(env);
         if (args[0] !== undefined) {
           if (!input.release) throw new UsageError('task paths <channel> <id> needs --release.');
           const { released } = await releasePaths(exchange, {
             channel,
-            identity: USER_ACTOR.name,
+            identity: actor.name,
             task: taskId(args[0]),
             admin: true,
           });
@@ -197,7 +206,7 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
         }
         return {
           action,
-          task: await board.update(channel, USER_ACTOR, taskId(args[0]), {
+          task: await board.update(channel, actor, taskId(args[0]), {
             state,
             ...(input.note !== undefined ? { note: input.note } : {}),
             ...(input.results?.length ? { files: input.results } : {}),

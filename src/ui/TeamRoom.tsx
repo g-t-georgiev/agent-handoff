@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useExchangeEvents, usePolling } from './events.ts';
+import { currentPerson, mayPostIn, peopleMode } from './mode.ts';
 import {
   getRoom,
   getTeamsIn,
+  invitePerson,
   getBrief,
   type AppliedView,
   runTask,
@@ -40,7 +42,7 @@ const COLUMN_TITLES: Record<string, string> = {
 };
 
 const KIND_LABEL: Record<Participant['kind'], string> = {
-  you: 'you',
+  you: peopleMode ? 'operator' : 'you',
   cli: 'CLI agent',
   connector: 'web or cloud chat',
   key: 'agent with a key',
@@ -102,11 +104,23 @@ function Avatar({ name, small }: { name: string; small?: boolean }) {
 }
 
 const sameName = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-const displayName = (name: string) => (name === 'user' ? 'You' : name);
+/** The name this browser writes as: "user" in the operator's app, the person's identity in the team app. */
+const myName = () => (peopleMode ? (currentPerson()?.identity ?? '') : 'user');
+const displayName = (name: string) =>
+  peopleMode
+    ? name === 'user'
+      ? 'Operator'
+      : sameName(name, myName())
+        ? 'You'
+        : name
+    : name === 'user'
+      ? 'You'
+      : name;
 
 /** Who wrote a chat line, and how far to trust it. */
 function trustOf(message: ExchangeMessage, participants: Participant[]): { label: string; className: string } {
-  if (message.from === 'user') return { label: 'you', className: 'trust you' };
+  if (message.from === 'user')
+    return peopleMode ? { label: 'operator', className: 'trust you' } : { label: 'you', className: 'trust you' };
   const p = participants.find((x) => sameName(x.name, message.from));
   if (p?.kind === 'unverified') return { label: 'unverified', className: 'trust warn' };
   if (message.remote && message.verified && p?.trust) return { label: `trusted ${p.trust}`, className: 'trust ok' };
@@ -343,7 +357,20 @@ function TeamConfigPanel({
 }) {
   const [brief, setBrief] = useState<{ title: string; text: string }>();
   const [workers, setWorkers] = useState<ApiWorkerResult>();
-  const hasApi = teams.some((t) => Object.values((t.effective ?? t.config).members).some((m) => m.kind === 'api'));
+  const hasApi =
+    !peopleMode && teams.some((t) => Object.values((t.effective ?? t.config).members).some((m) => m.kind === 'api'));
+  const [invite, setInvite] = useState<{ who: string; text: string; error?: boolean }>();
+  const sendInvite = (project: string, member: string) =>
+    invitePerson(project, member).then(
+      (r) =>
+        setInvite({
+          who: `${member} in ${project}`,
+          text: r.link
+            ? r.link
+            : `The hub's address followed by ${r.path} (start hub serve with --tailscale or --public-url to get the whole link)`,
+        }),
+      (e: Error) => setInvite({ who: `${member} in ${project}`, text: e.message, error: true }),
+    );
   useEffect(() => {
     if (hasApi) getWorkers().then(setWorkers, () => setWorkers(undefined));
   }, [hasApi]);
@@ -377,14 +404,18 @@ function TeamConfigPanel({
           <ul>
             {Object.entries((t.effective ?? t.config).members).map(([name, m]) => (
               <li key={name}>
-                <button
-                  type="button"
-                  className="link name"
-                  title={`What ${name}'s agent is told: rules, limits and team`}
-                  onClick={() => void showBrief(t.project, name)}
-                >
-                  {name}
-                </button>{' '}
+                {peopleMode ? (
+                  <strong className="name">{name}</strong>
+                ) : (
+                  <button
+                    type="button"
+                    className="link name"
+                    title={`What ${name}'s agent is told: rules, limits and team`}
+                    onClick={() => void showBrief(t.project, name)}
+                  >
+                    {name}
+                  </button>
+                )}{' '}
                 <span className="meta">
                   as {m.identity} · {m.role}
                   {m.kind === 'api'
@@ -397,11 +428,28 @@ function TeamConfigPanel({
                   {t.config.lead === name ? ' · lead' : ''}
                   {present.has(m.identity.toLowerCase()) ? '' : ' · not here yet'}
                 </span>
+                {m.kind === 'person' && !peopleMode ? (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="link"
+                      title="A one-time link to the team app on the hub; they make a passkey there"
+                      onClick={() => void sendInvite(t.project, name)}
+                    >
+                      Invite
+                    </button>
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>
-          <Usage project={t.project} {...(stamp ? { stamp } : {})} />
-          <AuditPanel project={t.project} {...(stamp ? { stamp } : {})} />
+          {peopleMode ? null : (
+            <>
+              <Usage project={t.project} {...(stamp ? { stamp } : {})} />
+              <AuditPanel project={t.project} {...(stamp ? { stamp } : {})} />
+            </>
+          )}
           {onEdit ? (
             <button type="button" className="link" onClick={() => onEdit(t)}>
               Team settings
@@ -415,6 +463,27 @@ function TeamConfigPanel({
           ) : null}
         </details>
       ))}
+      {invite ? (
+        <div className="brief" role="dialog" aria-label={`Invite for ${invite.who}`}>
+          <div className="row-actions">
+            <strong>Invite for {invite.who}</strong>
+            <button type="button" onClick={() => setInvite(undefined)}>
+              Close
+            </button>
+          </div>
+          {invite.error ? (
+            <p className="error">{invite.text}</p>
+          ) : (
+            <>
+              <p className="meta">
+                Send this link to that person only. It works once, for 72 hours; they make a passkey on the hub and sign
+                in with it from then on.
+              </p>
+              <input readOnly value={invite.text} onFocus={(e) => e.target.select()} className="invite-link" />
+            </>
+          )}
+        </div>
+      ) : null}
       {brief ? (
         <div className="brief" role="dialog" aria-label={brief.title}>
           <div className="row-actions">
@@ -467,7 +536,9 @@ function Roster(props: {
                     : ''}
                   {members.get(p.name.toLowerCase())?.kind === 'api'
                     ? `API worker (${members.get(p.name.toLowerCase())!.vendor ?? '?'}), run by the hub`
-                    : KIND_LABEL[p.kind]}
+                    : members.get(p.name.toLowerCase())?.kind === 'person'
+                      ? 'person on the team'
+                      : KIND_LABEL[p.kind]}
                   {p.agent ? ` · ${p.agent}${p.write ? ', may edit' : ', read-only'}` : ''}
                   {p.trust ? ` · trusted ${p.trust}` : p.remote ? ' · remote' : ''}
                 </span>
@@ -732,9 +803,11 @@ function Board(props: {
         <label className="check">
           <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show closed
         </label>
-        <button type="button" className="primary" onClick={() => setAdding(true)} disabled={adding}>
-          New task
-        </button>
+        {mayPostIn(props.room.channel) ? (
+          <button type="button" className="primary" onClick={() => setAdding(true)} disabled={adding}>
+            New task
+          </button>
+        ) : null}
       </div>
       {adding ? (
         <NewTask
@@ -847,6 +920,60 @@ function ModelRuns({ runs }: { runs: RoutingEntry[] }) {
   );
 }
 
+/** A task's comments, and a box to add one; @name tells that participant. */
+function Comments({ task, channel, onChanged }: { task: ExchangeTask; channel: string; onChanged: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const send = () => {
+    setBusy(true);
+    setError(undefined);
+    runTask({ action: 'comment', channel, args: [String(task.id)], text }).then(
+      () => {
+        setBusy(false);
+        setText('');
+        onChanged();
+      },
+      (e: Error) => {
+        setBusy(false);
+        setError(e.message);
+      },
+    );
+  };
+  return (
+    <>
+      <h4>Comments{task.comments?.length ? ` (${task.comments.length})` : ''}</h4>
+      {task.comments?.length ? (
+        <ol className="history comments">
+          {task.comments.map((c, i) => (
+            <li key={i}>
+              <Avatar name={c.by} small />
+              <span>
+                <strong>{displayName(c.by)}</strong> <span className="meta">{time(c.time)}</span>
+                <span className="note">{c.text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="meta">No comments yet. The agent on the task reads them with it.</p>
+      )}
+      <div className="comment-box">
+        <textarea
+          rows={2}
+          placeholder="Comment (@name tells that participant)"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="button" disabled={busy || !text.trim()} onClick={send}>
+          {busy ? 'Sending…' : 'Comment'}
+        </button>
+      </div>
+      {error ? <p className="error">{error}</p> : null}
+    </>
+  );
+}
+
 function TaskDrawer(props: {
   room: Room;
   task: ExchangeTask;
@@ -860,6 +987,11 @@ function TaskDrawer(props: {
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const open = !FINAL.includes(task.state);
+  // People move only their own tasks, and take open ones meant for them or for anyone; reopening is the operator's.
+  const mayMove =
+    !peopleMode ||
+    (open &&
+      (sameName(task.owner, myName()) || (task.state !== 'working' && (!task.to || sameName(task.to, myName())))));
 
   const all = Object.values(props.room.board).flat();
   const stateOf = (id: number) => all.find((t) => t.id === id)?.state;
@@ -997,6 +1129,8 @@ function TaskDrawer(props: {
         </>
       ) : null}
 
+      <Comments task={task} channel={props.room.channel} onChanged={props.onChanged} />
+
       {task.inReview !== undefined || (task.reviewOf !== undefined && open) ? (
         <>
           <h4>Review</h4>
@@ -1025,86 +1159,92 @@ function TaskDrawer(props: {
         </>
       ) : null}
 
-      <h4>{open ? 'Move it' : 'Reopen it'}</h4>
-      <textarea
-        rows={2}
-        placeholder={open ? 'A note for the history (needed for "Needs input")' : 'Why it is reopened (optional)'}
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-      />
-      {open && props.room.files.length ? (
-        <details className="results-pick">
-          <summary>Attach result files (for Done)</summary>
-          {props.room.files.map((f) => (
-            <label key={f.name} className="check">
-              <input
-                type="checkbox"
-                checked={results.has(f.name)}
-                onChange={() => {
-                  const next = new Set(results);
-                  if (next.has(f.name)) next.delete(f.name);
-                  else next.add(f.name);
-                  setResults(next);
-                }}
-              />{' '}
-              {f.name} <span className="meta">v{f.version}</span>
-            </label>
-          ))}
-        </details>
-      ) : null}
-      {error ? <p className="error">{error}</p> : null}
-      <div className="row-actions wrap">
-        {open ? (
-          <>
-            {task.state === 'submitted' ? (
-              <button type="button" disabled={!!busy} onClick={() => act('claim', { action: 'claim' })}>
-                {busy === 'claim' ? 'Taking…' : 'Take it myself'}
+      {mayMove ? (
+        <>
+          <h4>{open ? 'Move it' : 'Reopen it'}</h4>
+          <textarea
+            rows={2}
+            placeholder={open ? 'A note for the history (needed for "Needs input")' : 'Why it is reopened (optional)'}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          {open && props.room.files.length ? (
+            <details className="results-pick">
+              <summary>Attach result files (for Done)</summary>
+              {props.room.files.map((f) => (
+                <label key={f.name} className="check">
+                  <input
+                    type="checkbox"
+                    checked={results.has(f.name)}
+                    onChange={() => {
+                      const next = new Set(results);
+                      if (next.has(f.name)) next.delete(f.name);
+                      else next.add(f.name);
+                      setResults(next);
+                    }}
+                  />{' '}
+                  {f.name} <span className="meta">v{f.version}</span>
+                </label>
+              ))}
+            </details>
+          ) : null}
+          {error ? <p className="error">{error}</p> : null}
+          <div className="row-actions wrap">
+            {open ? (
+              <>
+                {task.state === 'submitted' ? (
+                  <button type="button" disabled={!!busy} onClick={() => act('claim', { action: 'claim' })}>
+                    {busy === 'claim' ? 'Taking…' : 'Take it myself'}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={task.inReview === undefined ? 'primary' : undefined}
+                  disabled={!!busy}
+                  title={task.inReview === undefined ? undefined : 'Completes it without waiting for the review'}
+                  onClick={() => act('done', { action: 'done' })}
+                >
+                  {busy === 'done' ? 'Saving…' : task.inReview === undefined ? 'Mark done' : 'Done without review'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busy || !note.trim()}
+                  title={note.trim() ? undefined : 'Write the question in the note first'}
+                  onClick={() => act('input', { action: 'update', state: 'input-required' })}
+                >
+                  Needs input
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => act('failed', { action: 'update', state: 'failed' })}
+                >
+                  Failed
+                </button>
+                {peopleMode ? null : (
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={!!busy}
+                    onClick={() => act('cancel', { action: 'update', state: 'canceled' })}
+                  >
+                    Cancel task
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                className="primary"
+                disabled={!!busy}
+                onClick={() => act('reopen', { action: 'update', state: 'submitted' })}
+              >
+                {busy === 'reopen' ? 'Reopening…' : 'Reopen'}
               </button>
-            ) : null}
-            <button
-              type="button"
-              className={task.inReview === undefined ? 'primary' : undefined}
-              disabled={!!busy}
-              title={task.inReview === undefined ? undefined : 'Completes it without waiting for the review'}
-              onClick={() => act('done', { action: 'done' })}
-            >
-              {busy === 'done' ? 'Saving…' : task.inReview === undefined ? 'Mark done' : 'Done without review'}
-            </button>
-            <button
-              type="button"
-              disabled={!!busy || !note.trim()}
-              title={note.trim() ? undefined : 'Write the question in the note first'}
-              onClick={() => act('input', { action: 'update', state: 'input-required' })}
-            >
-              Needs input
-            </button>
-            <button
-              type="button"
-              disabled={!!busy}
-              onClick={() => act('failed', { action: 'update', state: 'failed' })}
-            >
-              Failed
-            </button>
-            <button
-              type="button"
-              className="danger"
-              disabled={!!busy}
-              onClick={() => act('cancel', { action: 'update', state: 'canceled' })}
-            >
-              Cancel task
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="primary"
-            disabled={!!busy}
-            onClick={() => act('reopen', { action: 'update', state: 'submitted' })}
-          >
-            {busy === 'reopen' ? 'Reopening…' : 'Reopen'}
-          </button>
-        )}
-      </div>
+            )}
+          </div>
+        </>
+      ) : null}
     </aside>
   );
 }
@@ -1165,7 +1305,7 @@ function Chat(props: { room: Room; onSent: () => void }) {
         {room.messages.map((m) => {
           const trust = trustOf(m, room.participants);
           return (
-            <li key={m.id} className={m.from === 'user' ? 'line mine' : 'line'}>
+            <li key={m.id} className={sameName(m.from, myName()) ? 'line mine' : 'line'}>
               <Avatar name={m.from} small />
               <div className="bubble">
                 <div className="line-head">
@@ -1298,7 +1438,7 @@ export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?
           ) : (
             `${live ? 'Live, updated' : 'Updated'} ${updated?.toLocaleTimeString()}`
           )}{' '}
-          {teams.length ? (
+          {teams.length && !peopleMode ? (
             <button type="button" onClick={() => setStandupOpen(true)}>
               Standup
             </button>

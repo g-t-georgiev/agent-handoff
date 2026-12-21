@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useExchangeEvents, usePolling } from './events.ts';
 import {
   decideSignIn,
+  endPerson,
+  getPeople,
   getHubPolicy,
   getHubPreview,
   getIdentities,
@@ -236,6 +238,62 @@ function NotifyTargets({
           a task needs input, a budget stops work, a sign-in waits, or a standup is posted.
         </p>
       )}
+    </>
+  );
+}
+
+/** People on teams (person list): passkeys, sessions and invites; end sessions or remove passkeys. */
+function PeopleSection() {
+  const [list, setList] = useState<Awaited<ReturnType<typeof getPeople>>>();
+  const [error, setError] = useState<string>();
+  const load = () => getPeople().then(setList, (e: Error) => setError(e.message));
+  useEffect(() => void load(), []);
+  const end = (identity: string, remove: boolean) => {
+    if (
+      remove &&
+      !confirm(`Delete ${identity}'s passkeys and end their sessions? They need a new invite to come back.`)
+    )
+      return;
+    endPerson(identity, remove).then(
+      () => void load(),
+      (e: Error) => setError(e.message),
+    );
+  };
+  return (
+    <>
+      <h3>People</h3>
+      <p className="meta">
+        People on a team (members of kind <code>person</code>) use the team app on the hub&apos;s address, signed in
+        with a passkey. Invite them from the member list in a team room (<strong>Invite</strong>), or with{' '}
+        <code>agent-handoff person invite &lt;project&gt; &lt;member&gt;</code>. A session lasts 12 hours.
+      </p>
+      {error ? <p className="error">{error}</p> : null}
+      {list && !list.people.length ? <p className="meta">No people yet.</p> : null}
+      {list?.people.length ? (
+        <ul className="policy-facts">
+          {list.people.map((p) => (
+            <li key={p.identity}>
+              <strong>{p.identity}</strong>{' '}
+              <span className="meta">
+                {p.teams.map((t) => `${t.member} in ${t.project}`).join(', ') || 'on no team'} · {p.passkeys} passkey(s)
+                · {p.sessions} session(s)
+                {p.invites.length ? ` · invited until ${new Date(p.invites[0]!.expires).toLocaleString()}` : ''}
+                {p.lastSignIn ? ` · last signed in ${new Date(p.lastSignIn).toLocaleString()}` : ''}
+              </span>{' '}
+              {p.sessions ? (
+                <button type="button" className="link" onClick={() => end(p.identity, false)}>
+                  End sessions
+                </button>
+              ) : null}{' '}
+              {p.passkeys ? (
+                <button type="button" className="link danger" onClick={() => end(p.identity, true)}>
+                  Remove passkeys
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </>
   );
 }
@@ -820,6 +878,7 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
       <HubWorker />
 
       <HubPolicySection />
+      <PeopleSection />
 
       <h3>Online access (tunnel)</h3>
       <p className="meta">

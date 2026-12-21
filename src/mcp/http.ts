@@ -23,6 +23,8 @@
 //   GET /health   { ok, version } for a host's checks; no sign-in, no contents
 //   GET /events   exchange changes as Server-Sent Events, signed in like /mcp,
 //                 narrowed to the caller's channels (names only, never contents)
+//   /team/...     the team app for people on a team, signed in with a passkey
+//                 (people-http.ts)
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -35,6 +37,7 @@ import { sharedWatcher, type ExchangeEvent, type ExchangeWatcher } from '../core
 import { OAuthServer, type ApprovalRequest } from './oauth.ts';
 import { audit } from '../core/exchange/audit.ts';
 import { createHandoffMcpServer } from './server.ts';
+import { createPeopleRoutes } from './people-http.ts';
 
 /** Environment variable holding an optional static bearer token. */
 export const MCP_TOKEN_ENV = 'AGENT_HANDOFF_MCP_TOKEN';
@@ -62,6 +65,8 @@ export interface HttpServerOptions {
   watcher?: ExchangeWatcher;
   now?: () => number;
   fetch?: (input: URL | string, init?: RequestInit) => Promise<Response>;
+  /** The built UI's files, for the team app people open at /team (Bun: server/ui-files.ts). */
+  ui?: (pathname: string) => Promise<Response | undefined>;
 }
 
 /** Where the HTTP server keeps its OAuth state and request log. */
@@ -158,6 +163,9 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
 
   const mcpLimit = new RateLimiter(options.rateLimit ?? 240, now);
   const authLimit = new RateLimiter(30, now);
+  // People's origins: the hub's own addresses, never the chat apps' (CLIENT_ORIGINS).
+  const peopleOrigins = new Set([...allowedHosts].map((h) => `http://${h}`));
+  if (publicUrl) peopleOrigins.add(publicUrl);
   const staticHash = options.staticToken ? sha256(options.staticToken) : undefined;
 
   let logReady: Promise<unknown> | undefined;
@@ -177,6 +185,28 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
 
   const identities = new Identities(options.env);
   const watcher = options.watcher ?? sharedWatcher(options.env);
+  const people = createPeopleRoutes({
+    env: options.env,
+    origins: peopleOrigins,
+    limit: (key, auth) => (auth ? authLimit.take(key) : mcpLimit.take(key)),
+    watcher,
+    select: eventFor,
+    ...(options.ui ? { ui: options.ui } : {}),
+    now,
+  });
+  // The address people open, for `person invite` links: the public one, or localhost (passkeys need a name).
+  if (publicUrl || options.port) {
+    void fs
+      .mkdir(stateDir, { recursive: true, mode: 0o700 })
+      .then(() =>
+        fs.writeFile(
+          path.join(stateDir, 'address.json'),
+          `${JSON.stringify({ url: publicUrl ?? `http://localhost:${options.port}` })}\n`,
+          { mode: 0o600 },
+        ),
+      )
+      .catch(() => {});
+  }
   const streams = new Map<string, number>();
   const signInRequired = () =>
     plain(401, 'Sign in required.', {
@@ -293,6 +323,12 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
             });
           }
 
+          const forPeople = await people(request, url);
+          if (forPeople) {
+            if (forPeople.who) clientId = `person:${forPeople.who}`;
+            return forPeople.response;
+          }
+
           if (url.pathname === '/mcp') {
             const who = await authenticate(request);
             if (!who) return signInRequired();
@@ -312,7 +348,7 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
           if (answered) return answered;
           if (url.pathname === '/' && request.method === 'GET') {
             return new Response(
-              `agent-handoff MCP endpoint. Add ${resource} as a custom connector; see the agent-handoff guide.\n`,
+              `agent-handoff MCP endpoint. Add ${resource} as a custom connector; see the agent-handoff guide. People on a team open ${publicUrl ?? `http://localhost:${options.port}`}/team/.\n`,
               { headers: { 'content-type': 'text/plain; charset=utf-8' } },
             );
           }
