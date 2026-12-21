@@ -406,6 +406,15 @@ export function formatInbox(result: InboxResult): string {
 const taskLine = (t: ExchangeTask) =>
   `#${t.id} [${t.inReview !== undefined ? `in review by ${t.reviewer}` : t.state}${t.owner && t.state !== 'submitted' && t.inReview === undefined ? `, ${t.owner}` : ''}] ${t.title}${t.to ? ` (for ${t.to})` : t.skill ? ` (for anyone with ${t.skill})` : ''}${t.tier ? ` {${t.tier}}` : ''}${t.held?.length ? ` waits for ${t.held.map((h) => `#${h}`).join(', ')}` : ''}${t.attempts ? ` attempt ${t.attempts}` : ''}`;
 
+/** "step 2 of 4" or "60%", as a progress report gives it. */
+export function progressLabel(p: { step?: number; steps?: number; percent?: number }): string {
+  const parts = [
+    p.step !== undefined ? `step ${p.step}${p.steps ? ` of ${p.steps}` : ''}` : p.steps ? `${p.steps} steps` : '',
+    p.percent !== undefined ? `${p.percent}%` : '',
+  ].filter(Boolean);
+  return parts.length ? `[${parts.join(', ')}]` : '';
+}
+
 /** Formats `agent-handoff task tree`: a task and its subtasks, indented. */
 export function formatTaskTree(tasks: ExchangeTask[]): string {
   const depth = new Map<number, number>();
@@ -432,6 +441,14 @@ export function formatTask(task: ExchangeTask): string {
   ];
   if (task.text) lines.push('', `  ${task.text.replace(/\n/g, '\n  ')}`);
   if (task.criteria?.length) lines.push('', '  Acceptance criteria:', ...task.criteria.map((c) => `    - ${c}`));
+  if (task.progress?.length) {
+    lines.push('', '  Progress:');
+    for (const p of task.progress.slice(-10)) {
+      lines.push(
+        `    ${p.time.slice(0, 16).replace('T', ' ')} ${progressLabel(p)}${p.note ? ` ${p.note}` : ''} (${p.by})`,
+      );
+    }
+  }
   const plan = [
     task.parent !== undefined ? `part of #${task.parent}` : '',
     task.dependsOn?.length ? `depends on ${task.dependsOn.map((d) => `#${d}`).join(', ')}` : '',
@@ -725,7 +742,14 @@ export function formatRunner(result: RunnerResult): string {
   return lines.join('\n');
 }
 
-const STATUS_LABEL = { working: 'working', waiting: 'has work waiting', idle: 'idle' } as const;
+const STATUS_LABEL = {
+  working: 'working',
+  reviewing: 'reviewing',
+  stuck: 'stuck (no heartbeat)',
+  waiting: 'has work waiting',
+  idle: 'idle',
+  offline: 'offline (its runner stopped checking in)',
+} as const;
 
 /** Formats `agent-handoff room`: the list of rooms, or one room's participants, board and latest messages. */
 export function formatRoom(result: RoomResult): string {
@@ -742,7 +766,9 @@ export function formatRoom(result: RoomResult): string {
   const { room } = result;
   const lines = [`${result.created ? 'Created' : 'Room'} ${room.channel}`, '', 'Participants:'];
   for (const p of room.participants) {
-    const doing = p.current ? `on #${p.current.id} ${p.current.title}` : STATUS_LABEL[p.status];
+    const doing = p.current
+      ? `${p.status === 'stuck' ? 'stuck on' : p.status === 'reviewing' ? 'reviewing' : 'on'} #${p.current.id} ${p.current.title}`
+      : STATUS_LABEL[p.status];
     const how = p.kind === 'cli' ? `${p.kind}: ${p.agent}${p.write ? ', may edit' : ', read-only'}` : p.kind;
     lines.push(`  ${p.name.padEnd(24)} ${how.padEnd(26)} ${doing}${p.lastSeen ? ` (last ${date(p.lastSeen)})` : ''}`);
   }

@@ -130,6 +130,8 @@ export interface RunOptions {
   env?: Record<string, string>;
   /** Stops the agent after this long; it then counts as failed. */
   timeoutMs?: number;
+  /** Called with each line the agent prints, as it prints it. */
+  onLine?: (line: string) => void;
 }
 
 /** Runs a CLI agent and collects its standard output. */
@@ -154,8 +156,17 @@ export function runCapture(
     child.stdin.end(input, 'utf8');
     let stdout = '';
     child.stdout.setEncoding('utf8');
+    let partial = '';
     child.stdout.on('data', (chunk: string) => {
       if (stdout.length < MAX_REPLY) stdout += chunk;
+      if (options.onLine) {
+        const lines = (partial + chunk).split('\n');
+        partial = lines.pop() ?? '';
+        for (const line of lines) options.onLine(line);
+      }
+    });
+    child.stdout.on('end', () => {
+      if (partial && options.onLine) options.onLine(partial);
     });
     child.on('error', (error) =>
       reject(new NotFoundError(`Could not start ${command}: ${error.message}. Is it installed and signed in?`)),

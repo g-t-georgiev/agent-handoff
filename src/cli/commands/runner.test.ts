@@ -11,6 +11,7 @@ import { identityCommand } from './identities.ts';
 import { runnerCommand } from './runner.ts';
 import { parseTeam } from '../../core/team/check.ts';
 import { readRouting } from '../../core/team/route.ts';
+import { PulseStore } from '../../core/exchange/pulse.ts';
 import { policyFile, TeamStore } from '../../core/team/store.ts';
 
 let home: string;
@@ -295,5 +296,34 @@ describe('runner', () => {
     });
     // The light task was refused, never run on another tier.
     expect((await board.get('game', 2)).state).toBe('submitted');
+  });
+
+  it('beats while a Claude run streams its events, shows what it does, and posts its answer', async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await board.post('game', { name: 'user' }, { title: 'Fix the HUD', to: 'Claude' });
+    const events = [
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'src/Hud.tsx' } }] },
+      },
+      { type: 'result', result: 'Fixed the HUD.' },
+    ].map((e) => JSON.stringify(e));
+    await runnerCommand(
+      env,
+      { apply: true },
+      fakeRun((call) => {
+        for (const line of events) call.options.onLine?.(line);
+        return { exitCode: 0, stdout: events.join('\n') };
+      }),
+    );
+    expect(calls[0]!.args).toContain('stream-json');
+    const task = await board.get('game', 1);
+    expect(task.state).toBe('completed');
+    expect(task.history.at(-1)!.note).toBe('Fixed the HUD.');
+    const pulse = await new PulseStore(ex).read('game');
+    expect(pulse.runs['task 1']).toMatchObject({ identity: 'Claude', agent: 'claude', exitCode: 0 });
+    expect(pulse.runs['task 1']!.activity.map((a) => a.text)).toEqual(['editing src/Hud.tsx']);
+    expect(pulse.seen.claude).toBeDefined();
   });
 });

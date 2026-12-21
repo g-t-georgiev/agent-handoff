@@ -131,6 +131,9 @@ export function briefText(brief: Brief): string {
     );
   }
   out.push(
+    'Report progress on the board: when you start a task, give your plan as steps (update_task with progress.steps), then report each step as you finish it (progress.step and a one-line note).',
+  );
+  out.push(
     brief.write
       ? `You may change files${brief.paths ? `, only under ${brief.paths.join(', ')}` : ''}; follow the rules below on how changes reach the project.`
       : 'You do not change files: you read, answer and report.',

@@ -15,7 +15,7 @@ import { exchangeDir } from './exchange.ts';
 import { identitiesFile } from './identities.ts';
 
 /** What changed in a channel. */
-export type RoomPart = 'messages' | 'tasks' | 'files';
+export type RoomPart = 'messages' | 'tasks' | 'files' | 'pulse';
 
 /** An exchange change. Carries names only, never message or file contents. */
 export type ExchangeEvent =
@@ -100,6 +100,7 @@ export class ExchangeWatcher {
     return {
       messages: await stamp(path.join(dir, 'messages.jsonl')),
       tasks: await stamp(path.join(dir, 'tasks.jsonl')),
+      pulse: await stamp(path.join(dir, 'pulse.json')),
       files: names.sort().join('/'),
     };
   }
@@ -126,7 +127,7 @@ export class ExchangeWatcher {
     for (const [channel, now] of rooms) {
       const was = before.get(channel);
       if (!was) continue;
-      const changed = (['messages', 'tasks', 'files'] as const).filter((part) => now[part] !== was[part]);
+      const changed = (['messages', 'tasks', 'files', 'pulse'] as const).filter((part) => now[part] !== was[part]);
       if (changed.length) events.push({ type: 'room', channel, changed });
     }
     if (ids !== idsBefore) events.push({ type: 'identities' });

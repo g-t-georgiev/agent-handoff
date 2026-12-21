@@ -8,6 +8,7 @@ import type { ExchangeFile, ExchangeMessage } from './exchange.ts';
 import { ALL_CHANNELS, USER_NAME, type IdentityView, type RunAgent } from './identities.ts';
 import { BOARD_ACTOR, type ExchangeTask, type TaskState } from './tasks.ts';
 import type { RoutingEntry } from '../team/route.ts';
+import { isStuck, OFFLINE_AFTER_MS, type Pulse, type Run } from './pulse.ts';
 
 /** Board columns, in order, and the task states each one holds. */
 export const BOARD_COLUMNS = [
@@ -38,8 +39,12 @@ export const UNVERIFIED_SUFFIX = ' (unverified)';
  */
 export type ParticipantKind = 'you' | 'cli' | 'connector' | 'key' | 'identity' | 'unverified' | 'agent';
 
-/** What a participant is doing: working on a task, with work waiting for it, or neither. */
-export type ParticipantStatus = 'working' | 'waiting' | 'idle';
+/**
+ * What a participant is doing: working on a task (reviewing, when it is a review),
+ * stuck (its run stopped beating), with work waiting for it, idle, or offline
+ * (its runner checked in before but not for a while).
+ */
+export type ParticipantStatus = 'working' | 'reviewing' | 'stuck' | 'waiting' | 'idle' | 'offline';
 
 /** Someone in a team room. */
 export interface Participant {
@@ -66,6 +71,8 @@ export interface Participant {
   messages: number;
   /** When it last posted or changed a task. */
   lastSeen?: string;
+  /** When its runner last checked in or beat. */
+  checkedIn?: string;
 }
 
 /** A channel's tasks by board column. */
@@ -83,6 +90,8 @@ export interface TeamRoom {
   files: ExchangeFile[];
   /** The latest model runs (core/team/route.ts), oldest first. */
   routing?: RoutingEntry[];
+  /** Agents running now, and runs that ended in the last hour (core/exchange/pulse.ts). */
+  runs?: Run[];
 }
 
 /** A channel in the list of team rooms. */
@@ -136,6 +145,10 @@ export interface RoomInput {
   identities: IdentityView[];
   /** How many of the latest messages to keep (default 300). */
   keep?: number;
+  /** What is running now (core/exchange/pulse.ts). */
+  pulse?: Pulse;
+  /** The time to judge heartbeats and check-ins against (tests). */
+  now?: number;
 }
 
 /** Builds a team room from a channel's messages, tasks and files and the identities. */
@@ -203,9 +216,29 @@ export function buildRoom(input: RoomInput): TeamRoom {
     }
   }
 
+  // Live runs come first: what the runner says beats what the board last heard.
+  const now = input.now ?? Date.now();
+  const running = new Set<Participant>();
+  for (const run of Object.values(input.pulse?.runs ?? {})) {
+    if (run.ended) continue;
+    const participant = find(run.identity);
+    const task = run.kind === 'task' ? input.tasks.find((t) => t.id === run.id) : undefined;
+    if (task) participant.current = { id: task.id, title: task.title };
+    participant.status = isStuck(run, now) ? 'stuck' : task?.reviewOf !== undefined ? 'reviewing' : 'working';
+    running.add(participant);
+  }
+  for (const [name, time] of Object.entries(input.pulse?.seen ?? {})) {
+    const participant = people.get(name);
+    if (participant) participant.checkedIn = time;
+  }
   for (const participant of people.values()) {
-    if (participant.current) participant.status = 'working';
-    else if (participant.openTasks || participant.unread) participant.status = 'waiting';
+    if (running.has(participant)) continue;
+    const reviewing =
+      participant.current && input.tasks.find((t) => t.id === participant.current!.id)?.reviewOf !== undefined;
+    if (participant.current) participant.status = reviewing ? 'reviewing' : 'working';
+    else if (participant.checkedIn && now - Date.parse(participant.checkedIn) > OFFLINE_AFTER_MS) {
+      participant.status = 'offline';
+    } else if (participant.openTasks || participant.unread) participant.status = 'waiting';
   }
 
   const order: Record<ParticipantKind, number> = {
@@ -229,6 +262,7 @@ export function buildRoom(input: RoomInput): TeamRoom {
     messages: input.messages.slice(earlier),
     earlier,
     files: input.files,
+    ...(input.pulse && Object.keys(input.pulse.runs).length ? { runs: Object.values(input.pulse.runs) } : {}),
   };
 }
 

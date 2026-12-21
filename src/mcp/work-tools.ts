@@ -9,6 +9,9 @@
 //                   the first taker wins
 //   post_result     what the agent printed: a reply, or the task's result
 //   wait_for_work   waits up to 50 seconds for new work, then lists it
+//   heartbeat_work  while the agent runs: still alive, and what it is doing
+//                   (core/exchange/pulse.ts); claim_work starts the run on the
+//                   board and post_result ends it
 //
 // The hub never learns how or where the worker runs the agent: that stays in
 // the worker's own runner.json. The worker decides read-only or write from
@@ -25,6 +28,7 @@ import type { Environment } from '../core/env.ts';
 import { checkChannel, Exchange, ExchangeError } from '../core/exchange/exchange.ts';
 import { Identities, mayUse, RUN_AGENTS, type RunAgent } from '../core/exchange/identities.ts';
 import { TaskBoard } from '../core/exchange/tasks.ts';
+import { PulseStore } from '../core/exchange/pulse.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
 import { reportWork, workFor, type WorkItem } from '../core/exchange/work.ts';
 import { loadTeams } from '../core/team/brief.ts';
@@ -154,6 +158,13 @@ export function registerWorkTools(
       outcome: run.exitCode === 0 ? 'done' : 'failed',
     });
   };
+  const pulse = new PulseStore(exchange);
+  /** The caller's runner looked for work: it checks in in every channel it may use. */
+  const checkIn = async () => {
+    for (const c of await exchange.channels()) {
+      if (mayUse(caller, c.channel)) await pulse.seen(c.channel, me).catch(() => {});
+    }
+  };
   const kind = z.enum(['message', 'task']).describe('message or task, as list_my_work gives it');
   const id = z.number().int().positive().describe('Message or task id, as list_my_work gives it');
 
@@ -166,7 +177,10 @@ export function registerWorkTools(
       annotations: { readOnlyHint: true },
     },
     ({ channel, agent }) =>
-      guard(async () => text(await list(channel === undefined ? undefined : allowed(channel), agent))),
+      guard(async () => {
+        await checkIn();
+        return text(await list(channel === undefined ? undefined : allowed(channel), agent));
+      }),
   );
 
   server.registerTool(
@@ -174,21 +188,62 @@ export function registerWorkTools(
     {
       title: 'Claim work',
       description: `Takes one piece of ${me}'s work before starting it: acknowledges a message, or claims a task (it becomes working). claimed is false when it was taken already; then leave it.`,
-      inputSchema: { channel: z.string(), kind, id },
+      inputSchema: {
+        channel: z.string(),
+        kind,
+        id,
+        agent: z.string().max(40).optional().describe('Which agent runs it, e.g. codex'),
+      },
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
-    ({ channel, kind: what, id: which }) =>
+    ({ channel, kind: what, id: which, agent }) =>
       guard(async () => {
         const name = allowed(channel);
         const item = (await list(name)).items.find((i) => i.kind === what && i.id === which);
         if (!item) return text({ claimed: false, why: `${what} ${which} is not waiting for ${me}.` });
-        if (what === 'message') return text({ claimed: await exchange.claim(name, which, me) });
+        const started = () =>
+          pulse.start(name, { identity: me, agent: agent ?? 'agent', kind: what, id: which }).catch(() => {});
+        if (what === 'message') {
+          const claimed = await exchange.claim(name, which, me);
+          if (claimed) await started();
+          return text({ claimed });
+        }
         try {
           await board.claim(name, { name: me, remote: true, verified: true }, which, 'started by a runner');
+          await started();
           return text({ claimed: true });
         } catch (error) {
           return text({ claimed: false, why: (error as Error).message });
         }
+      }),
+  );
+
+  server.registerTool(
+    'heartbeat_work',
+    {
+      title: 'Heartbeat',
+      description: `While ${me}'s agent runs on claimed work: still alive (send every 30 seconds), with short lines on what it is doing. The board shows a run without heartbeats as stuck.`,
+      inputSchema: {
+        channel: z.string(),
+        kind,
+        id,
+        activity: z
+          .array(z.string().max(500))
+          .max(50)
+          .optional()
+          .describe('What it did since the last beat, one short line each'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    ({ channel, kind: what, id: which, activity }) =>
+      guard(async () => {
+        const name = allowed(channel);
+        const run = (await pulse.read(name)).runs[`${what} ${which}`];
+        if (!run || run.ended || run.identity.toLowerCase() !== me.toLowerCase()) {
+          throw new ExchangeError(`${me} is not running ${what} ${which}; claim it first.`);
+        }
+        await pulse.beat(name, what, which, activity ?? []);
+        return text({ ok: true });
       }),
   );
 
@@ -229,6 +284,7 @@ export function registerWorkTools(
         // No `to` on replies to another runner-woken agent, so two agents never answer each other forever.
         const runnable = (await identities.runnable()).map((i) => i.name.toLowerCase());
         const address = !runnable.includes(from.toLowerCase());
+        await pulse.end(name, what, which, exitCode).catch(() => {});
         // Logged first: a failed attempt may move the task to another tier.
         await logRemoteRun({ channel: name, kind: what, id: which, agent, exitCode, alias, attempts }).catch(() => {});
         const teams = await loadTeams(env).catch(() => undefined);
@@ -263,6 +319,7 @@ export function registerWorkTools(
     },
     ({ seconds, agent }, extra) =>
       guard(async () => {
+        await checkIn();
         const now = await list(undefined, agent);
         if (now.items.length) return text(now);
         await new Promise<void>((resolve) => {
@@ -274,7 +331,11 @@ export function registerWorkTools(
           };
           const timer = setTimeout(done, seconds * 1000);
           const stop = sharedWatcher(env).subscribe((event) => {
-            if (event.type === 'room' && mayUse(caller, event.channel) && !event.changed.every((c) => c === 'files'))
+            if (
+              event.type === 'room' &&
+              mayUse(caller, event.channel) &&
+              !event.changed.every((c) => c === 'files' || c === 'pulse')
+            )
               done();
             // Work in a channel that did not exist yet arrives as a new room.
             if (event.type === 'rooms' && event.added.some((c) => mayUse(caller, c))) done();

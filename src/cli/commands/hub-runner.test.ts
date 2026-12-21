@@ -9,6 +9,7 @@ import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import { createHttpMcpHandler } from '../../mcp/http.ts';
 import { parseTeam } from '../../core/team/check.ts';
 import { readRouting } from '../../core/team/route.ts';
+import { PulseStore } from '../../core/exchange/pulse.ts';
 import { policyFile, TeamStore } from '../../core/team/store.ts';
 import type { RunOptions } from './handover-request.ts';
 import { connectHub, hubEndpoint, hubRunnerCommand, readWorkerConfig, runnerConfigCommand } from './hub-runner.ts';
@@ -253,5 +254,31 @@ describe('runner for a remote hub', () => {
     expect(await readRouting(ex, 'game')).toMatchObject([
       { kind: 'task', id: 1, identity: 'Codex', tier: 'heavy', alias: 'gpt-large', model: 'gpt-5.5', attempts: 1 },
     ]);
+  });
+
+  it('starts the run on the hub at claim, takes heartbeats only from its runner, and ends it with the result', async () => {
+    await ids.add('Gemini', { channels: ['game'], key: true });
+    await runnerConfigCommand(workerEnv, { hub: HUB, run: 'codex', cwd: repo });
+    await board.post('game', { name: 'user' }, { title: 'Check the netcode', to: 'Codex' });
+    const hub = await connect(`${HUB}/mcp`, key);
+    await expect(hub.call('heartbeat_work', { channel: 'game', kind: 'task', id: 1 })).rejects.toThrow(
+      /claim it first/,
+    );
+    await hub.call('claim_work', { channel: 'game', kind: 'task', id: 1, agent: 'codex' });
+    await hub.call('heartbeat_work', { channel: 'game', kind: 'task', id: 1, activity: ['reading net.ts'] });
+    const pulse = new PulseStore(ex);
+    expect((await pulse.read('game')).runs['task 1']).toMatchObject({ identity: 'Codex', agent: 'codex' });
+    expect((await pulse.read('game')).runs['task 1']!.activity[0]!.text).toBe('reading net.ts');
+    await hub.call('post_result', {
+      channel: 'game',
+      kind: 'task',
+      id: 1,
+      output: 'Fine',
+      exitCode: 0,
+      agent: 'codex',
+    });
+    expect((await pulse.read('game')).runs['task 1']).toMatchObject({ exitCode: 0 });
+    expect((await pulse.read('game')).seen.codex).toBeDefined();
+    await hub.close();
   });
 });

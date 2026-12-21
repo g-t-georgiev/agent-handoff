@@ -20,6 +20,8 @@
 
 import { briefsFor, briefText, loadTeams } from '../../core/team/brief.ts';
 import { offeredTo, retryFor } from '../../core/team/tasks.ts';
+import { PulseStore } from '../../core/exchange/pulse.ts';
+import { runWithEvents, startHeartbeat } from './run-activity.ts';
 import {
   logRouting,
   modelUnavailable,
@@ -32,6 +34,7 @@ import { Exchange, type ExchangeMessage } from '../../core/exchange/exchange.ts'
 import {
   AGENT_ENV,
   Identities,
+  mayUse,
   RUN_AGENTS,
   type RunAgent,
   type RunConfig,
@@ -318,6 +321,15 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
     };
   }
 
+  // Each runnable identity checks in where it works, so the board can tell a runner that stopped.
+  const pulse = new PulseStore(exchange);
+  const channels = (await exchange.channels()).map((c) => c.channel);
+  for (const identity of identities) {
+    for (const channel of channels.filter((c) => mayUse(identity, c))) {
+      await pulse.seen(channel, identity.name).catch(() => {});
+    }
+  }
+
   // The brief of each identity in each channel, once per round. A team problem never stops the work.
   const briefs = new Map<string, Promise<string | undefined>>();
   const briefOf = (identity: string, channel: string) => {
@@ -351,13 +363,27 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
       ...(job.task ? { task: job.task } : {}),
       ...(brief ? { brief } : {}),
     });
+    // The board sees the run: started, a heartbeat every 30 seconds with what it is doing, ended.
+    await pulse
+      .start(job.channel, { identity: job.identity, agent: job.agent, kind: job.kind, id: job.id })
+      .catch(() => {});
+    const beats = startHeartbeat((lines) => pulse.beat(job.channel, job.kind, job.id, lines));
     const ran = await runRouted(job, prompt, (args) =>
-      run(job.command, args, job.cwd, process.platform === 'win32' && job.agent !== 'claude', prompt, {
-        env: { [AGENT_ENV]: job.identity },
-        timeoutMs: minutes * 60_000,
-      }).catch((error: Error) => ({ exitCode: -1, stdout: error.message })),
+      runWithEvents(
+        run,
+        job.agent,
+        job.command,
+        args,
+        job.cwd,
+        process.platform === 'win32' && job.agent !== 'claude',
+        prompt,
+        { env: { [AGENT_ENV]: job.identity }, timeoutMs: minutes * 60_000 },
+        beats.activity,
+      ).catch((error: Error) => ({ exitCode: -1, stdout: error.message })),
     );
+    await beats.stop();
     const { exitCode, stdout } = ran;
+    await pulse.end(job.channel, job.kind, job.id, exitCode).catch(() => {});
     if (ran.routing) result.routing = ran.routing;
     await logRouting(exchange, job.channel, routingEntry(job, ran.routing, exitCode)).catch(() => {});
     // A reply addressed to another agent the runner wakes would wake it in turn, and the two could

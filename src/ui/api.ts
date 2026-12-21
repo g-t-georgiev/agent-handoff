@@ -233,3 +233,4 @@ export const getTunnels = () => request<Array<TunnelChoice & { installed: boolea
 export type { PendingView } from '../mcp/pending.ts';
 export type { ExchangeMessage, ExchangeTask, IdentityView, Participant, RoomSummary, TaskState, TeamRoom };
 export type { RoutingEntry } from '../core/team/route.ts';
+export type { Run } from '../core/exchange/pulse.ts';
