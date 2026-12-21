@@ -4,6 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
 import { resolveEnvironment } from '../core/env.ts';
 import { pendingSignIns } from '../cli/commands/sign-ins.ts';
+import { parseTeam } from '../core/team/check.ts';
+import { TeamStore } from '../core/team/store.ts';
 import { createApiHandler } from './handler.ts';
 
 const api = createApiHandler(resolveEnvironment({ homeDir: path.resolve('tests/fixtures/home') }));
@@ -181,6 +183,34 @@ describe('sign-in routes', () => {
       expect(decided.body.decided).toMatchObject({ decision: 'approved', decidedBy: 'app' });
       expect((await call('POST', { action: 'deny', request: record.id })).status).toBe(400);
       expect((await call('POST', { action: 'deny', request: 'ZZZZ' })).status).toBe(404);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('team routes', () => {
+  it('lists applied configurations, those of a channel, and one project', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-team-route-'));
+    try {
+      const env = resolveEnvironment({ homeDir: home, platform: 'linux' });
+      const local = createApiHandler(env);
+      const get = async (route: string) => {
+        const res = await local(new Request(`http://localhost/api/${route}`));
+        return { status: res!.status, body: (await res!.json()) as Record<string, any> };
+      };
+      expect((await get('teams')).body).toEqual({ action: 'show', teams: [] });
+      await new TeamStore(env).apply(
+        parseTeam({ version: 1, project: 'game', channels: ['game'], members: { A: { identity: 'A' } } }).config!,
+        { hash: 'h' },
+      );
+      expect((await get('teams?channel=game')).body.applied).toEqual([
+        expect.objectContaining({ project: 'game', version: 1 }),
+      ]);
+      expect((await get('teams?channel=other')).body.applied).toEqual([]);
+      expect((await get('teams?channel=Bad%20Name')).status).toBe(400);
+      expect((await get('teams/game')).body.team).toMatchObject({ project: 'game', files: [] });
+      expect((await get('teams/none')).status).toBe(400);
     } finally {
       await fs.rm(home, { recursive: true, force: true });
     }

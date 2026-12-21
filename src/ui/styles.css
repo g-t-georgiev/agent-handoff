@@ -1125,6 +1125,24 @@ label.inline {
   font-weight: 500;
 }
 
+.team-config {
+  margin: 4px 0 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.team-config ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-config li {
+  margin-bottom: 4px;
+}
+
 .policy-facts,
 .notes {
   margin: 8px 0;

@@ -218,6 +218,14 @@ The app follows changes as they happen (the room header says **Live**). If that 
 
 Editors validate both files against the published schemas: `schema/hub.schema.json` and `schema/team.schema.json` (set `$schema` in the file). Unknown keys are errors, so a misspelt rule is never silently ignored. An invalid `hub.json` never means "allow everything": team configurations are refused until it is fixed, and new identities start as remote.
 
+**Team configuration: roles, rules and tiers per project.** A project's team lives in `.agent-handoff/team.json` in its repository, reviewed like code: its channels, its lead, rules for everyone (`rules.all`) and repository files whose text is added to every brief (`rules.files`, such as `AGENTS.md`), its tiers (per tier, the hub's model alias for each vendor), budgets, members (each one a hub identity, with a role, kind, skills, tiers, paths and write access) and who reviews which tier. The repository file is the source, but only what the hub's operator applies counts:
+
+1. `agent-handoff team check .agent-handoff/team.json` checks it against the schema, hub policy and the hub's identities. It lists errors (it cannot be applied), what the hub narrows (a budget over the ceiling, an alias the hub does not allow, write access for a member that is not a CLI agent) and warnings (an identity the hub does not have yet, or one that cannot reach the project's channels).
+2. `team apply .agent-handoff/team.json` previews what would change; `--apply` stores it as the project's next version. The text of `rules.files` is read from the repository at that moment (`--repo <dir>` if the file lives elsewhere) and kept, redacted, with the version, so a worker editing `AGENTS.md` in its own checkout changes nothing until the operator applies again. Applying the same file twice makes no new version.
+3. `team show` lists the applied configurations; `team show <project>` shows one, checked against today's policy (a policy change can make an applied configuration narrower or invalid), with its versions. `team diff <project> <file>` shows what applying a file would change.
+
+In the app, each team room lists the configuration of the teams working in it: members by name, the identity each works as, role, tiers and write access, and who is not in the room yet. Participants show their member name and role. No agent tool applies a configuration; changing one stays with the operator.
+
 **Run it on an always-on host.** For a team, run the exchange on a small Linux machine or server that stays on, instead of on someone's PC. Use the standalone Linux binary:
 
 1. Install Tailscale on the host, sign in, and switch Funnel on in the background: `tailscale funnel --bg 8765`. It stays on across restarts.
