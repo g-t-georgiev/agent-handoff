@@ -52,3 +52,17 @@ export async function postDue(
   }
   return out;
 }
+
+/** Runs forever: every minute, tells the people who run web chats about work waiting for them. */
+export async function chatNotices(env: Environment, log: (line: string) => void): Promise<never> {
+  const { noticeWaitingChats } = await import('../core/team/work-brief.ts');
+  for (;;) {
+    try {
+      const told = await noticeWaitingChats(env);
+      for (const w of told) log(`brief notice for ${w.member} (${w.project}): task #${w.task.id}`);
+    } catch (error) {
+      log(`brief notices: ${(error as Error).message}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60_000));
+  }
+}

@@ -35,6 +35,8 @@
 //   GET  /api/teams/<project>        one, checked against today's policy             (team show <project>)
 //   GET  /api/teams/<project>/brief/<member>  a member's brief                      (team brief <project> <member>)
 //   GET  /api/teams/<project>/report?since=&by=  usage and today's budgets          (team report <project>)
+//   GET  /api/teams/<project>/work-brief/<member>?task=&channel=  what to paste into a web chat  (brief <project> <member>)
+//   GET  /api/briefs                 work waiting for web-chat members                (brief)
 //   GET  /api/workers                API members, keys set or missing, waiting work    (worker)
 //   GET  /api/teams/<project>/standup  the standup; POST posts it                  (team standup <project> [--post])
 //   GET  /api/audit?project=&action=&actor=&limit=  the audit trail, newest first  (team audit)
@@ -54,6 +56,7 @@
 
 import { eventStreamResponse } from '../core/exchange/event-stream.ts';
 import { personCommand, type PersonInput } from '../cli/commands/people.ts';
+import { briefCommand } from '../cli/commands/brief.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
 import {
   agentsCommand,
@@ -318,6 +321,19 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
           throw new UsageError('action is invite, end or remove.');
         return json(await personCommand(env, body));
       }
+      const workBrief = /^teams\/([^/]+)\/work-brief\/([^/]+)$/.exec(route);
+      if (request.method === 'GET' && workBrief) {
+        const q = url.searchParams;
+        return json(
+          await briefCommand(env, {
+            project: decodeURIComponent(workBrief[1]!),
+            member: decodeURIComponent(workBrief[2]!),
+            ...(q.get('task') ? { task: q.get('task')! } : {}),
+            ...(q.get('channel') ? { channel: q.get('channel')! } : {}),
+          }),
+        );
+      }
+      if (request.method === 'GET' && route === 'briefs') return json(await briefCommand(env));
       const reportRoute = /^teams\/([^/]+)\/report$/.exec(route);
       if (request.method === 'GET' && reportRoute) {
         const since = url.searchParams.get('since');

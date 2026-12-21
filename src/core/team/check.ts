@@ -182,6 +182,14 @@ export function checkTeam(config: TeamConfig, policy: HubPolicy, identities?: Id
       narrowed(`${path}.write`, `Only CLI members change files; a ${member.kind} member does not.`);
       effective.members[name]!.write = false;
     }
+    for (const target of member.notify ?? []) {
+      if (!policy.notify.some((t) => t.name === target)) {
+        warning(`${path}.notify`, `Hub policy has no notification target named ${target}; nobody is told.`);
+      }
+    }
+    if (member.notify?.length && member.kind !== 'connector') {
+      warning(`${path}.notify`, 'Only web chats (kind connector) are told about waiting work.');
+    }
     if (member.kind === 'api') {
       if (!member.vendor) error(`${path}.vendor`, 'An API member needs a vendor: claude, openai or google.');
       else {
@@ -195,8 +203,8 @@ export function checkTeam(config: TeamConfig, policy: HubPolicy, identities?: Id
           error(`${path}.vendor`, `No tier it may run names a model for ${member.vendor}; an API member needs one.`);
         }
       }
-    } else if (member.vendor) {
-      warning(`${path}.vendor`, 'Only API members use a vendor; CLI members follow their run config.');
+    } else if (member.vendor && member.kind !== 'connector') {
+      warning(`${path}.vendor`, 'Only API members and web chats use a vendor; CLI members follow their run config.');
     }
     if (member.paths?.length && !member.write) {
       warning(`${path}.paths`, 'Paths only matter for a member that may write.');

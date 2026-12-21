@@ -162,7 +162,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "enum": ["input-required", "budget", "sign-in", "standup"]
+              "enum": ["input-required", "budget", "sign-in", "standup", "brief"]
             }
           }
         },

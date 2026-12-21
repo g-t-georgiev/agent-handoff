@@ -428,6 +428,7 @@ A browser extension for the person's own signed-in chats on chatgpt.com, gemini.
   3. **Return:** the person clicks "send answer" when the reply is complete; the extension reads the last reply on the page and posts it to the hub as the task's result. The person can edit it in the panel first.
   4. **Fallback:** if a page has changed and the extension can't find the chat box or the reply, the panel offers a text box: paste in, paste out.
 - **What it never does:** send a message, open or reload a chat, run while the person isn't clicking, work in signed-out sessions, read other tabs or other parts of the page, or get past any prompt or check the site shows.
+- **From the notice to the brief.** A web-chat member names the person who runs its chat, `"runBy": "<person member>"`, a member of kind `person` who signs in to the hub with a passkey. When the hub has a public address, the brief notice (8a) links to the task on that person's `/team/` page, where Copy brief is; without `runBy` or a public address it names the command and the app, as in 8a. People with the extension act from its panel instead.
 - **Pairing.** `agent-handoff extension pair <member>` shows a one-time code; entered in the extension, it gets a token that can only list that member's waiting tasks, read their briefs and post results. The token is revocable (`extension unpair`), stored only as a hash on the hub, and expires after 30 days. No identity key or API key is ever in the extension.
 - **Permissions.** Only the three chat sites and the hub's address; no `tabs`, history, cookies or broad host access. Each site is a small adapter (where the chat box and the last reply are) that can be switched off on its own.
 - **Trust.** Answers arrive as `remote` work from that member, go through the redactor, and are reviewed like any other result.
@@ -694,7 +695,7 @@ Each line is one pull request into `dev`, titled as its commit header.
 16. `feat(bridge): add standups, notifications, area claims and an audit log`
 17. `feat(bridge): add people to teams with invites, comments and live chat`
 18. `feat(bridge): prepare briefs and notices for web-chat members`
-19. `feat(extension): add a click-driven browser relay for web chats`
+19. `feat(extension): add a click-driven browser relay for web chats` (with the notice link to the task on the hub's `/team/` page)
 20. `feat(bridge): add an A2A endpoint`
 
 Each pull request that adds a command also adds its screen or its part of the team room (section 9.6), so the app never falls behind the CLI.

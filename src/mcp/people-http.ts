@@ -14,6 +14,7 @@
 //   POST /team/api/send            { channel, text, to?, replyTo? }
 //   POST /team/api/task            TaskInput: list, show, tree, post (mayPost), claim, progress,
 //                                  done, update, review, comment, as the board allows a remote agent
+//   GET  /team/api/teams/<project>/work-brief/<member>?task=&channel=  a web chat's brief, in their projects
 //   GET  /team/api/events          their rooms' changes as Server-Sent Events
 //
 // Sessions ride in a cookie (HttpOnly, SameSite=Strict, Path=/team, Secure on https).
@@ -27,7 +28,15 @@ import type { ExchangeEvent, ExchangeWatcher } from '../core/exchange/watch.ts';
 import { PeopleError, PeopleStore, SESSION_HOURS, type Person } from '../core/team/people.ts';
 import { PasskeyError } from '../core/team/webauthn.ts';
 import { NotFoundError, UsageError } from '../cli/commands/errors.ts';
-import { personMe, personOf, personRoom, personSend, personTask, personTeams } from '../cli/commands/people.ts';
+import {
+  personBrief,
+  personMe,
+  personOf,
+  personRoom,
+  personSend,
+  personTask,
+  personTeams,
+} from '../cli/commands/people.ts';
 import type { TaskInput } from '../cli/commands/tasks.ts';
 
 export const SESSION_COOKIE = 'ah_session';
@@ -175,6 +184,21 @@ export function createPeopleRoutes(options: PeopleRoutesOptions) {
     if (request.method === 'GET' && route === 'teams') {
       return {
         response: json({ applied: await personTeams(env, person, url.searchParams.get('channel') ?? '') }),
+        who,
+      };
+    }
+    const workBrief = /^teams\/([^/]+)\/work-brief\/([^/]+)$/.exec(route);
+    if (request.method === 'GET' && workBrief) {
+      return {
+        response: json(
+          await personBrief(
+            env,
+            person,
+            decodeURIComponent(workBrief[1]!),
+            decodeURIComponent(workBrief[2]!),
+            url.searchParams,
+          ),
+        ),
         who,
       };
     }

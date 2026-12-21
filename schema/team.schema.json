@@ -171,6 +171,15 @@
             "description": "People: may create tasks in the team app",
             "type": "boolean"
           },
+          "notify": {
+            "description": "Web chats: the hub notification targets told when work waits for it (all that take \"brief\" when left out)",
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$"
+            }
+          },
           "tiers": {
             "description": "Tiers it may run; all of the project tiers when left out",
             "maxItems": 10,

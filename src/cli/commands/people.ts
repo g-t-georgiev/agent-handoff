@@ -28,6 +28,7 @@ import {
 } from '../../core/team/people.ts';
 import { UsageError } from './errors.ts';
 import { roomCommand } from './room.ts';
+import { briefCommand, type BriefResult } from './brief.ts';
 import { taskCommand, type TaskInput, type TaskResult } from './tasks.ts';
 import { teamsForChannel, type AppliedView } from './team.ts';
 
@@ -229,6 +230,23 @@ export async function personSend(
       ...(typeof input.replyTo === 'number' ? { replyTo: input.replyTo } : {}),
     }),
   );
+}
+
+/** A web chat's brief, for a person on that project (they may run the chat). */
+export async function personBrief(
+  env: Environment,
+  person: Person,
+  project: string,
+  member: string,
+  query: URLSearchParams,
+): Promise<BriefResult> {
+  if (!person.teams.some((t) => t.project === project)) throw new UsageError('That project is not one of your teams.');
+  return briefCommand(env, {
+    project,
+    member,
+    ...(query.get('task') ? { task: query.get('task')! } : {}),
+    ...(query.get('channel') ? { channel: query.get('channel')! } : {}),
+  });
 }
 
 /** Task actions a person may take: as any remote agent, plus posting when their team allows it. */

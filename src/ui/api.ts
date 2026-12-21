@@ -62,6 +62,7 @@ import type { NotifyTestResult } from '../cli/commands/hub-policy.ts';
 export type { NotifyTestResult };
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 import type { PersonResult } from '../cli/commands/people.ts';
+import type { BriefResult } from '../cli/commands/brief.ts';
 import { apiPath, type PersonInfo } from './mode.ts';
 
 const post = <T>(path: string, body: unknown) =>
@@ -73,6 +74,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error((body as { error: string }).error ?? res.statusText);
   return body as T;
 }
+
+/** Same as `agent-handoff brief <project> <member> --task <id>`: what to paste into a web chat. */
+export const getWorkBrief = (project: string, member: string, task?: number, channel?: string) => {
+  const q = new URLSearchParams({ ...(task ? { task: String(task) } : {}), ...(channel ? { channel } : {}) });
+  return request<Extract<BriefResult, { action: 'brief' }>>(
+    `/api/teams/${encodeURIComponent(project)}/work-brief/${encodeURIComponent(member)}?${q.toString()}`,
+  );
+};
 
 /** Same as `agent-handoff person list`. */
 export const getPeople = () => request<Extract<PersonResult, { action: 'list' }>>('/api/people');

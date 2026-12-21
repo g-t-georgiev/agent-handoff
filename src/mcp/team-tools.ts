@@ -21,6 +21,7 @@ import { mayUse } from '../core/exchange/identities.ts';
 import { briefsFor, briefText, rosterFor } from '../core/team/brief.ts';
 import { TeamError } from '../core/team/check.ts';
 import { proposeTeamChange } from '../core/team/propose.ts';
+import { buildWorkBrief, type WaitingWork } from '../core/team/work-brief.ts';
 import { REPORT_BY, teamCommand, type TeamReportResult, type TeamStandupResult } from '../cli/commands/team.ts';
 
 const text = (value: unknown, isError = false) => ({
@@ -61,20 +62,42 @@ export function registerTeamTools(server: McpServer, env: Environment, caller: T
     {
       title: 'Get my brief',
       description:
-        'Your charter for a project: the team rules and your own, the rule files as the operator applied them, your role, tiers, budget, review duties and teammates. Read it before working on a team project. Without project or channel: every project you are on.',
+        'Your charter for a project: the team rules and your own, the rule files as the operator applied them, your role, tiers, budget, review duties and teammates, and the tasks waiting for you. Read it before working on a team project. With task: the brief for that task (its details, criteria, comments and files, and how to return the work). Without project or channel: every project you are on.',
       inputSchema: {
         project: project.optional(),
         channel: z.string().optional().describe('Only the projects working in this channel'),
         ...(remote ? {} : { member: z.string().max(40).describe('The member or identity you work as') }),
         format: z.enum(['text', 'json']).default('text'),
+        task: z.number().int().positive().optional().describe('A task waiting for you: its brief'),
       },
       annotations: { readOnlyHint: true },
     },
-    (args: { project?: string; channel?: string; member?: string; format: 'text' | 'json' }) =>
+    (args: { project?: string; channel?: string; member?: string; format: 'text' | 'json'; task?: number }) =>
       guard(async () => {
         const name = who(args.member);
         if (remote && args.channel && !mayUse(caller, args.channel))
           throw new TeamError(`No access to channel ${args.channel}.`);
+        if (args.task !== undefined) {
+          const projects = await briefsFor(env, name, {
+            ...(args.project ? { project: args.project } : {}),
+            ...(args.channel ? { channel: args.channel.toLowerCase() } : {}),
+          });
+          if (projects.length !== 1) {
+            throw new TeamError(
+              projects.length ? 'Name the project (or channel) of the task.' : `${name} is not on a team here.`,
+            );
+          }
+          const { brief } = await buildWorkBrief(env, {
+            project: projects[0]!.project,
+            member: name,
+            task: args.task,
+            ...(args.channel ? { channel: args.channel.toLowerCase() } : {}),
+          });
+          if (!brief) throw new TeamError(`No task ${args.task}.`);
+          if (remote && !mayUse(caller, brief.channel)) throw new TeamError(`No access to channel ${brief.channel}.`);
+          const { charter: _c, text: body, ...rest } = brief;
+          return text(args.format === 'json' ? rest : body);
+        }
         const briefs = await briefsFor(env, name, {
           ...(args.project ? { project: args.project } : {}),
           ...(args.channel ? { channel: args.channel.toLowerCase() } : {}),
@@ -84,7 +107,22 @@ export function registerTeamTools(server: McpServer, env: Environment, caller: T
             `${name} is not a member of ${args.project ?? (args.channel ? `a team in ${args.channel}` : 'any team')} on this hub.`,
           );
         }
-        return text(args.format === 'json' ? briefs : briefs.map(briefText).join('\n---\n\n'));
+        if (args.format === 'json') return text(briefs);
+        // Each charter, then the tasks waiting for this member in that project.
+        const parts: string[] = [];
+        for (const b of briefs) {
+          const { waiting } = await buildWorkBrief(env, { project: b.project, member: b.member }).catch(() => ({
+            waiting: [] as WaitingWork[],
+          }));
+          const mine = waiting.filter((w) => !remote || mayUse(caller, w.channel));
+          parts.push(
+            briefText(b) +
+              (mine.length
+                ? `\n## Waiting for you\n\n${mine.map((w) => `- #${w.task.id} ${w.task.title} (channel ${w.channel}${w.task.tier ? `, tier ${w.task.tier}` : ''}); get_brief with task ${w.task.id} gives its brief`).join('\n')}\n`
+                : '\nNothing waits for you on the board now.\n'),
+          );
+        }
+        return text(parts.join('\n---\n\n'));
       }),
   );
 

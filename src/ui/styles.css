@@ -1474,3 +1474,10 @@ label.inline {
 .people-head nav .selected {
   font-weight: bold;
 }
+
+.brief-text {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.8em;
+}
