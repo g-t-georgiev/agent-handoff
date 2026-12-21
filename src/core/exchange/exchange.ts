@@ -383,6 +383,22 @@ export class Exchange {
     return locked(this.channelDir(channel), () => this.ackNow(channel, id, by));
   }
 
+  /**
+   * Takes a message addressed to `by` as its work: acknowledges it unless `by` did already.
+   * True for the first taker only, so two runners for one identity never both answer it.
+   */
+  claim(channel: string, id: number, by: string): Promise<boolean> {
+    return locked(this.channelDir(channel), async () => {
+      const lines = await this.lines(channel);
+      const message = lines.find((l): l is MessageLine => l.kind === 'message' && l.id === id);
+      if (!message) throw new ExchangeError(`No message ${id} in ${channel}.`);
+      const lower = by.toLowerCase();
+      if (lines.some((l) => l.kind === 'ack' && l.id === id && l.by.toLowerCase() === lower)) return false;
+      await this.append(channel, { kind: 'ack', id, by: by.slice(0, 100), time: new Date().toISOString() });
+      return true;
+    });
+  }
+
   private async ackNow(channel: string, id: number, by: string): Promise<void> {
     const lines = await this.lines(channel);
     if (!lines.some((l) => l.kind === 'message' && l.id === id))

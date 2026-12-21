@@ -28,6 +28,9 @@
 //   GET  /api/identities             (identity list)
 //   POST /api/identity     body: IdentityInput, no keyFile          (identity ...)
 //   GET  /api/runner                 what the runner would wake: a preview, never applied here
+//   GET  /api/runner-config          this computer's runner settings for a hub, and whether a key is set
+//   POST /api/runner-config body: RunnerConfigInput                  (runner config ...)
+//   GET  /api/runner/hub             what a runner here would take from the hub: a preview, never applied
 //   GET  /api/tunnels                which tunnel tools are installed (tunnel list)
 //   GET  /api/sign-ins               live-link sign-in requests waiting for approval (mcp pending)
 //   POST /api/sign-ins     body: { action: 'approve' | 'deny', request }   (mcp approve | deny)
@@ -76,6 +79,7 @@ import { sendCommand } from '../cli/commands/exchange.ts';
 import { identityCommand, type IdentityInput } from '../cli/commands/identities.ts';
 import { roomCommand } from '../cli/commands/room.ts';
 import { runnerCommand } from '../cli/commands/runner.ts';
+import { hubRunnerCommand, KEY_ENV, runnerConfigCommand, type RunnerConfigInput } from '../cli/commands/hub-runner.ts';
 import { signInsCommand } from '../cli/commands/sign-ins.ts';
 import { taskCommand, type TaskInput } from '../cli/commands/tasks.ts';
 import { tunnelChoices } from '../cli/commands/tunnel.ts';
@@ -252,6 +256,17 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
         return json(await identityCommand(env, input));
       }
       if (request.method === 'GET' && route === 'runner') return json(await runnerCommand(env, { apply: false }));
+      if (request.method === 'GET' && route === 'runner-config') {
+        // Only whether the key is set: the key itself never leaves the process.
+        return json({ ...(await runnerConfigCommand(env)), keySet: Boolean(process.env[KEY_ENV]?.trim()) });
+      }
+      if (request.method === 'POST' && route === 'runner-config') {
+        return json(await runnerConfigCommand(env, await readJson<RunnerConfigInput>(request)));
+      }
+      if (request.method === 'GET' && route === 'runner/hub') {
+        const key = process.env[KEY_ENV]?.trim();
+        return json(await hubRunnerCommand(env, { apply: false, ...(key ? { key } : {}) }));
+      }
       if (request.method === 'GET' && route === 'tunnels') return json(tunnelChoices());
       return json({ error: `No route for ${request.method} ${url.pathname}` }, 404);
     } catch (error) {

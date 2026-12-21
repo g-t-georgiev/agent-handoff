@@ -78,6 +78,7 @@ import {
   formatMcpClients,
   formatSignIns,
   formatRunner,
+  formatRunnerConfig,
   formatRoom,
 } from './format.ts';
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
@@ -266,6 +267,13 @@ Commands:
       --channel <name>     Only this channel
       --max <n>            At most n agents per round (default 5)
       --timeout <minutes>  Stop an agent after this long (default 20)
+      --hub <url>          Take one identity's work from a hub on another computer instead, with
+                           its key in AGENT_HANDOFF_KEY; run settings come from runner config
+  runner hub             The same, with the hub address saved by runner config
+  runner config          Show or set how this computer runs the agent for a hub (runner.json)
+      --hub <url>          The hub's address
+      --run <claude|codex|gemini> --cwd <folder> [--write] [--from-remote]
+                           The agent, its folder, and what it may do (--run none clears it)
   identity policy --unbound <all|none>        Channels for connectors without an identity (default all)
   meshy balance          Meshy credits left (needs ${MESHY_KEY_ENV}; free)
   meshy tasks            Meshy tasks, newest first (needs ${MESHY_KEY_ENV}; free)
@@ -383,6 +391,7 @@ async function main(argv: string[]): Promise<number> {
         http: { type: 'boolean', default: false },
         'public-url': { type: 'string' },
         listen: { type: 'string' },
+        hub: { type: 'string' },
         tailscale: { type: 'boolean', default: false },
         via: { type: 'string' },
         channel: { type: 'string' },
@@ -889,6 +898,51 @@ async function main(argv: string[]): Promise<number> {
         if (interval < 5) throw new UsageError('--interval is at least 5 seconds.');
         const max = number(values.max, 'max');
         const timeoutMinutes = number(values.timeout, 'timeout');
+        if (rest[0] === 'config') {
+          const { runnerConfigCommand } = await import('./commands/hub-runner.ts');
+          print(
+            await runnerConfigCommand(env, {
+              ...(values.hub !== undefined ? { hub: values.hub } : {}),
+              ...(values.run ? { run: values.run } : {}),
+              ...(values.cwd ? { cwd: values.cwd } : {}),
+              ...(values.write ? { write: true } : {}),
+              ...(values['from-remote'] ? { fromRemote: true } : {}),
+            }),
+            formatRunnerConfig,
+          );
+          return 0;
+        }
+        if (values.hub !== undefined || rest[0] === 'hub') {
+          const { hubRunnerCommand, KEY_ENV } = await import('./commands/hub-runner.ts');
+          // The key is read here only, at run time; never stored, logged or printed.
+          const key = process.env[KEY_ENV]?.trim() || undefined;
+          const hubOnce = (waitSeconds?: number) =>
+            hubRunnerCommand(env, {
+              apply: values.apply,
+              ...(values.hub ? { hub: values.hub } : {}),
+              ...(key ? { key } : {}),
+              ...(max !== undefined ? { max } : {}),
+              ...(timeoutMinutes !== undefined ? { timeoutMinutes } : {}),
+              ...(waitSeconds ? { waitSeconds } : {}),
+            });
+          const show = (r: Awaited<ReturnType<typeof hubOnce>>) =>
+            `Hub ${r.hub}, working as ${r.identity ?? '?'}\n${formatRunner(r)}`;
+          if (!values.watch) {
+            print(await hubOnce(), show);
+            return 0;
+          }
+          process.stderr.write('Taking work from the hub as it arrives; Ctrl+C stops.\n');
+          for (;;) {
+            try {
+              // The hub holds the request until work arrives (up to 50 s), so there is no fixed delay.
+              const result = await hubOnce(50);
+              if (result.jobs.length || values.json) print(result, show);
+            } catch (error) {
+              process.stderr.write(`${(error as Error).message}\nTrying again in ${interval} s.\n`);
+              await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+            }
+          }
+        }
         const runOnce = () =>
           runnerCommand(env, {
             apply: values.apply,

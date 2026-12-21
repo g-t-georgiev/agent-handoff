@@ -165,6 +165,16 @@ What it may do:
 
 Web apps can't be woken from outside: they still act only when you prompt them.
 
+**The runner on another computer.** When the exchange runs on a hub (`hub serve`, or `tunnel` on someone's PC), an agent on any other computer can take work from it:
+
+1. On the hub, give the agent an identity with a key: `agent-handoff identity add Codex --channels racing-game --key --key-file codex.key`. Copy the key to the other computer safely.
+2. On the other computer, say where the hub is and how the agent runs there: `agent-handoff runner config --hub https://<hub>.ts.net --run codex --cwd C:\path\to\repo --write`. This is saved in that computer's `runner.json`; the hub never learns the folder. In the app: Team setup → **Work for a hub on another computer**.
+3. Set the key in `AGENT_HANDOFF_KEY` (never in a file the runner reads) and run `agent-handoff runner hub` to preview, or `runner hub --apply --watch` to keep going. With `--watch` the hub holds each request until work arrives (up to 50 seconds), so work starts within seconds, not on a fixed timer.
+
+The runner lists the identity's work on the hub (`list_my_work`, `wait_for_work`), claims each piece (`claim_work`; only one taker wins), runs the agent here and posts what it printed (`post_result`): a reply, or the task's result. The same rules as on the hub's own computer apply: write access only with `--write` and only for trusted work (posted by the user at the hub, or by an identity trusted as peer or owner that proved who it is); untrusted remote work runs read-only and only with `--from-remote`. Output is redacted before it leaves the computer and again on the hub. These tools exist only for callers that proved an identity, and only for its own work.
+
+Limits: one key is one identity, so a computer that runs two agents for a hub runs two runners, each with its own key. A message is taken when it is claimed, so if the computer stops mid-run, its reply never comes (a task stays in progress and can be reopened from the board). The agent's own agent-handoff tools on that computer see that computer's exchange, not the hub's.
+
 **Versioned files.** Putting a file under a name that exists adds a new version; nothing is overwritten. `list_files` and `inbox` show the latest version, `list_file_versions` lists them all, and `get_file` takes a version. An agent changing a file someone else may be changing passes the version it read as `baseVersion`: the put is refused if another version came in meanwhile. A task's result files are pinned to the version they had when the task was completed.
 
 **In the app: the Teams tab.** Every channel is a team room. `agent-handoff room` lists them in the terminal, and `room <channel>` shows one; the app's **Teams** tab shows the same:

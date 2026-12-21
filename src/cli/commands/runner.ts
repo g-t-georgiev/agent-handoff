@@ -18,20 +18,18 @@
 //   4. Everything an agent prints is redacted before it reaches the exchange.
 //   5. At most `max` agents per round, one at a time, each with a time limit.
 
-import { Exchange, EXCHANGE_LIMITS, type ExchangeMessage } from '../../core/exchange/exchange.ts';
+import { Exchange, type ExchangeMessage } from '../../core/exchange/exchange.ts';
 import {
   AGENT_ENV,
-  directsWork,
   Identities,
-  mayUse,
   RUN_AGENTS,
-  USER_NAME,
   type RunAgent,
   type RunConfig,
   type Trust,
 } from '../../core/exchange/identities.ts';
 import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
-import { redact, type Environment } from '../../core/index.ts';
+import { reportWork, workFor, type WorkItem } from '../../core/exchange/work.ts';
+import type { Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
 import { REQUEST_AGENTS, runCapture } from './handover-request.ts';
 
@@ -95,16 +93,6 @@ export interface RunnerInput {
 
 const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
 
-/** Every message of a channel; read() returns at most a page at a time. */
-async function allMessages(exchange: Exchange, channel: string): Promise<ExchangeMessage[]> {
-  const out: ExchangeMessage[] = [];
-  for (;;) {
-    const page = await exchange.read(channel, out.at(-1)?.id ?? 0);
-    if (!page.length) return out;
-    out.push(...page);
-  }
-}
-
 /** The prompt an agent gets: who it is, what came in, and how its answer goes back. */
 export function runnerPrompt(job: RunnerJob, body: { text: string; task?: ExchangeTask }): string {
   const origin = !job.remote
@@ -133,6 +121,48 @@ export function runnerPrompt(job: RunnerJob, body: { text: string; task?: Exchan
 }
 
 /**
+ * Whether and how an identity's agent takes a piece of work: skipped when it is
+ * untrusted remote work and the agent takes no remote work; with write access
+ * only when the agent may write and the work is trusted (the user's own, or a
+ * trusted peer's). Shared with the runner for a remote hub.
+ */
+export function decideJob(
+  identity: string,
+  run: RunConfig,
+  item: WorkItem,
+): (RunnerJob & { message?: ExchangeMessage; task?: ExchangeTask }) | RunnerSkip {
+  if (item.remote && !item.trust && !run.remote) {
+    return {
+      identity,
+      channel: item.channel,
+      kind: item.kind,
+      id: item.id,
+      why: `from ${item.from}, a remote agent; ${identity} takes local and trusted work only (identity run ${identity} ... --from-remote, or identity trust ${item.from} peer, changes that)`,
+    };
+  }
+  const write = run.write && item.trust !== undefined;
+  const spec = write ? WRITE_AGENTS[run.agent] : REQUEST_AGENTS[run.agent];
+  return {
+    identity,
+    agent: run.agent,
+    cwd: run.cwd,
+    channel: item.channel,
+    kind: item.kind,
+    id: item.id,
+    from: item.from,
+    remote: item.remote,
+    // Shown for remote work only: the user's own work needs no label.
+    ...(item.remote && item.trust ? { trust: item.trust } : {}),
+    write,
+    summary: item.summary.length > 200 ? `${item.summary.slice(0, 200)}...` : item.summary,
+    command: spec.command,
+    args: [...spec.args],
+    ...(item.message ? { message: item.message } : {}),
+    ...(item.task ? { task: item.task } : {}),
+  };
+}
+
+/**
  * Finds the work addressed to identities with a run config and, with apply,
  * wakes their agents for it one at a time.
  */
@@ -146,85 +176,14 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
   const store = new Identities(env);
   const identities = await store.runnable();
   const trust = await store.trustByName();
-  /** A remote item's trust: only for work its sender posted after proving an identity that is trusted now. */
-  const trusted = (item: { remote: boolean; verified: boolean; from: string }): Trust | undefined => {
-    if (!item.remote || !item.verified) return undefined;
-    const level = trust.get(item.from.toLowerCase());
-    return directsWork(level) ? level : undefined;
-  };
-  const wanted = input.channels?.map((c) => c.trim().toLowerCase());
-  const channels = (await exchange.channels()).map((c) => c.channel).filter((c) => !wanted || wanted.includes(c));
 
   const jobs: Array<RunnerJob & { message?: ExchangeMessage; task?: ExchangeTask }> = [];
   const skipped: RunnerSkip[] = [];
   for (const identity of identities) {
-    for (const channel of channels.filter((c) => mayUse(identity, c))) {
-      const found: Array<{
-        kind: 'message' | 'task';
-        id: number;
-        from: string;
-        remote: boolean;
-        verified: boolean;
-        summary: string;
-        message?: ExchangeMessage;
-        task?: ExchangeTask;
-      }> = [];
-      for (const m of await allMessages(exchange, channel)) {
-        if (!same(m.to, identity.name) || same(m.from, identity.name)) continue;
-        if (m.ackedBy?.some((by) => same(by, identity.name))) continue;
-        found.push({
-          kind: 'message',
-          id: m.id,
-          from: m.from,
-          remote: Boolean(m.remote),
-          verified: Boolean(m.verified),
-          summary: m.text,
-          message: m,
-        });
-      }
-      for (const t of await board.list(channel, { state: 'submitted', to: identity.name })) {
-        found.push({
-          kind: 'task',
-          id: t.id,
-          from: t.from,
-          remote: Boolean(t.remote),
-          verified: Boolean(t.verified),
-          summary: t.title,
-          task: t,
-        });
-      }
-      for (const item of found) {
-        const peer = trusted(item);
-        if (item.remote && !peer && !identity.run.remote) {
-          skipped.push({
-            identity: identity.name,
-            channel,
-            kind: item.kind,
-            id: item.id,
-            why: `from ${item.from}, a remote agent; ${identity.name} takes local and trusted work only (identity run ${identity.name} ... --from-remote, or identity trust ${item.from} peer, changes that)`,
-          });
-          continue;
-        }
-        const write = identity.run.write && (peer !== undefined || (!item.remote && same(item.from, USER_NAME)));
-        const spec = write ? WRITE_AGENTS[identity.run.agent] : REQUEST_AGENTS[identity.run.agent];
-        jobs.push({
-          identity: identity.name,
-          agent: identity.run.agent,
-          cwd: identity.run.cwd,
-          channel,
-          kind: item.kind,
-          id: item.id,
-          from: item.from,
-          remote: item.remote,
-          ...(peer ? { trust: peer } : {}),
-          write,
-          summary: item.summary.length > 200 ? `${item.summary.slice(0, 200)}...` : item.summary,
-          command: spec.command,
-          args: [...spec.args],
-          ...(item.message ? { message: item.message } : {}),
-          ...(item.task ? { task: item.task } : {}),
-        });
-      }
+    for (const item of await workFor(exchange, identity, trust, input.channels)) {
+      const decided = decideJob(identity.name, identity.run, item);
+      if ('why' in decided) skipped.push(decided);
+      else jobs.push(decided);
     }
   }
 
@@ -264,11 +223,10 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
       prompt,
       { env: { [AGENT_ENV]: job.identity }, timeoutMs: minutes * 60_000 },
     ).catch((error: Error) => ({ exitCode: -1, stdout: error.message }));
-    const output = redact(stdout.trim()).text;
     // A reply addressed to another agent the runner wakes would wake it in turn, and the two could
     // answer each other forever; such replies point at the message (replyTo) without a `to`.
     const address = !identities.some((i) => same(job.from, i.name));
-    result.outcome = await report(exchange, board, job, exitCode, output, address);
+    result.outcome = await reportWork(exchange, job, exitCode, stdout, address);
     done.push(result);
   }
   const left = Math.max(0, jobs.length - max);
@@ -282,50 +240,6 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
 }
 
 const pick = (job: RunnerJob) => ({ identity: job.identity, channel: job.channel, kind: job.kind, id: job.id });
-
-/** Posts what an agent printed back to the exchange: a reply and ack, or the task's result. */
-async function report(
-  exchange: Exchange,
-  board: TaskBoard,
-  job: RunnerJob,
-  exitCode: number,
-  output: string,
-  address: boolean,
-): Promise<{ exitCode: number; posted: string; file?: string }> {
-  const failed = exitCode !== 0;
-  const name =
-    job.kind === 'task'
-      ? `task-${job.id}-result.md`
-      : `reply-${job.id}-${job.identity.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md`;
-  // Long answers and task results go into a file; the message or note points at it.
-  const needsFile = job.kind === 'task' ? Boolean(output) : output.length > EXCHANGE_LIMITS.messageChars - 500;
-  const file = needsFile
-    ? (await exchange.put(job.channel, name, new TextEncoder().encode(`${output}\n`))).name
-    : undefined;
-  const head = output.length > 500 ? `${output.slice(0, 500)}...` : output;
-  if (job.kind === 'task') {
-    const note = failed
-      ? `${job.agent} stopped with exit code ${exitCode}. ${head}`.trim()
-      : head || 'Done (no output).';
-    await board.update(job.channel, { name: job.identity }, job.id, {
-      state: failed ? 'failed' : 'completed',
-      note: note.slice(0, 3900),
-      ...(file ? { files: [file] } : {}),
-    });
-    return { exitCode, posted: failed ? 'task failed' : 'task completed', ...(file ? { file } : {}) };
-  }
-  const text = failed
-    ? `${job.identity} could not answer (${job.agent} exit code ${exitCode}).${head ? `\n\n${head}` : ''}`
-    : file
-      ? `Reply in ${file}.\n\n${head}`
-      : output || '(no output)';
-  const posted = await exchange.post(job.channel, job.identity, text, {
-    replyTo: job.id,
-    ...(address ? { to: job.from } : {}),
-  });
-  await exchange.ack(job.channel, job.id, job.identity);
-  return { exitCode, posted: `message ${posted.id}`, ...(file ? { file } : {}) };
-}
 
 /** `identity run <name> --run <agent> --cwd <folder> [--write] [--from-remote]`, or `--run none`. */
 export function parseRunConfig(input: {
