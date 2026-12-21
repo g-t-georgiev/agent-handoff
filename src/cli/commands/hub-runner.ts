@@ -21,8 +21,10 @@ import type { WorkItem } from '../../core/exchange/work.ts';
 import { redact, type Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
 import { runCapture } from './handover-request.ts';
+import type { RouteDecision } from '../../core/team/route.ts';
 import {
   decideJob,
+  runRouted,
   parseRunConfig,
   RUNNER_DEFAULTS,
   runnerPrompt,
@@ -176,6 +178,9 @@ interface HubItem {
   trust?: Trust;
   summary: string;
   text?: string;
+  tier?: string;
+  /** The hub's routing decision for this worker's agent. */
+  route?: RouteDecision;
 }
 
 export interface HubRunnerInput {
@@ -222,13 +227,13 @@ export async function hubRunnerCommand(
   try {
     const listed = (await hub.call(
       input.waitSeconds ? 'wait_for_work' : 'list_my_work',
-      input.waitSeconds ? { seconds: input.waitSeconds } : {},
+      input.waitSeconds ? { seconds: input.waitSeconds, agent: config.run.agent } : { agent: config.run.agent },
     )) as { identity: string; items: HubItem[] };
     const identity = listed.identity;
     const jobs: Array<RunnerJob & { text: string; task?: ExchangeTask }> = [];
     const skipped: RunnerSkip[] = [];
     for (const item of listed.items) {
-      const decided = decideJob(identity, config.run, item as WorkItem);
+      const decided = decideJob(identity, config.run, item as WorkItem, item.route);
       if ('why' in decided) skipped.push(decided);
       else {
         const { message: _m, task: _t, ...job } = decided;
@@ -291,14 +296,12 @@ export async function hubRunnerCommand(
         ...(job.task ? { task: job.task } : {}),
         ...(brief ? { brief } : {}),
       });
-      const { exitCode, stdout } = await run(
-        job.command,
-        job.args,
-        job.cwd,
-        process.platform === 'win32' && job.agent !== 'claude',
-        prompt,
-        { timeoutMs: minutes * 60_000 },
-      ).catch((error: Error) => ({ exitCode: -1, stdout: error.message }));
+      const ran = await runRouted(job, prompt, (args) =>
+        run(job.command, args, job.cwd, process.platform === 'win32' && job.agent !== 'claude', prompt, {
+          timeoutMs: minutes * 60_000,
+        }).catch((error: Error) => ({ exitCode: -1, stdout: error.message })),
+      );
+      const { exitCode, stdout } = ran;
       // Redacted here before it leaves this computer, and again on the hub.
       const outcome = (await hub.call('post_result', {
         channel: job.channel,
@@ -307,8 +310,9 @@ export async function hubRunnerCommand(
         output: redact(stdout.trim()).text,
         exitCode,
         agent: job.agent,
+        ...(ran.routing?.choice ? { alias: ran.routing.choice.alias, attempts: ran.routing.attempts ?? 1 } : {}),
       })) as RunnerJob['outcome'];
-      done.push({ ...strip(job), ...(outcome ? { outcome } : {}) });
+      done.push({ ...strip(job), ...(ran.routing ? { routing: ran.routing } : {}), ...(outcome ? { outcome } : {}) });
     }
     const left = Math.max(0, jobs.length - max);
     return {

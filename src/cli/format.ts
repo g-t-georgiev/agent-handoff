@@ -404,7 +404,7 @@ export function formatInbox(result: InboxResult): string {
 }
 
 const taskLine = (t: ExchangeTask) =>
-  `#${t.id} [${t.state}${t.owner && t.state !== 'submitted' ? `, ${t.owner}` : ''}] ${t.title}${t.to ? ` (for ${t.to})` : ''}`;
+  `#${t.id} [${t.state}${t.owner && t.state !== 'submitted' ? `, ${t.owner}` : ''}] ${t.title}${t.to ? ` (for ${t.to})` : ''}${t.tier ? ` {${t.tier}}` : ''}`;
 
 /** Formats `agent-handoff task list`. */
 export function formatTasks(tasks: ExchangeTask[]): string {
@@ -414,7 +414,10 @@ export function formatTasks(tasks: ExchangeTask[]): string {
 
 /** Formats one task with its history. */
 export function formatTask(task: ExchangeTask): string {
-  const lines = [taskLine(task), `  posted by ${task.from} ${task.time.slice(0, 16).replace('T', ' ')}`];
+  const lines = [
+    taskLine(task),
+    `  posted by ${task.from} ${task.time.slice(0, 16).replace('T', ' ')}${task.tier ? `, tier ${task.tier}` : ''}`,
+  ];
   if (task.text) lines.push('', `  ${task.text.replace(/\n/g, '\n  ')}`);
   lines.push('', '  History:');
   for (const e of task.history) {
@@ -682,6 +685,12 @@ export function formatRunner(result: RunnerResult): string {
     lines.push(
       `${result.applied ? 'Woke' : 'Would wake'} ${job.identity} (${job.agent}, ${job.write ? 'may edit files' : 'read-only'}) for ${at(job)} from ${job.from}${job.trust ? ` (trusted ${job.trust})` : job.remote ? ' (remote)' : ''}: ${job.summary.split('\n')[0]}`,
     );
+    const r = job.routing;
+    if (r?.choice) {
+      lines.push(
+        `  tier ${r.tier}: ${r.choice.alias} (${r.choice.model}${r.choice.effort ? `, ${r.choice.effort} effort` : ''})${r.fellBackFrom ? `, after ${r.fellBackFrom} was not available` : r.fallbacks.length && !job.outcome ? `; falls back to ${r.fallbacks.map((x) => x.alias).join(', then ')}` : ''}`,
+      );
+    } else if (r?.note) lines.push(`  model: ${r.note}`);
     if (job.outcome) {
       lines.push(
         `  exit ${job.outcome.exitCode}; ${job.outcome.posted}${job.outcome.file ? `, result in ${job.outcome.file}` : ''}`,
@@ -726,5 +735,13 @@ export function formatRoom(result: RoomResult): string {
     lines.push(`  #${m.id} ${date(m.time)} ${m.from}${m.to ? ` → ${m.to}` : ''}: ${m.text.split('\n')[0]}`);
   }
   if (room.messages.length > 20) lines.push(`  ...see all with: agent-handoff inbox ${room.channel}`);
+  if (room.routing?.length) {
+    lines.push('', 'Latest model runs:');
+    for (const r of room.routing.slice(-5)) {
+      lines.push(
+        `  ${date(r.time)} ${r.kind} #${r.id} ${r.identity} (${r.agent}) ${r.model ? `on ${r.model}${r.tier ? ` (tier ${r.tier})` : ''}` : 'on its default model'}${r.fellBackFrom ? `, after ${r.fellBackFrom} was not available` : ''}: ${r.outcome}`,
+      );
+    }
+  }
   return lines.join('\n');
 }

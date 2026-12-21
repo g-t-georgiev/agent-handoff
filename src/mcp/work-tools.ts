@@ -13,15 +13,22 @@
 // The hub never learns how or where the worker runs the agent: that stays in
 // the worker's own runner.json. The worker decides read-only or write from
 // each item's trust; the hub only says how far the work is trusted.
+//
+// Model routing (core/team/route.ts) is the hub's: team configurations and the
+// hub policy live here. A worker that names its agent (claude, codex, gemini)
+// gets each item's route: the model to start, its fallbacks, or why the item is
+// refused. post_result reports which alias ran, and the hub logs it.
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Environment } from '../core/env.ts';
 import { checkChannel, Exchange, ExchangeError } from '../core/exchange/exchange.ts';
-import { Identities, mayUse } from '../core/exchange/identities.ts';
+import { Identities, mayUse, RUN_AGENTS, type RunAgent } from '../core/exchange/identities.ts';
 import { TaskBoard } from '../core/exchange/tasks.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
 import { reportWork, workFor, type WorkItem } from '../core/exchange/work.ts';
+import { loadTeams } from '../core/team/brief.ts';
+import { logRouting, routeWork, type RouteDecision } from '../core/team/route.ts';
 
 /** The longest wait_for_work holds a request (the server's idle limit is 60 s). */
 export const MAX_WAIT_SECONDS = 50;
@@ -51,11 +58,12 @@ const shown = (item: WorkItem) => ({
   summary: item.summary,
   ...(item.message ? { text: item.message.text } : {}),
   ...(item.task?.text ? { text: item.task.text } : {}),
+  ...(item.task?.tier ? { tier: item.task.tier } : {}),
 });
 
 export interface WorkList {
   identity: string;
-  items: ReturnType<typeof shown>[];
+  items: Array<ReturnType<typeof shown> & { route?: RouteDecision }>;
 }
 
 export function registerWorkTools(
@@ -67,7 +75,7 @@ export function registerWorkTools(
   const identities = new Identities(env);
   const board = new TaskBoard(exchange);
   const me = caller.identity;
-  const list = async (channel?: string): Promise<WorkList> => {
+  const list = async (channel?: string, agent?: RunAgent): Promise<WorkList> => {
     const trust = await identities.trustByName();
     const items = await workFor(
       exchange,
@@ -75,12 +83,71 @@ export function registerWorkTools(
       trust,
       channel ? [channel] : undefined,
     );
-    return { identity: me, items: items.map(shown) };
+    if (!agent) return { identity: me, items: items.map(shown) };
+    // An invalid hub policy refuses tiered work rather than guessing a model.
+    const teams = await loadTeams(env).catch((error: Error) => error);
+    return {
+      identity: me,
+      items: items.map((item) => {
+        const tier = item.task?.tier;
+        const route: RouteDecision =
+          teams instanceof Error
+            ? tier
+              ? { refused: teams.message }
+              : { route: { fallbacks: [] } }
+            : routeWork(teams, { identity: me, agent, channel: item.channel, ...(tier ? { tier } : {}) });
+        return { ...shown(item), route };
+      }),
+    };
   };
+  const agentArg = z
+    .enum(RUN_AGENTS)
+    .optional()
+    .describe('The CLI agent the worker runs (claude, codex, gemini); each item then says which model to start');
   const allowed = (name: string) => {
     const channel = checkChannel(name);
     if (!mayUse(caller, channel)) throw new ExchangeError(`No access to channel ${name}.`);
     return channel;
+  };
+  /**
+   * Logs a worker's run in the channel's routing log. The tier and model come from the
+   * hub's own records (the task, the policy); only the alias the worker ended on, and
+   * how many it tried, come from the worker, and an alias outside the route's chain is
+   * not logged as a model.
+   */
+  const logRemoteRun = async (run: {
+    channel: string;
+    kind: 'message' | 'task';
+    id: number;
+    agent: string;
+    exitCode: number;
+    alias?: string;
+    attempts?: number;
+  }) => {
+    if (!(RUN_AGENTS as readonly string[]).includes(run.agent)) return;
+    const agent = run.agent as RunAgent;
+    const tier = run.kind === 'task' ? (await board.get(run.channel, run.id)).tier : undefined;
+    const teams = await loadTeams(env).catch(() => undefined);
+    const decided = teams
+      ? routeWork(teams, { identity: me, agent, channel: run.channel, ...(tier ? { tier } : {}) })
+      : undefined;
+    const route = decided && 'route' in decided ? decided.route : undefined;
+    const chain = route?.choice ? [route.choice, ...route.fallbacks] : [];
+    const used = chain.find((c) => c.alias === run.alias);
+    await logRouting(exchange, run.channel, {
+      kind: run.kind,
+      id: run.id,
+      identity: me,
+      agent,
+      ...(route?.project ? { project: route.project } : {}),
+      ...(route?.member ? { member: route.member } : {}),
+      ...(tier ? { tier } : {}),
+      ...(used ? { alias: used.alias, model: used.model } : {}),
+      ...(used && route?.choice && used.alias !== route.choice.alias ? { fellBackFrom: route.choice.alias } : {}),
+      attempts: run.attempts ?? 1,
+      exitCode: run.exitCode,
+      outcome: run.exitCode === 0 ? 'done' : 'failed',
+    });
   };
   const kind = z.enum(['message', 'task']).describe('message or task, as list_my_work gives it');
   const id = z.number().int().positive().describe('Message or task id, as list_my_work gives it');
@@ -90,10 +157,11 @@ export function registerWorkTools(
     {
       title: 'List my work',
       description: `Work for ${me}: messages addressed to it that it has not taken, and tasks meant for it that nobody has claimed. Each item says how far it is trusted (trust: owner or peer, or none).`,
-      inputSchema: { channel: z.string().optional().describe('Only this channel') },
+      inputSchema: { channel: z.string().optional().describe('Only this channel'), agent: agentArg },
       annotations: { readOnlyHint: true },
     },
-    ({ channel }) => guard(async () => text(await list(channel === undefined ? undefined : allowed(channel)))),
+    ({ channel, agent }) =>
+      guard(async () => text(await list(channel === undefined ? undefined : allowed(channel), agent))),
   );
 
   server.registerTool(
@@ -131,10 +199,12 @@ export function registerWorkTools(
         output: z.string().max(200_000).describe('What the agent printed'),
         exitCode: z.number().int().default(0).describe('The agent exit code; not 0 marks the work failed'),
         agent: z.string().max(40).default('agent').describe('Which agent ran it, e.g. codex'),
+        alias: z.string().max(80).optional().describe("The model alias that ran, from the item's route"),
+        attempts: z.number().int().min(1).max(10).optional().describe('How many models were tried, fallbacks included'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
-    ({ channel, kind: what, id: which, output, exitCode, agent }) =>
+    ({ channel, kind: what, id: which, output, exitCode, agent, alias, attempts }) =>
       guard(async () => {
         const name = allowed(channel);
         let from: string;
@@ -161,6 +231,7 @@ export function registerWorkTools(
           output,
           address,
         );
+        await logRemoteRun({ channel: name, kind: what, id: which, agent, exitCode, alias, attempts }).catch(() => {});
         return text(outcome);
       }),
   );
@@ -178,12 +249,13 @@ export function registerWorkTools(
           .max(MAX_WAIT_SECONDS)
           .default(MAX_WAIT_SECONDS)
           .describe('How long to wait at most'),
+        agent: agentArg,
       },
       annotations: { readOnlyHint: true },
     },
-    ({ seconds }, extra) =>
+    ({ seconds, agent }, extra) =>
       guard(async () => {
-        const now = await list();
+        const now = await list(undefined, agent);
         if (now.items.length) return text(now);
         await new Promise<void>((resolve) => {
           const done = () => {
@@ -202,7 +274,7 @@ export function registerWorkTools(
           });
           extra.signal.addEventListener('abort', done);
         });
-        return text(await list());
+        return text(await list(undefined, agent));
       }),
   );
 }

@@ -140,11 +140,11 @@ export function runCapture(
   shell: boolean,
   input: string,
   options: RunOptions = {},
-): Promise<{ exitCode: number; stdout: string }> {
+): Promise<{ exitCode: number; stdout: string; stderr?: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
-      stdio: ['pipe', 'pipe', 'inherit'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       shell,
       windowsHide: true,
       ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
@@ -160,7 +160,14 @@ export function runCapture(
     child.on('error', (error) =>
       reject(new NotFoundError(`Could not start ${command}: ${error.message}. Is it installed and signed in?`)),
     );
-    child.on('close', (code) => resolve({ exitCode: code ?? 1, stdout }));
+    // stderr still reaches the terminal; its tail is kept only to tell a missing model from other failures.
+    let stderr = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      process.stderr.write(chunk);
+      stderr = (stderr + chunk).slice(-4000);
+    });
+    child.on('close', (code) => resolve({ exitCode: code ?? 1, stdout, stderr }));
   });
 }
 

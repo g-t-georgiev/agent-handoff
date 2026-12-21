@@ -8,7 +8,8 @@ import { TaskBoard } from '../../core/exchange/tasks.ts';
 import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import { createHttpMcpHandler } from '../../mcp/http.ts';
 import { parseTeam } from '../../core/team/check.ts';
-import { TeamStore } from '../../core/team/store.ts';
+import { readRouting } from '../../core/team/route.ts';
+import { policyFile, TeamStore } from '../../core/team/store.ts';
 import type { RunOptions } from './handover-request.ts';
 import { connectHub, hubEndpoint, hubRunnerCommand, readWorkerConfig, runnerConfigCommand } from './hub-runner.ts';
 
@@ -215,5 +216,42 @@ describe('runner for a remote hub', () => {
     await hubRunnerCommand(workerEnv, { key, apply: true }, fakeRun(), connect);
     expect(calls[0]!.input.startsWith('# Brief: Worker on game')).toBe(true);
     expect(calls[0]!.input).toContain('Why does the lap timer drift?');
+  });
+
+  it('starts the model the hub routes to, and the hub logs which one ran', async () => {
+    await fs.mkdir(hubEnv.dataDir, { recursive: true });
+    await fs.writeFile(
+      policyFile(hubEnv),
+      JSON.stringify({
+        version: 1,
+        models: {
+          'claude-medium': { vendor: 'claude', id: 'claude-sonnet-5-5' },
+          'claude-large': { vendor: 'claude', id: 'claude-opus-5-5', fallback: 'claude-medium' },
+          'gpt-small': { vendor: 'openai', id: 'gpt-5.5-mini' },
+          'gpt-large': { vendor: 'openai', id: 'gpt-5.5', effort: 'high' },
+        },
+      }),
+    );
+    await new TeamStore(hubEnv).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        tiers: { light: { openai: 'gpt-small' }, heavy: { claude: 'claude-large', openai: 'gpt-large' } },
+        members: { Worker: { identity: 'Codex', tiers: ['heavy'] } },
+      }).config!,
+      { hash: 'h' },
+    );
+    await runnerConfigCommand(workerEnv, { hub: HUB, run: 'codex', cwd: repo });
+    await board.post('game', { name: 'user' }, { title: 'Plan the netcode', to: 'Codex', tier: 'heavy' });
+    await board.post('game', { name: 'user' }, { title: 'Fix a typo', to: 'Codex', tier: 'light' });
+    const result = await hubRunnerCommand(workerEnv, { key, apply: true }, fakeRun(), connect);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args.slice(0, 5)).toEqual(['exec', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort="high"']);
+    expect(result.skipped[0]!.why).toMatch(/not routed: Worker may not run light tasks/);
+    // The worker holds no team configuration: the routing log is on the hub, with the model from hub policy.
+    expect(await readRouting(ex, 'game')).toMatchObject([
+      { kind: 'task', id: 1, identity: 'Codex', tier: 'heavy', alias: 'gpt-large', model: 'gpt-5.5', attempts: 1 },
+    ]);
   });
 });

@@ -256,6 +256,8 @@ Commands:
   task post <channel> <title>       Post a task
       --to <agent>         Meant for that agent (anyone may claim it otherwise)
       --text <text>        Details
+      --tier <name>        Its tier (light, standard, heavy...): the runner starts the model the team
+                           configuration names for it, and refuses members not allowed that tier
   task claim <channel> <id>         Take a task yourself
   task done <channel> <id>          Mark a task completed
       --note <text>        A short note
@@ -413,6 +415,7 @@ async function main(argv: string[]): Promise<number> {
         repo: { type: 'string' },
         goal: { type: 'string' },
         force: { type: 'boolean' },
+        tier: { type: 'string' },
         tailscale: { type: 'boolean', default: false },
         via: { type: 'string' },
         channel: { type: 'string' },
@@ -1043,6 +1046,7 @@ async function main(argv: string[]): Promise<number> {
           ...(values.state ? { state: values.state } : {}),
           ...(values.to ? { to: values.to } : {}),
           ...(values.text !== undefined ? { text: values.text } : {}),
+          ...(values.tier ? { tier: values.tier } : {}),
           ...(values.note !== undefined ? { note: values.note } : {}),
           ...(values.result?.length ? { results: values.result } : {}),
         });

@@ -12,6 +12,7 @@ import {
   type Participant,
   type TaskState,
   type TeamRoom as Room,
+  type RoutingEntry,
 } from './api.ts';
 
 /** How often an open room refreshes while the page is visible. */
@@ -280,6 +281,7 @@ function TaskCard({ task, onOpen }: { task: ExchangeTask; onOpen: () => void }) 
               {task.verified ? 'remote, verified' : 'remote'}
             </span>
           ) : null}
+          {task.tier ? <span className="tier-pill">{task.tier}</span> : null}
           {task.files.length ? <span className="meta">{task.files.length} file(s)</span> : null}
           <span className="meta right">{ago(task.updated)}</span>
         </span>
@@ -288,9 +290,15 @@ function TaskCard({ task, onOpen }: { task: ExchangeTask; onOpen: () => void }) 
   );
 }
 
-function NewTask(props: { channel: string; participants: Participant[]; onDone: (task?: ExchangeTask) => void }) {
+function NewTask(props: {
+  channel: string;
+  participants: Participant[];
+  tiers: string[];
+  onDone: (task?: ExchangeTask) => void;
+}) {
   const [title, setTitle] = useState('');
   const [to, setTo] = useState('');
+  const [tier, setTier] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -303,6 +311,7 @@ function NewTask(props: { channel: string; participants: Participant[]; onDone: 
       channel: props.channel,
       args: [title],
       ...(to ? { to } : {}),
+      ...(tier ? { tier } : {}),
       ...(text.trim() ? { text } : {}),
     }).then(
       (r) => props.onDone('task' in r ? r.task : undefined),
@@ -335,6 +344,19 @@ function NewTask(props: { channel: string; participants: Participant[]; onDone: 
             ))}
         </select>
       </label>
+      {props.tiers.length ? (
+        <label title="The model is chosen from the tier and the member's vendor; members not allowed the tier refuse it">
+          Tier{' '}
+          <select value={tier} onChange={(e) => setTier(e.target.value)}>
+            <option value="">None (the agent's default model)</option>
+            {props.tiers.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <textarea placeholder="Details (optional)" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
       {error ? <p className="error">{error}</p> : null}
       <div className="row-actions">
@@ -349,7 +371,13 @@ function NewTask(props: { channel: string; participants: Participant[]; onDone: 
   );
 }
 
-function Board(props: { room: Room; filter?: string; onOpen: (id: number) => void; onChanged: () => void }) {
+function Board(props: {
+  room: Room;
+  tiers: string[];
+  filter?: string;
+  onOpen: (id: number) => void;
+  onChanged: () => void;
+}) {
   const [adding, setAdding] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
   const matches = (t: ExchangeTask) =>
@@ -369,6 +397,7 @@ function Board(props: { room: Room; filter?: string; onOpen: (id: number) => voi
         <NewTask
           channel={props.room.channel}
           participants={props.room.participants}
+          tiers={props.tiers}
           onDone={(task) => {
             setAdding(false);
             if (task) {
@@ -399,6 +428,33 @@ function Board(props: { room: Room; filter?: string; onOpen: (id: number) => voi
           })}
       </div>
     </section>
+  );
+}
+
+/** Which model ran a task, per the channel's routing log. */
+function ModelRuns({ runs }: { runs: RoutingEntry[] }) {
+  if (!runs.length) return null;
+  return (
+    <>
+      <h4>Model runs</h4>
+      <ul className="model-runs">
+        {runs.map((r) => (
+          <li key={r.time}>
+            <span className={`state-pill ${r.outcome === 'done' ? 'completed' : 'failed'}`}>{r.outcome}</span>{' '}
+            <strong>{displayName(r.identity)}</strong> ({r.agent}){' '}
+            {r.model ? (
+              <>
+                on <code>{r.model}</code> <span className="meta">({r.alias})</span>
+              </>
+            ) : (
+              <span className="meta">on its default model</span>
+            )}
+            {r.fellBackFrom ? <span className="meta"> · after {r.fellBackFrom} was not available</span> : null}{' '}
+            <span className="meta">{time(r.time)}</span>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -450,9 +506,11 @@ function TaskDrawer(props: { room: Room; task: ExchangeTask; onClose: () => void
         {task.to ? ` · for ${displayName(task.to)}` : ' · for anyone'}
         {task.owner ? ` · taken by ${displayName(task.owner)}` : ''}
         {task.remote ? ' · from a remote agent' : ''}
+        {task.tier ? ` · tier ${task.tier}` : ''}
       </p>
       {task.text ? <p className="task-text">{task.text}</p> : null}
 
+      <ModelRuns runs={(props.room.routing ?? []).filter((r) => r.kind === 'task' && r.id === task.id)} />
       <h4>History</h4>
       <ol className="history">
         {task.history.map((e, i) => (
@@ -762,7 +820,13 @@ export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?
           onFilter={setFilter}
           onOpenTask={setOpenId}
         />
-        <Board room={room} filter={filter} onOpen={setOpenId} onChanged={() => void load()} />
+        <Board
+          room={room}
+          tiers={[...new Set(teams.flatMap((t) => Object.keys((t.effective ?? t.config).tiers)))]}
+          filter={filter}
+          onOpen={setOpenId}
+          onChanged={() => void load()}
+        />
         <Chat room={room} onSent={() => void load()} />
       </div>
       {open ? (

@@ -240,16 +240,23 @@ export function registerExchangeTools(
         title: z.string().describe('What to do, in one line'),
         text: z.string().optional().describe('Details; put long material in a file'),
         to: z.string().optional().describe('The agent it is meant for; anyone may claim it if left out'),
+        tier: z
+          .string()
+          .optional()
+          .describe(
+            'On a team project: the tier (light, standard, heavy...) that fits the work. The model is chosen from it; pick the lowest tier that can do it.',
+          ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ channel: name, title, text, to }) =>
+    ({ channel: name, title, text, to, tier }) =>
       guard(async () =>
         json(
           await board.post(allowed(name), actor(), {
             title,
             ...(text !== undefined ? { text } : {}),
             ...(to !== undefined ? { to } : {}),
+            ...(tier !== undefined ? { tier } : {}),
           }),
         ),
       ),

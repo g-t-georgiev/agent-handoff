@@ -1133,6 +1133,23 @@ label.inline {
   font-size: 13px;
 }
 
+.tier-pill {
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.model-runs {
+  margin: 0 0 8px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.model-runs li {
+  margin: 2px 0;
+}
+
 .brief {
   margin: 4px 0 10px;
   padding: 8px;

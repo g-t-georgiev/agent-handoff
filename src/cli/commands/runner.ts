@@ -18,7 +18,15 @@
 //   4. Everything an agent prints is redacted before it reaches the exchange.
 //   5. At most `max` agents per round, one at a time, each with a time limit.
 
-import { briefsFor, briefText } from '../../core/team/brief.ts';
+import { briefsFor, briefText, loadTeams } from '../../core/team/brief.ts';
+import {
+  logRouting,
+  modelUnavailable,
+  routeWork,
+  withModel,
+  type ModelChoice,
+  type RouteDecision,
+} from '../../core/team/route.ts';
 import { Exchange, type ExchangeMessage } from '../../core/exchange/exchange.ts';
 import {
   AGENT_ENV,
@@ -60,12 +68,28 @@ export interface RunnerJob {
   trust?: Trust;
   /** Whether the agent may edit files in cwd. */
   write: boolean;
+  /** The model routing chose from the task's tier (docs/TEAM_ORCHESTRATION.md, phase 4). */
+  routing?: JobRouting;
   /** The message text, or the task title. */
   summary: string;
   command: string;
   args: string[];
   /** Filled in when applied. */
   outcome?: { exitCode: number; posted: string; file?: string };
+}
+
+/** What routing decided for a job, and (once run) which model ran. */
+export interface JobRouting {
+  project?: string;
+  member?: string;
+  tier?: string;
+  /** The model it starts on; absent: the CLI's default. */
+  choice?: ModelChoice;
+  fallbacks: ModelChoice[];
+  note?: string;
+  /** Once run: the alias first chosen, when a fallback ran instead. */
+  fellBackFrom?: string;
+  attempts?: number;
 }
 
 export interface RunnerSkip {
@@ -135,6 +159,7 @@ export function decideJob(
   identity: string,
   run: RunConfig,
   item: WorkItem,
+  routing?: RouteDecision,
 ): (RunnerJob & { message?: ExchangeMessage; task?: ExchangeTask }) | RunnerSkip {
   if (item.remote && !item.trust && !run.remote) {
     return {
@@ -145,8 +170,13 @@ export function decideJob(
       why: `from ${item.from}, a remote agent; ${identity} takes local and trusted work only (identity run ${identity} ... --from-remote, or identity trust ${item.from} peer, changes that)`,
     };
   }
+  if (routing && 'refused' in routing) {
+    // Over the line: refused with the reason, never run on another tier.
+    return { identity, channel: item.channel, kind: item.kind, id: item.id, why: `not routed: ${routing.refused}` };
+  }
   const write = run.write && item.trust !== undefined;
-  const spec = write ? WRITE_AGENTS[run.agent] : REQUEST_AGENTS[run.agent];
+  const spec = agentSpec(run.agent, write);
+  const route = routing?.route;
   return {
     identity,
     agent: run.agent,
@@ -161,9 +191,66 @@ export function decideJob(
     write,
     summary: item.summary.length > 200 ? `${item.summary.slice(0, 200)}...` : item.summary,
     command: spec.command,
-    args: [...spec.args],
+    args: withModel(run.agent, spec.args, route?.choice),
+    ...(route && (route.choice || route.note) ? { routing: { ...route } } : {}),
     ...(item.message ? { message: item.message } : {}),
     ...(item.task ? { task: item.task } : {}),
+  };
+}
+
+/** How an agent is started: with write access in its folder, or read-only. */
+export function agentSpec(agent: RunAgent, write: boolean): { command: string; args: readonly string[] } {
+  return write ? WRITE_AGENTS[agent] : REQUEST_AGENTS[agent];
+}
+
+/**
+ * Runs a job's agent on its routed model and, when the output says that model is not
+ * available to the account, once more on each fallback in turn. Returns what ran.
+ */
+export async function runRouted(
+  job: RunnerJob,
+  prompt: string,
+  start: (args: string[]) => Promise<{ exitCode: number; stdout: string; stderr?: string }>,
+): Promise<{ exitCode: number; stdout: string; routing?: JobRouting }> {
+  const routing = job.routing;
+  let result = await start(job.args);
+  if (!routing?.choice) return { ...result, ...(routing ? { routing } : {}) };
+  const base = agentSpec(job.agent, job.write).args;
+  let used = routing.choice;
+  let attempts = 1;
+  for (const fallback of routing.fallbacks) {
+    if (result.exitCode === 0 || !modelUnavailable(`${result.stdout}\n${result.stderr ?? ''}`)) break;
+    used = fallback;
+    attempts += 1;
+    result = await start(withModel(job.agent, base, fallback));
+  }
+  return {
+    exitCode: result.exitCode,
+    stdout: result.stdout,
+    routing: {
+      ...routing,
+      choice: used,
+      attempts,
+      ...(used.alias !== routing.choice.alias ? { fellBackFrom: routing.choice.alias } : {}),
+    },
+  };
+}
+
+/** Routing details for the channel's routing log. */
+export function routingEntry(job: RunnerJob, routing: JobRouting | undefined, exitCode: number) {
+  return {
+    kind: job.kind,
+    id: job.id,
+    identity: job.identity,
+    agent: job.agent,
+    ...(routing?.project ? { project: routing.project } : {}),
+    ...(routing?.member ? { member: routing.member } : {}),
+    ...(routing?.tier ? { tier: routing.tier } : {}),
+    ...(routing?.choice ? { alias: routing.choice.alias, model: routing.choice.model } : {}),
+    ...(routing?.fellBackFrom ? { fellBackFrom: routing.fellBackFrom } : {}),
+    attempts: routing?.attempts ?? 1,
+    exitCode,
+    outcome: exitCode === 0 ? ('done' as const) : ('failed' as const),
   };
 }
 
@@ -184,9 +271,16 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
 
   const jobs: Array<RunnerJob & { message?: ExchangeMessage; task?: ExchangeTask }> = [];
   const skipped: RunnerSkip[] = [];
+  // Team configurations for routing; an invalid hub policy refuses tiered tasks rather than guessing.
+  const teams = await loadTeams(env).catch((error: Error) => error);
+  const routeOf = (identity: string, agent: RunAgent, item: WorkItem): RouteDecision | undefined => {
+    const tier = item.task?.tier;
+    if (teams instanceof Error) return tier ? { refused: teams.message } : undefined;
+    return routeWork(teams, { identity, agent, channel: item.channel, ...(tier ? { tier } : {}) });
+  };
   for (const identity of identities) {
     for (const item of await workFor(exchange, identity, trust, input.channels)) {
-      const decided = decideJob(identity.name, identity.run, item);
+      const decided = decideJob(identity.name, identity.run, item, routeOf(identity.name, identity.run.agent, item));
       if ('why' in decided) skipped.push(decided);
       else jobs.push(decided);
     }
@@ -240,14 +334,15 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
       ...(job.task ? { task: job.task } : {}),
       ...(brief ? { brief } : {}),
     });
-    const { exitCode, stdout } = await run(
-      job.command,
-      job.args,
-      job.cwd,
-      process.platform === 'win32' && job.agent !== 'claude',
-      prompt,
-      { env: { [AGENT_ENV]: job.identity }, timeoutMs: minutes * 60_000 },
-    ).catch((error: Error) => ({ exitCode: -1, stdout: error.message }));
+    const ran = await runRouted(job, prompt, (args) =>
+      run(job.command, args, job.cwd, process.platform === 'win32' && job.agent !== 'claude', prompt, {
+        env: { [AGENT_ENV]: job.identity },
+        timeoutMs: minutes * 60_000,
+      }).catch((error: Error) => ({ exitCode: -1, stdout: error.message })),
+    );
+    const { exitCode, stdout } = ran;
+    if (ran.routing) result.routing = ran.routing;
+    await logRouting(exchange, job.channel, routingEntry(job, ran.routing, exitCode)).catch(() => {});
     // A reply addressed to another agent the runner wakes would wake it in turn, and the two could
     // answer each other forever; such replies point at the message (replyTo) without a `to`.
     const address = !identities.some((i) => same(job.from, i.name));
