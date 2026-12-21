@@ -31,6 +31,7 @@
 //   GET  /api/teams                  applied team configurations                     (team show)
 //   GET  /api/teams?channel=<name>   the configurations of the teams in a channel    (team show --channel)
 //   GET  /api/teams/<project>        one, checked against today's policy             (team show <project>)
+//   POST /api/teams        body: TeamInput with action check, init, save or apply (team check|init|save|apply)
 //   GET  /api/hub-policy             the hub policy (hub.json) and its problems     (hub policy)
 //   POST /api/hub-policy   body: { action: 'init' }                 (hub policy init)
 //   GET  /api/runner-config          this computer's runner settings for a hub, and whether a key is set
@@ -85,7 +86,7 @@ import { identityCommand, type IdentityInput } from '../cli/commands/identities.
 import { roomCommand } from '../cli/commands/room.ts';
 import { runnerCommand } from '../cli/commands/runner.ts';
 import { hubPolicyCommand } from '../cli/commands/hub-policy.ts';
-import { teamCommand } from '../cli/commands/team.ts';
+import { teamCommand, type TeamInput } from '../cli/commands/team.ts';
 import { hubRunnerCommand, KEY_ENV, runnerConfigCommand, type RunnerConfigInput } from '../cli/commands/hub-runner.ts';
 import { signInsCommand } from '../cli/commands/sign-ins.ts';
 import { taskCommand, type TaskInput } from '../cli/commands/tasks.ts';
@@ -266,6 +267,13 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       if (request.method === 'GET' && route === 'teams') {
         const channel = url.searchParams.get('channel');
         return json(await teamCommand(env, { action: 'show', ...(channel ? { channel } : {}) }));
+      }
+      if (request.method === 'POST' && route === 'teams') {
+        const body = await readJson<TeamInput>(request);
+        if (!['check', 'init', 'save', 'apply'].includes(body.action ?? '')) {
+          return json({ error: 'action is check, init, save or apply.' }, 400);
+        }
+        return json(await teamCommand(env, body));
       }
       if (request.method === 'GET' && route.startsWith('teams/')) {
         return json(

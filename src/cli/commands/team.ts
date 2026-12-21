@@ -17,12 +17,21 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { checkChannel, ExchangeError } from '../../core/exchange/exchange.ts';
-import { Identities } from '../../core/exchange/identities.ts';
+import { checkChannel, Exchange, ExchangeError } from '../../core/exchange/exchange.ts';
+import { Identities, USER_NAME, type IdentityView } from '../../core/exchange/identities.ts';
 import type { Environment } from '../../core/index.ts';
-import { checkTeam, checkTeamText, DEFAULT_POLICY, TeamError, type ConfigNote } from '../../core/team/check.ts';
+import {
+  aliasAllowed,
+  checkTeam,
+  checkTeamText,
+  DEFAULT_POLICY,
+  parseJson,
+  parseTeam,
+  TeamError,
+  type ConfigNote,
+} from '../../core/team/check.ts';
 import { diffConfig, type ConfigChange } from '../../core/team/diff.ts';
-import type { TeamConfig } from '../../core/team/schema.ts';
+import type { HubPolicy, TeamConfig } from '../../core/team/schema.ts';
 import {
   hashText,
   loadPolicy,
@@ -35,6 +44,9 @@ import { UsageError } from './errors.ts';
 
 export const TEAM_USAGE = [
   'Use:',
+  '  agent-handoff team init [file] --project <name> --channel <a,b> [--apply] [--force]',
+  '                                              A starter team.json from this hub (written with --apply)',
+  '  agent-handoff team save <file> < team.json  Write a team.json from standard input (checked first)',
   '  agent-handoff team check <file>             Check a team configuration against this hub',
   '  agent-handoff team apply <file> [--apply]   Preview, or store it as the active configuration',
   '  agent-handoff team show [project]           Applied configurations, or one of them',
@@ -46,7 +58,7 @@ export interface TeamInput {
   action?: string;
   /** The configuration file (check, apply, diff). */
   file?: string;
-  /** The project (show, diff). */
+  /** The project (show, diff, init). */
   project?: string;
   /** apply: store it, not just preview. */
   apply?: boolean;
@@ -54,15 +66,46 @@ export interface TeamInput {
   repo?: string;
   /** show: only the configurations whose channels include this one, in full (for its team room). */
   channel?: string;
+  /** check and save: the configuration text, instead of reading the file. */
+  text?: string;
+  /** init: the channels (default: the project name). */
+  channels?: string[];
+  /** init and save: replace an existing file. */
+  force?: boolean;
+  /** apply: a first message for the team, posted to the lead after the configuration is applied. */
+  goal?: string;
 }
 
 export interface TeamCheckResult {
   action: 'check';
-  file: string;
+  /** The file checked; absent when text was given. */
+  file?: string;
   project?: string;
   ok: boolean;
   notes: ConfigNote[];
   effective?: TeamConfig;
+  /** The version active on this hub, and what applying this would change. */
+  current?: number;
+  changes?: ConfigChange[];
+}
+
+export interface TeamInitResult {
+  action: 'init';
+  file: string;
+  /** The starter, as it is (or would be) written. */
+  text: string;
+  written: boolean;
+  /** The starter checked against this hub. */
+  ok: boolean;
+  notes: ConfigNote[];
+}
+
+export interface TeamSaveResult {
+  action: 'save';
+  file: string;
+  written: true;
+  /** A file was there and was replaced. */
+  replaced: boolean;
 }
 
 export interface TeamApplyResult {
@@ -81,6 +124,8 @@ export interface TeamApplyResult {
   version?: number;
   /** Rules files read from the repository, with their size. */
   files: Array<{ name: string; chars: number }>;
+  /** The id of the goal message posted after applying. */
+  posted?: number;
 }
 
 /**
@@ -113,7 +158,82 @@ export interface TeamDiffResult {
   changes: ConfigChange[];
 }
 
-export type TeamResult = TeamCheckResult | TeamApplyResult | TeamShowResult | TeamDiffResult;
+export type TeamResult =
+  | TeamCheckResult
+  | TeamApplyResult
+  | TeamShowResult
+  | TeamDiffResult
+  | TeamInitResult
+  | TeamSaveResult;
+
+/** The rule files a starter includes when the repository has them. */
+export const RULE_FILES = ['AGENTS.md', 'CONTRIBUTING.md', 'CLAUDE.md'] as const;
+
+/**
+ * Where a team configuration may be written: a file named team.json in a folder named
+ * .agent-handoff. The app can ask the server to write one, so nothing else is allowed.
+ */
+export function checkConfigPath(fileArg: string): string {
+  const file = path.resolve(fileArg);
+  if (path.basename(file) !== 'team.json' || path.basename(path.dirname(file)) !== '.agent-handoff') {
+    throw new UsageError(
+      `A team configuration is written only as .agent-handoff/team.json in a project folder, not ${file}.`,
+    );
+  }
+  return file;
+}
+
+const SIZE_ALIAS: Array<[string, RegExp]> = [
+  ['light', /(small|mini|lite|light|haiku|flash)/],
+  ['standard', /(medium|standard|sonnet)/],
+  ['heavy', /(large|max|heavy|opus|pro)/],
+];
+
+/**
+ * A starter configuration for a project on this hub: its identities that can reach the
+ * project's channels as members, tiers from the hub's aliases, the rule files the
+ * repository has. A draft to edit, not a decision: everyone starts as a worker.
+ */
+export function starterTeam(input: {
+  project: string;
+  channels: string[];
+  identities: IdentityView[];
+  policy: HubPolicy;
+  ruleFiles: string[];
+}): Record<string, unknown> {
+  const reach = (i: IdentityView) => i.channels.includes('*') || input.channels.some((c) => i.channels.includes(c));
+  const members: Record<string, unknown> = {};
+  for (const i of input.identities.filter(reach)) {
+    const connector = i.clients.length > 0 && !i.run;
+    members[i.name] = {
+      identity: i.name,
+      kind: connector ? 'connector' : 'cli',
+      role: 'worker',
+      ...(!connector && i.run?.write ? { write: true } : {}),
+    };
+  }
+  if (!Object.keys(members).length) {
+    members.Lead = { identity: 'Lead', kind: 'connector', role: 'coordinator' };
+  }
+  const tiers: Record<string, Record<string, string>> = {};
+  for (const [alias, model] of Object.entries(input.policy.models)) {
+    if (!aliasAllowed(input.policy, alias)) continue;
+    const tier = SIZE_ALIAS.find(([, re]) => re.test(alias) || re.test(model.id))?.[0] ?? 'standard';
+    tiers[tier] ??= {};
+    tiers[tier]![model.vendor] ??= alias;
+  }
+  const daily = input.policy.ceilings.daily;
+  return {
+    $schema: 'https://github.com/g-t-georgiev/agent-handoff/schema/team.schema.json',
+    version: 1,
+    project: input.project,
+    channels: input.channels,
+    rules: { all: [], files: input.ruleFiles },
+    tiers,
+    ...(daily ? { budget: { daily } } : {}),
+    members,
+  };
+}
 
 async function readText(file: string): Promise<string> {
   try {
@@ -121,6 +241,15 @@ async function readText(file: string): Promise<string> {
   } catch {
     throw new UsageError(`Cannot read ${file}.`);
   }
+}
+
+/** Writes a team.json, making .agent-handoff/; refuses to replace one unless forced. True when it replaced one. */
+async function writeConfig(file: string, text: string, force?: boolean): Promise<boolean> {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const existed = Boolean(await fs.stat(file).catch(() => undefined));
+  if (existed && !force) throw new UsageError(`${file} exists already; edit it, or replace it with --force.`);
+  await fs.writeFile(file, text);
+  return existed;
 }
 
 /** The repository of a configuration file: the folder holding .agent-handoff/, else the file's folder. */
@@ -134,10 +263,10 @@ const viewOf = (applied: AppliedTeam): AppliedView => ({
   files: Object.entries(applied.files).map(([name, text]) => ({ name, chars: text.length })),
 });
 
-async function check(env: Environment, fileArg: string | undefined) {
-  if (!fileArg) throw new UsageError(TEAM_USAGE);
-  const file = path.resolve(fileArg);
-  const text = await readText(file);
+async function check(env: Environment, fileArg: string | undefined, given?: string) {
+  if (!fileArg && given === undefined) throw new UsageError(TEAM_USAGE);
+  const file = fileArg ? path.resolve(fileArg) : undefined;
+  const text = given ?? (await readText(file!));
   const policy = await loadPolicy(env).catch((error: Error) => {
     throw new UsageError(error.message);
   });
@@ -151,19 +280,56 @@ export async function teamCommand(env: Environment, input: TeamInput = {}): Prom
   try {
     switch (action) {
       case 'check': {
-        const { file, ok, notes, effective, config } = await check(env, input.file);
+        const { file, ok, notes, effective, config } = await check(env, input.file, input.text);
+        const current = config ? await store.get(config.project) : undefined;
         return {
           action,
-          file,
-          ...(config ? { project: config.project } : {}),
+          ...(file ? { file } : {}),
+          ...(config ? { project: config.project, changes: diffConfig(current?.config, config) } : {}),
+          ...(current ? { current: current.version } : {}),
           ok,
           notes,
           ...(effective ? { effective } : {}),
         };
       }
+      case 'init': {
+        const file = checkConfigPath(input.file ?? path.join('.agent-handoff', 'team.json'));
+        if (!input.project) throw new UsageError(TEAM_USAGE);
+        const project = input.project.trim().toLowerCase();
+        const channels = (input.channels?.length ? input.channels : [project]).map((c) => checkChannel(c));
+        const policy = await loadPolicy(env).catch((error: Error) => {
+          throw new UsageError(error.message);
+        });
+        const { identities } = await new Identities(env).list();
+        const repo = repoOf(file);
+        const ruleFiles: string[] = [];
+        for (const name of RULE_FILES) {
+          if ((await fs.stat(path.join(repo, name)).catch(() => undefined))?.isFile()) ruleFiles.push(name);
+        }
+        const text = `${JSON.stringify(starterTeam({ project, channels, identities, policy, ruleFiles }), null, 2)}\n`;
+        const checked = checkTeamText(text, policy, identities);
+        let written = false;
+        if (input.apply) {
+          await writeConfig(file, text, input.force);
+          written = true;
+        }
+        return { action, file, text, written, ok: checked.ok, notes: checked.notes };
+      }
+      case 'save': {
+        const file = checkConfigPath(input.file ?? '');
+        if (input.text === undefined) throw new UsageError(TEAM_USAGE);
+        const json = parseJson(input.text);
+        const parsed = json.notes.length ? json : parseTeam(json.value);
+        const first = parsed.notes[0];
+        if (first) throw new UsageError(`Not saved: ${first.path}: ${first.message}`);
+        const text = input.text.endsWith('\n') ? input.text : `${input.text}\n`;
+        const replaced = await writeConfig(file, text, input.force);
+        return { action, file, written: true, replaced };
+      }
       case 'apply': {
         const checked = await check(env, input.file);
-        const { file, config } = checked;
+        const file = checked.file!;
+        const { config } = checked;
         const notes = [...checked.notes];
         const files: Record<string, string> = {};
         if (config) {
@@ -198,7 +364,20 @@ export async function teamCommand(env: Environment, input: TeamInput = {}): Prom
         } satisfies Omit<TeamApplyResult, 'applied'>;
         if (!input.apply || !ok || unchanged || !config) return { ...base, applied: false };
         const applied = await store.apply(config, { hash, source: file, files });
-        return { ...base, applied: true, version: applied.version };
+        let posted: number | undefined;
+        const goal = input.goal?.trim();
+        if (goal) {
+          // The goal goes to the lead coordinator as its first decision, in the project's first channel.
+          const exchange = new Exchange(env);
+          const message = await exchange.post(
+            config.channels[0]!,
+            USER_NAME,
+            goal,
+            config.lead ? { to: config.members[config.lead]?.identity ?? config.lead } : {},
+          );
+          posted = message.id;
+        }
+        return { ...base, applied: true, version: applied.version, ...(posted !== undefined ? { posted } : {}) };
       }
       case 'show': {
         if (input.channel) {

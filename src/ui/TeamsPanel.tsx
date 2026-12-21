@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { createRoom, getRooms, type RoomSummary } from './api.ts';
+import { createRoom, getRooms, type AppliedView, type RoomSummary } from './api.ts';
 import { useExchangeEvents, usePolling } from './events.ts';
 import { TeamRoom } from './TeamRoom.tsx';
 import { TeamSetup, useSignIns } from './TeamSetup.tsx';
+import { TeamWizard } from './TeamWizard.tsx';
 
 const SETUP = '#setup';
+const NEW_TEAM = '#new-team';
+const SETTINGS = '#team-settings';
 
 /** The Teams tab: team rooms (one per exchange channel) on the left, the open room or setup on the right. */
 export function TeamsPanel() {
@@ -14,6 +17,8 @@ export function TeamsPanel() {
   const [selected, setSelected] = useState<string>();
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<AppliedView>();
+  const [back, setBack] = useState<string>();
 
   const load = () =>
     getRooms().then(
@@ -77,6 +82,14 @@ export function TeamsPanel() {
         ) : (
           <p>Loading…</p>
         )}
+        <button
+          type="button"
+          className={selected === NEW_TEAM ? 'project selected setup-link' : 'project setup-link'}
+          onClick={() => setSelected(NEW_TEAM)}
+        >
+          <span className="name">New team</span>
+          <span className="meta">A project with members, rules, tiers and review</span>
+        </button>
         <form className="room-create" onSubmit={create}>
           <input
             placeholder="New room, e.g. racing-game"
@@ -108,8 +121,32 @@ export function TeamsPanel() {
       </aside>
       {selected === SETUP ? (
         <TeamSetup onChanged={() => void load()} />
+      ) : selected === NEW_TEAM ? (
+        <TeamWizard
+          onDone={(channel) => {
+            void load();
+            setSelected(channel ?? rooms?.[0]?.channel ?? SETUP);
+          }}
+        />
+      ) : selected === SETTINGS && editing ? (
+        <TeamWizard
+          key={`${editing.project}:${editing.version}`}
+          editing={editing}
+          onDone={() => {
+            setEditing(undefined);
+            setSelected(back ?? SETUP);
+          }}
+        />
       ) : selected ? (
-        <TeamRoom key={selected} channel={selected} />
+        <TeamRoom
+          key={selected}
+          channel={selected}
+          onEditTeam={(team) => {
+            setEditing(team);
+            setBack(selected);
+            setSelected(SETTINGS);
+          }}
+        />
       ) : null}
     </main>
   );

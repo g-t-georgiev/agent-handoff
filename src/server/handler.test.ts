@@ -211,6 +211,23 @@ describe('team routes', () => {
       expect((await get('teams?channel=Bad%20Name')).status).toBe(400);
       expect((await get('teams/game')).body.team).toMatchObject({ project: 'game', files: [] });
       expect((await get('teams/none')).status).toBe(400);
+      const post = async (body: unknown) => {
+        const res = await local(
+          new Request('http://localhost/api/teams', { method: 'POST', body: JSON.stringify(body) }),
+        );
+        return { status: res!.status, body: (await res!.json()) as Record<string, any> };
+      };
+      expect((await post({ action: 'show' })).status).toBe(400);
+      const text = JSON.stringify({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        members: { A: { identity: 'A' } },
+      });
+      expect((await post({ action: 'check', text })).body).toMatchObject({ ok: true, current: 1, changes: [] });
+      expect((await post({ action: 'save', file: path.join(home, 'x.json'), text })).status).toBe(400);
+      const file = path.join(home, 'repo', '.agent-handoff', 'team.json');
+      expect((await post({ action: 'save', file, text })).body).toMatchObject({ written: true, replaced: false });
     } finally {
       await fs.rm(home, { recursive: true, force: true });
     }

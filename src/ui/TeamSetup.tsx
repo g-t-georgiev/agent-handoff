@@ -26,7 +26,7 @@ const platformKey = (): 'windows' | 'macos' | 'linux' => {
 };
 
 /** A button that asks once more before it acts. */
-function ConfirmButton(props: {
+export function ConfirmButton(props: {
   label: string;
   confirm: string;
   explain: string;
@@ -379,7 +379,7 @@ function HubWorker() {
 }
 
 /** A new key, shown once with a copy button. */
-function KeyOnce({ name, value, onDone }: { name: string; value: string; onDone: () => void }) {
+export function KeyOnce({ name, value, onDone }: { name: string; value: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="key-once" role="alert">

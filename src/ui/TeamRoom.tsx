@@ -115,7 +115,15 @@ function membersOf(teams: AppliedView[]): MemberOf {
  * the team as which member, with what role and tiers. Changed only by the hub's
  * operator with team apply.
  */
-function TeamConfigPanel({ teams, participants }: { teams: AppliedView[]; participants: Participant[] }) {
+function TeamConfigPanel({
+  teams,
+  participants,
+  onEdit,
+}: {
+  teams: AppliedView[];
+  participants: Participant[];
+  onEdit?: (team: AppliedView) => void;
+}) {
   if (!teams.length) {
     return (
       <details className="team-config">
@@ -153,6 +161,11 @@ function TeamConfigPanel({ teams, participants }: { teams: AppliedView[]; partic
               </li>
             ))}
           </ul>
+          {onEdit ? (
+            <button type="button" className="link" onClick={() => onEdit(t)}>
+              Team settings
+            </button>
+          ) : null}
           {t.config.rules.all.length || t.files.length ? (
             <p className="meta">
               {t.config.rules.all.length} rule(s)
@@ -168,6 +181,7 @@ function TeamConfigPanel({ teams, participants }: { teams: AppliedView[]; partic
 function Roster(props: {
   participants: Participant[];
   teams: AppliedView[];
+  onEditTeam?: (team: AppliedView) => void;
   filter?: string;
   onFilter: (name?: string) => void;
   onOpenTask: (id: number) => void;
@@ -176,7 +190,7 @@ function Roster(props: {
   return (
     <aside className="roster" aria-label="Participants">
       <h3>Participants</h3>
-      <TeamConfigPanel teams={props.teams} participants={props.participants} />
+      <TeamConfigPanel teams={props.teams} participants={props.participants} onEdit={props.onEditTeam} />
       <ul>
         {props.participants.map((p) => (
           <li key={p.name} className={sameName(props.filter, p.name) ? 'selected' : undefined}>
@@ -651,7 +665,7 @@ function Chat(props: { room: Room; onSent: () => void }) {
 }
 
 /** One team room: participants on the left, the board in the middle, the chat on the right. Refreshes every few seconds. */
-export function TeamRoom({ channel }: { channel: string }) {
+export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?: (team: AppliedView) => void }) {
   const [room, setRoom] = useState<Room>();
   const [error, setError] = useState<string>();
   const [openId, setOpenId] = useState<number>();
@@ -718,6 +732,7 @@ export function TeamRoom({ channel }: { channel: string }) {
         <Roster
           participants={room.participants}
           teams={teams}
+          onEditTeam={onEditTeam}
           filter={filter}
           onFilter={setFilter}
           onOpenTask={setOpenId}

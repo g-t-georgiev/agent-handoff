@@ -525,13 +525,31 @@ export function formatChanges(changes: ConfigChange[]): string[] {
 export function formatTeam(result: TeamResult): string {
   const lines: string[] = [];
   switch (result.action) {
-    case 'check':
+    case 'check': {
+      const what = result.file ?? 'The configuration';
       lines.push(
         result.ok
-          ? `${result.file} is valid for this hub${result.notes.length ? ', with notes:' : '.'}`
-          : `${result.file} cannot be applied:`,
+          ? `${what} is valid for this hub${result.notes.length ? ', with notes:' : '.'}`
+          : `${what} cannot be applied:`,
       );
       lines.push(...formatNotes(result.notes));
+      if (result.ok && result.changes) {
+        lines.push(result.current ? `Changes to version ${result.current}:` : 'Not applied yet on this hub.');
+        if (result.current) lines.push(...formatChanges(result.changes));
+      }
+      break;
+    }
+    case 'init':
+      lines.push(
+        result.written ? `Wrote ${result.file}:` : `Starter for ${result.file} (written with --apply):`,
+        '',
+        result.text.trimEnd(),
+      );
+      if (result.notes.length) lines.push('', 'Against this hub:', ...formatNotes(result.notes));
+      lines.push('', 'Edit it, then: agent-handoff team check <file>, and team apply <file> --apply.');
+      break;
+    case 'save':
+      lines.push(`${result.replaced ? 'Replaced' : 'Wrote'} ${result.file}.`);
       break;
     case 'apply':
       if (!result.ok) {
@@ -551,6 +569,7 @@ export function formatTeam(result: TeamResult): string {
       if (result.files.length)
         lines.push(`  Rules files: ${result.files.map((f) => `${f.name} (${f.chars} chars)`).join(', ')}`);
       if (result.notes.length) lines.push('  Notes:', ...formatNotes(result.notes).map((l) => `  ${l}`));
+      if (result.posted !== undefined) lines.push(`Posted the goal as message ${result.posted}.`);
       if (!result.applied) lines.push('', 'Run again with --apply to store it.');
       break;
     case 'show':
