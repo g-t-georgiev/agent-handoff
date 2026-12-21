@@ -36,8 +36,9 @@ import type { RunnerResult } from '../cli/commands/runner.ts';
 import type { SignInsResult } from '../cli/commands/sign-ins.ts';
 import type { HubRunnerResult, RunnerConfigInput, WorkerConfig } from '../cli/commands/hub-runner.ts';
 import type { HubPolicyResult } from '../cli/commands/hub-policy.ts';
-import type { AppliedView, TeamShowResult } from '../cli/commands/team.ts';
+import type { AppliedView, TeamInput, TeamResult, TeamShowResult } from '../cli/commands/team.ts';
 export type { AppliedView };
+export type { TeamApplyResult, TeamCheckResult, TeamInitResult, TeamSaveResult } from '../cli/commands/team.ts';
 import type { TaskInput, TaskResult } from '../cli/commands/tasks.ts';
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 
@@ -199,6 +200,9 @@ export const decideSignIn = (action: 'approve' | 'deny', requestId: string) =>
 /** Same as `agent-handoff team show --channel <channel> --json`: the configurations of the teams in a room. */
 export const getTeamsIn = (channel: string) =>
   request<TeamShowResult>(`/api/teams?channel=${encodeURIComponent(channel)}`).then((r) => r.applied ?? []);
+
+/** Same as `agent-handoff team check|init|save|apply`. */
+export const runTeam = <T extends TeamResult>(input: TeamInput) => post<T>('/api/teams', input);
 
 /** Same as `agent-handoff hub policy --json`. */
 export const getHubPolicy = () => request<HubPolicyResult>('/api/hub-policy');

@@ -236,10 +236,14 @@ Commands:
   room [channel]         The team rooms (one per channel), or one room: participants, board, latest messages
       --keep <n>           How many of the latest messages to include (default 300)
   room create <name>     A new, empty team room
+  team init [file]       A starter .agent-handoff/team.json from this hub's identities and policy (a preview
+                         unless --apply); --project <name>, --channel <a,b>, --force to replace a file
+  team save <file>       Write a team.json read from standard input, after checking its shape
   team check <file>      Check a project team configuration (.agent-handoff/team.json) against this hub:
                          errors, what hub policy narrows, warnings
   team apply <file>      What applying it would change; with --apply, store it as the project's active
-                         configuration (a new version). --repo <dir>: where its rules files are read
+                         configuration (a new version). --repo <dir>: where its rules files are read;
+                         --goal <text>: a first message for the lead coordinator once applied
   team show [project]    Applied configurations, or one checked against today's policy, with its history
       --channel <name>     Only the teams working in this channel
   team diff <project> <file>  What applying the file would change
@@ -406,6 +410,8 @@ async function main(argv: string[]): Promise<number> {
         listen: { type: 'string' },
         hub: { type: 'string' },
         repo: { type: 'string' },
+        goal: { type: 'string' },
+        force: { type: 'boolean' },
         tailscale: { type: 'boolean', default: false },
         via: { type: 'string' },
         channel: { type: 'string' },
@@ -988,16 +994,25 @@ async function main(argv: string[]): Promise<number> {
       case 'teams': {
         const { teamCommand } = await import('./commands/team.ts');
         const action = rest[0];
+        const channels = values.channel
+          ?.split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
         const result = await teamCommand(env, {
           ...(action ? { action } : {}),
-          ...(action === 'check' || action === 'apply' ? (rest[1] ? { file: rest[1] } : {}) : {}),
+          ...(['check', 'apply', 'init', 'save'].includes(action ?? '') && rest[1] ? { file: rest[1] } : {}),
+          ...(action === 'init' && values.project?.[0] ? { project: values.project[0] } : {}),
+          ...(action === 'init' && channels?.length ? { channels } : {}),
+          ...(action === 'save' ? { text: await readStdin() } : {}),
+          ...(values.force ? { force: true } : {}),
+          ...(values.goal ? { goal: values.goal } : {}),
           ...(action === 'show' && rest[1] ? { project: rest[1] } : {}),
           ...(action === 'diff'
             ? { ...(rest[1] ? { project: rest[1] } : {}), ...(rest[2] ? { file: rest[2] } : {}) }
             : {}),
           ...(values.apply ? { apply: true } : {}),
           ...(values.repo ? { repo: values.repo } : {}),
-          ...(values.channel ? { channel: values.channel } : {}),
+          ...(action === 'show' && values.channel ? { channel: values.channel } : {}),
         });
         print(result, formatTeam);
         return 'ok' in result && result.ok === false ? 1 : 0;

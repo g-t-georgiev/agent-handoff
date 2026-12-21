@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import { Exchange } from '../../core/exchange/exchange.ts';
 import { Identities } from '../../core/exchange/identities.ts';
 import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import { diffConfig } from '../../core/team/diff.ts';
@@ -13,6 +14,7 @@ import {
   teamsForChannel,
   type TeamApplyResult,
   type TeamCheckResult,
+  type TeamInitResult,
   type TeamDiffResult,
   type TeamShowResult,
 } from './team.ts';
@@ -158,6 +160,79 @@ describe('team commands', () => {
       /is for project racing-game/,
     );
     await expect(teamCommand(env, { action: 'nope' })).rejects.toThrow(/Use:/);
+  });
+});
+
+describe('starting and editing a team', () => {
+  it('drafts a starter from the hub and writes it only with apply', async () => {
+    const target = path.join(root, 'new-repo', '.agent-handoff', 'team.json');
+    await fs.mkdir(path.dirname(path.dirname(target)), { recursive: true });
+    await fs.writeFile(path.join(root, 'new-repo', 'CONTRIBUTING.md'), 'x');
+    const draft = (await teamCommand(env, { action: 'init', file: target, project: 'Racing-Game' })) as TeamInitResult;
+    expect(draft.written).toBe(false);
+    await expect(fs.stat(target)).rejects.toThrow();
+    const config = JSON.parse(draft.text);
+    expect(config).toMatchObject({
+      project: 'racing-game',
+      channels: ['racing-game'],
+      rules: { files: ['CONTRIBUTING.md'] },
+      tiers: {
+        light: { claude: 'claude-small' },
+        standard: { claude: 'claude-medium' },
+        heavy: { claude: 'claude-large' },
+      },
+      budget: { daily: { tokens: 5_000_000 } },
+    });
+    expect(Object.keys(config.members)).toEqual(['Planner', 'Codex']);
+    expect(draft.ok).toBe(true);
+
+    expect(await teamCommand(env, { action: 'init', file: target, project: 'racing-game', apply: true })).toMatchObject(
+      { written: true },
+    );
+    await expect(
+      teamCommand(env, { action: 'init', file: target, project: 'racing-game', apply: true }),
+    ).rejects.toThrow(/exists already/);
+    await expect(
+      teamCommand(env, { action: 'init', file: path.join(root, 'team.json'), project: 'x' }),
+    ).rejects.toThrow(/only as .agent-handoff/);
+  });
+
+  it('saves edited text after checking its shape, and checks unsaved text against the applied version', async () => {
+    await teamCommand(env, { action: 'apply', file, apply: true });
+    const edited = JSON.stringify(
+      config((t) => (t.rules.all = ['Changed.'])),
+      null,
+      2,
+    );
+    const checked = (await teamCommand(env, { action: 'check', text: edited })) as TeamCheckResult;
+    expect(checked).toMatchObject({ ok: true, current: 1, changes: [{ path: 'rules.all', change: 'changed' }] });
+    expect(checked.file).toBeUndefined();
+
+    await expect(teamCommand(env, { action: 'save', file, text: edited })).rejects.toThrow(/exists already/);
+    await expect(teamCommand(env, { action: 'save', file, text: '{"version": 1}', force: true })).rejects.toThrow(
+      /Not saved/,
+    );
+    expect(await teamCommand(env, { action: 'save', file, text: edited, force: true })).toMatchObject({
+      replaced: true,
+    });
+    expect(await fs.readFile(file, 'utf8')).toBe(`${edited}\n`);
+    await expect(
+      teamCommand(env, { action: 'save', file: path.join(root, 'elsewhere.json'), text: edited }),
+    ).rejects.toThrow(/only as/);
+  });
+
+  it('posts the goal to the lead once applied', async () => {
+    const applied = (await teamCommand(env, {
+      action: 'apply',
+      file,
+      apply: true,
+      goal: 'Ship the lap timer.',
+    })) as TeamApplyResult;
+    expect(applied.posted).toBe(1);
+    const message = (await new Exchange(env).read('racing-game', 0))[0]!;
+    expect(message).toMatchObject({ from: 'user', to: 'Planner', text: 'Ship the lap timer.' });
+    const preview = (await teamCommand(env, { action: 'apply', file, goal: 'Not posted' })) as TeamApplyResult;
+    expect(preview.posted).toBeUndefined();
   });
 });
 

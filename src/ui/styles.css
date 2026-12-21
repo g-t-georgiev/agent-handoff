@@ -1178,3 +1178,109 @@ label.inline {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* New-team wizard and team settings */
+.wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wizard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wizard-steps button {
+  border-radius: 999px;
+}
+
+.wizard-steps li.current button {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.wizard-steps li.done button {
+  color: var(--muted);
+}
+
+.wizard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 820px;
+}
+
+.wizard-body label,
+.wizard-preview label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wizard-body label.check {
+  flex-direction: row;
+  align-items: center;
+}
+
+.member-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: flex-end;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px 10px;
+}
+
+.member-form legend input {
+  font-weight: 600;
+}
+
+.member-form label {
+  min-width: 160px;
+}
+
+.member-form label:has(textarea) {
+  flex-basis: 100%;
+}
+
+.tier-picks {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.row-actions.left {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.wizard-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.wizard-preview textarea.json {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  width: 100%;
+}
+
+@media (max-width: 1000px) {
+  .wizard-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
