@@ -22,7 +22,8 @@ Use `<type>/<description>`:
   - `feature/` (or `feat/`): new features
   - `fix/` (or `bugfix/`): bug fixes
   - `hotfix/`: urgent fixes to a release, from `main`
-  - `chore/`: maintenance, dependencies, docs, tooling, refactoring
+  - `docs/`: documentation and design documents only
+  - `chore/`: maintenance, dependencies, tooling, refactoring
   - Not used: `release/` (release-please releases) and agent prefixes such as `claude/…`. If a tool names a branch `claude/…`, rename it to its Conventional name (`git branch -m <type>/<description>`) **before the first push**: renaming a branch that has an open pull request closes it.
 - **Description:**
   - Lowercase letters, numbers and hyphens only; no underscores, spaces, `--` or a trailing hyphen.
@@ -33,7 +34,7 @@ Use `<type>/<description>`:
 
 Two permanent branches: `dev` (integration, the default branch) and `main` (releases).
 
-- Every work branch (`feature/`, `fix/`, `bugfix/`, `chore/`) starts from `origin/dev` and its pull request targets `dev`. It is squash-merged, so the PR title (a Conventional Commit header) becomes the one commit on `dev`, with a blank body.
+- Every work branch (`feature/`, `fix/`, `bugfix/`, `docs/`, `chore/`) starts from `origin/dev` and its pull request targets `dev`. It is squash-merged, so the PR title (a Conventional Commit header) becomes the one commit on `dev`, with a blank body.
 - Only `hotfix/` starts from `main`. It is merged into `main` with a merge commit (the ruleset allows no other), titled `chore: merge <branch> into main`, so its own Conventional Commits are what release; the Release workflow then brings `dev` up to date.
 - Ignore a tool's suggestion to branch from or target `main`: a branch cut from `dev` and merged into `main` would carry `dev`'s unreleased work.
 
