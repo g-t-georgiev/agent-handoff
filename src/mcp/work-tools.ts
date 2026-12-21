@@ -21,6 +21,10 @@
 // hub policy live here. A worker that names its agent (claude, codex, gemini)
 // gets each item's route: the model to start, its fallbacks, or why the item is
 // refused. post_result reports which alias ran, and the hub logs it.
+//
+// Budgets (core/team/usage.ts) are the hub's too: work over a budget is refused
+// in its route and at claim_work, and post_result records the usage the worker
+// reports (marked source: worker).
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -31,8 +35,11 @@ import { TaskBoard } from '../core/exchange/tasks.ts';
 import { PulseStore } from '../core/exchange/pulse.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
 import { reportWork, workFor, type WorkItem } from '../core/exchange/work.ts';
-import { loadTeams } from '../core/team/brief.ts';
-import { offeredTo, retryFor } from '../core/team/tasks.ts';
+import { loadTeams, memberOf, type LoadedTeam } from '../core/team/brief.ts';
+import { offeredTo, retryFor, teamIn } from '../core/team/tasks.ts';
+import { budgetChecker, recordUsage, usageEntry, type RunUsage } from '../core/team/usage.ts';
+import type { HubPolicy } from '../core/team/schema.ts';
+import { budgetRefusal } from '../cli/commands/runner.ts';
 import { logRouting, routeWork, type RouteDecision } from '../core/team/route.ts';
 
 /** The longest wait_for_work holds a request (the server's idle limit is 60 s). */
@@ -95,18 +102,32 @@ export function registerWorkTools(
       teams instanceof Error ? undefined : (c, task) => offeredTo(teams.teams, c, me, task),
     );
     if (!agent) return { identity: me, items: items.map(shown) };
+    const teamList = teams instanceof Error ? [] : teams.teams;
+    const budget = budgetChecker(exchange, teamList);
     return {
       identity: me,
-      items: items.map((item) => {
-        const tier = item.task?.tier;
-        const route: RouteDecision =
-          teams instanceof Error
-            ? tier
-              ? { refused: teams.message }
-              : { route: { fallbacks: [] } }
-            : routeWork(teams, { identity: me, agent, channel: item.channel, ...(tier ? { tier } : {}) });
-        return { ...shown(item), route };
-      }),
+      items: await Promise.all(
+        items.map(async (item) => {
+          const tier = item.task?.tier;
+          let route: RouteDecision =
+            teams instanceof Error
+              ? tier
+                ? { refused: teams.message }
+                : { route: { fallbacks: [] } }
+              : routeWork(teams, { identity: me, agent, channel: item.channel, ...(tier ? { tier } : {}) });
+          if ('route' in route) {
+            const over = await budgetRefusal(exchange, teamList, budget, {
+              identity: me,
+              channel: item.channel,
+              kind: item.kind,
+              id: item.id,
+              ...(item.task ? { task: item.task } : {}),
+            });
+            if (over) route = { refused: over };
+          }
+          return { ...shown(item), route };
+        }),
+      ),
     };
   };
   const agentArg = z
@@ -132,11 +153,13 @@ export function registerWorkTools(
     exitCode: number;
     alias?: string;
     attempts?: number;
+    usage?: RunUsage & { durationMs?: number };
+    teams?: { policy: HubPolicy; teams: LoadedTeam[] };
   }) => {
     if (!(RUN_AGENTS as readonly string[]).includes(run.agent)) return;
     const agent = run.agent as RunAgent;
     const tier = run.kind === 'task' ? (await board.get(run.channel, run.id)).tier : undefined;
-    const teams = await loadTeams(env).catch(() => undefined);
+    const teams = run.teams;
     const decided = teams
       ? routeWork(teams, { identity: me, agent, channel: run.channel, ...(tier ? { tier } : {}) })
       : undefined;
@@ -157,6 +180,30 @@ export function registerWorkTools(
       exitCode: run.exitCode,
       outcome: run.exitCode === 0 ? 'done' : 'failed',
     });
+    // The worker's usage, recorded as reported; the model comes from the hub's own route.
+    const team = teams ? teamIn(teams.teams, run.channel) : undefined;
+    const member = team ? memberOf(team.effective, me) : undefined;
+    const { durationMs, ...reported } = run.usage ?? {};
+    await recordUsage(
+      exchange,
+      run.channel,
+      usageEntry(
+        {
+          kind: run.kind,
+          id: run.id,
+          identity: me,
+          agent,
+          ...((route?.project ?? team) ? { project: route?.project ?? team!.applied.project } : {}),
+          ...((route?.member ?? member) ? { member: route?.member ?? member! } : {}),
+          ...(tier ? { tier } : {}),
+          ...(used ? { alias: used.alias, model: used.model } : {}),
+          durationMs: durationMs ?? 0,
+          source: 'worker',
+        },
+        run.usage ? reported : undefined,
+        teams?.policy,
+      ),
+    );
   };
   const pulse = new PulseStore(exchange);
   /** The caller's runner looked for work: it checks in in every channel it may use. */
@@ -201,6 +248,17 @@ export function registerWorkTools(
         const name = allowed(channel);
         const item = (await list(name)).items.find((i) => i.kind === what && i.id === which);
         if (!item) return text({ claimed: false, why: `${what} ${which} is not waiting for ${me}.` });
+        // Budgets are checked again at the claim: the list may be old.
+        const teamList = (await loadTeams(env).catch(() => undefined))?.teams ?? [];
+        const task = what === 'task' ? await board.get(name, which) : undefined;
+        const over = await budgetRefusal(exchange, teamList, budgetChecker(exchange, teamList), {
+          identity: me,
+          channel: name,
+          kind: what,
+          id: which,
+          ...(task ? { task } : {}),
+        });
+        if (over) return text({ claimed: false, why: over });
         const started = () =>
           pulse.start(name, { identity: me, agent: agent ?? 'agent', kind: what, id: which }).catch(() => {});
         if (what === 'message') {
@@ -260,11 +318,22 @@ export function registerWorkTools(
         exitCode: z.number().int().default(0).describe('The agent exit code; not 0 marks the work failed'),
         agent: z.string().max(40).default('agent').describe('Which agent ran it, e.g. codex'),
         alias: z.string().max(80).optional().describe("The model alias that ran, from the item's route"),
+        usage: z
+          .object({
+            input: z.number().int().nonnegative().optional(),
+            output: z.number().int().nonnegative().optional(),
+            cacheRead: z.number().int().nonnegative().optional(),
+            cacheWrite: z.number().int().nonnegative().optional(),
+            cost: z.number().nonnegative().optional().describe('US dollars, as the CLI reported it'),
+            durationMs: z.number().int().nonnegative().optional(),
+          })
+          .optional()
+          .describe('Tokens and cost the CLI reported for the run, and how long it took'),
         attempts: z.number().int().min(1).max(10).optional().describe('How many models were tried, fallbacks included'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
-    ({ channel, kind: what, id: which, output, exitCode, agent, alias, attempts }) =>
+    ({ channel, kind: what, id: which, output, exitCode, agent, alias, attempts, usage }) =>
       guard(async () => {
         const name = allowed(channel);
         let from: string;
@@ -285,9 +354,19 @@ export function registerWorkTools(
         const runnable = (await identities.runnable()).map((i) => i.name.toLowerCase());
         const address = !runnable.includes(from.toLowerCase());
         await pulse.end(name, what, which, exitCode).catch(() => {});
-        // Logged first: a failed attempt may move the task to another tier.
-        await logRemoteRun({ channel: name, kind: what, id: which, agent, exitCode, alias, attempts }).catch(() => {});
         const teams = await loadTeams(env).catch(() => undefined);
+        // Logged first: a failed attempt may move the task to another tier.
+        await logRemoteRun({
+          channel: name,
+          kind: what,
+          id: which,
+          agent,
+          exitCode,
+          alias,
+          attempts,
+          usage,
+          teams,
+        }).catch(() => {});
         const outcome = await reportWork(
           exchange,
           { identity: me, agent, channel: name, kind: what, id: which, from },

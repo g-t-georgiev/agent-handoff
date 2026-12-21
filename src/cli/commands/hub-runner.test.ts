@@ -10,6 +10,7 @@ import { createHttpMcpHandler } from '../../mcp/http.ts';
 import { parseTeam } from '../../core/team/check.ts';
 import { readRouting } from '../../core/team/route.ts';
 import { PulseStore } from '../../core/exchange/pulse.ts';
+import { readUsage } from '../../core/team/usage.ts';
 import { policyFile, TeamStore } from '../../core/team/store.ts';
 import type { RunOptions } from './handover-request.ts';
 import { connectHub, hubEndpoint, hubRunnerCommand, readWorkerConfig, runnerConfigCommand } from './hub-runner.ts';
@@ -279,6 +280,45 @@ describe('runner for a remote hub', () => {
     });
     expect((await pulse.read('game')).runs['task 1']).toMatchObject({ exitCode: 0 });
     expect((await pulse.read('game')).seen.codex).toBeDefined();
+    await hub.close();
+  });
+
+  it("records the worker's usage, and refuses a claim over budget", async () => {
+    await new TeamStore(hubEnv).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        members: { Helper: { identity: 'Codex', budget: { daily: { tokens: 500 } } } },
+      }).config!,
+      { hash: 'h2' },
+    );
+    await board.post('game', { name: 'user' }, { title: 'One', to: 'Codex' });
+    await board.post('game', { name: 'user' }, { title: 'Two', to: 'Codex' });
+    const hub = await connect(`${HUB}/mcp`, key);
+    await hub.call('claim_work', { channel: 'game', kind: 'task', id: 1, agent: 'codex' });
+    await hub.call('post_result', {
+      channel: 'game',
+      kind: 'task',
+      id: 1,
+      output: 'Done',
+      exitCode: 0,
+      agent: 'codex',
+      usage: { input: 400, output: 200, durationMs: 1200 },
+    });
+    expect(await readUsage(ex, 'game')).toEqual([
+      expect.objectContaining({ identity: 'Codex', member: 'Helper', tokens: 600, durationMs: 1200, source: 'worker' }),
+    ]);
+    const listed = (await hub.call('list_my_work', { agent: 'codex' })) as {
+      items: Array<{ id: number; route: unknown }>;
+    };
+    expect(listed.items.find((i) => i.id === 2)!.route).toEqual({
+      refused: expect.stringMatching(/^over budget: Helper/),
+    });
+    expect(await hub.call('claim_work', { channel: 'game', kind: 'task', id: 2, agent: 'codex' })).toMatchObject({
+      claimed: false,
+      why: expect.stringMatching(/^over budget/),
+    });
     await hub.close();
   });
 });

@@ -18,7 +18,7 @@ import type { WorkerConfig } from './commands/hub-runner.ts';
 import type { HubPolicyResult } from './commands/hub-policy.ts';
 import type { ConfigNote } from '../core/team/check.ts';
 import type { ConfigChange } from '../core/team/diff.ts';
-import type { TeamResult } from './commands/team.ts';
+import type { TeamReportResult, TeamResult } from './commands/team.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -653,6 +653,9 @@ export function formatTeam(result: TeamResult): string {
     case 'brief':
       lines.push(result.text.trimEnd());
       break;
+    case 'report':
+      lines.push(...formatReport(result));
+      break;
     case 'diff':
       lines.push(
         result.current
@@ -663,6 +666,33 @@ export function formatTeam(result: TeamResult): string {
       break;
   }
   return lines.join('\n');
+}
+
+const tokensLabel = (n: number) =>
+  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n);
+const costLabel = (row: { cost: number; estimated: boolean }) =>
+  row.cost ? `${row.estimated ? '~' : ''}$${row.cost.toFixed(2)}` : '';
+
+/** Formats `agent-handoff team report`. */
+function formatReport(result: TeamReportResult): string[] {
+  const lines = [`Usage in ${result.project} since ${result.since.slice(0, 10)}, by ${result.by}:`];
+  if (!result.rows.length) lines.push('  No runs recorded.');
+  for (const row of [...result.rows, ...(result.rows.length > 1 ? [result.total] : [])]) {
+    const extra = [costLabel(row), row.unknown ? `${row.unknown} without usage` : ''].filter(Boolean).join(', ');
+    lines.push(
+      `  ${row.key.padEnd(22)} ${String(row.runs).padStart(4)} runs  ${tokensLabel(row.tokens).padStart(7)} tokens${extra ? `  (${extra})` : ''}`,
+    );
+  }
+  const b = result.budget;
+  lines.push('', 'Today (UTC):');
+  lines.push(`  ${'project'.padEnd(22)} ${tokensLabel(b.used)}${b.limit ? ` of ${tokensLabel(b.limit)}` : ''} tokens`);
+  for (const [name, m] of Object.entries(b.members)) {
+    if (!m.used && !m.limit) continue;
+    lines.push(`  ${name.padEnd(22)} ${tokensLabel(m.used)}${m.limit ? ` of ${tokensLabel(m.limit)}` : ''} tokens`);
+  }
+  if (result.rows.some((r) => r.estimated)) lines.push('', '~ cost estimated from the price table in hub policy.');
+  lines.push('', result.note);
+  return lines;
 }
 
 /** Formats `agent-handoff hub policy`. */

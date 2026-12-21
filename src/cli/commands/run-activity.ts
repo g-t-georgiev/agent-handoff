@@ -4,12 +4,14 @@
 // - Activity lines from structured output where the CLI streams events. Claude
 //   Code does, with --output-format stream-json (which needs --verbose with -p):
 //   each tool call becomes a line such as "editing src/ui/App.tsx", and the
-//   final answer comes from its result event. Codex and Gemini CLI only beat.
+//   final answer and its usage (tokens and cost) come from its result event.
+//   Codex and Gemini CLI only beat, and report no usage yet.
 // Lines are sent with the next beat, at most every ACTIVITY_EVERY_MS, and are
 // shortened and redacted before they reach the exchange (core/exchange/pulse.ts).
 
 import type { RunAgent } from '../../core/exchange/identities.ts';
 import { HEARTBEAT_MS } from '../../core/exchange/pulse.ts';
+import { cleanUsage, type RunUsage } from '../../core/team/usage.ts';
 import type { RunOptions } from './handover-request.ts';
 
 type Run = (
@@ -20,6 +22,14 @@ type Run = (
   input: string,
   options?: RunOptions,
 ) => Promise<{ exitCode: number; stdout: string; stderr?: string }>;
+
+/** What a run gave back: its exit code, its answer and, where the CLI reports it, its usage. */
+export interface RunResult {
+  exitCode: number;
+  stdout: string;
+  stderr?: string;
+  usage?: RunUsage;
+}
 
 /**
  * Starts an agent with event streaming where its CLI has it, sending activity lines
@@ -35,14 +45,15 @@ export async function runWithEvents(
   input: string,
   options: RunOptions,
   activity: (line: string) => void,
-): Promise<{ exitCode: number; stdout: string; stderr?: string }> {
+): Promise<RunResult> {
   if (!streamsEvents(agent)) return run(command, args, cwd, shell, input, options);
   const reader = new EventReader(activity);
   const result = await run(command, withEvents(agent, args), cwd, shell, input, {
     ...options,
     onLine: (line) => reader.line(line),
   });
-  return { ...result, stdout: reader.output() ?? result.stdout };
+  const usage = reader.usage();
+  return { ...result, stdout: reader.output() ?? result.stdout, ...(usage ? { usage } : {}) };
 }
 
 /** Activity lines go out at most this often between heartbeats. */
@@ -97,6 +108,7 @@ export function toolActivity(tool: ToolUse): string | undefined {
 export class EventReader {
   private texts: string[] = [];
   private result: string | undefined;
+  private used: RunUsage | undefined;
   private plain: string[] = [];
   private lines = 0;
 
@@ -106,7 +118,13 @@ export class EventReader {
     this.lines++;
     const text = raw.trim();
     if (!text) return;
-    let event: { type?: string; result?: unknown; message?: { content?: unknown } };
+    let event: {
+      type?: string;
+      result?: unknown;
+      message?: { content?: unknown };
+      usage?: Record<string, unknown>;
+      total_cost_usd?: unknown;
+    };
     try {
       event = JSON.parse(text) as typeof event;
     } catch {
@@ -115,6 +133,16 @@ export class EventReader {
       return;
     }
     if (event.type === 'result' && typeof event.result === 'string') this.result = event.result;
+    if (event.type === 'result' && event.usage) {
+      const u = event.usage;
+      this.used = cleanUsage({
+        input: u.input_tokens as number,
+        output: u.output_tokens as number,
+        cacheRead: u.cache_read_input_tokens as number,
+        cacheWrite: u.cache_creation_input_tokens as number,
+        cost: event.total_cost_usd as number,
+      });
+    }
     if (event.type === 'assistant' && Array.isArray(event.message?.content)) {
       for (const block of event.message.content as Array<{ type?: string; text?: unknown }>) {
         if (block.type === 'text' && typeof block.text === 'string') this.texts.push(block.text);
@@ -124,6 +152,11 @@ export class EventReader {
         }
       }
     }
+  }
+
+  /** The tokens and cost its result event reported. */
+  usage(): RunUsage | undefined {
+    return this.used;
   }
 
   /** What the agent answered; undefined when it printed nothing line by line. */

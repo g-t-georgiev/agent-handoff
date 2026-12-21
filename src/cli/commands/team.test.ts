@@ -16,8 +16,10 @@ import {
   type TeamCheckResult,
   type TeamInitResult,
   type TeamDiffResult,
+  type TeamReportResult,
   type TeamShowResult,
 } from './team.ts';
+import { recordUsage, usageEntry } from '../../core/team/usage.ts';
 
 let root: string;
 let env: Environment;
@@ -237,6 +239,35 @@ describe('starting and editing a team', () => {
 });
 
 describe('configuration diff', () => {
+  it('reports usage by member, tier or day, with today against the budgets', async () => {
+    await teamCommand(env, { action: 'apply', file, apply: true });
+    const ex = new Exchange(env);
+    const entry = (identity: string, member: string, tokens: number, tier: string, daysAgo = 0) =>
+      recordUsage(ex, 'racing-game', {
+        ...usageEntry(
+          { kind: 'task', id: 1, identity, agent: 'claude', project: 'racing-game', member, tier, durationMs: 1 },
+          { input: tokens },
+        ),
+        time: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+      });
+    await entry('Codex', 'Frontend', 2000, 'light');
+    await entry('Codex', 'Frontend', 500, 'light', 3);
+    await entry('Planner', 'Master', 100, 'heavy', 10);
+    const report = (await teamCommand(env, { action: 'report', project: 'racing-game' })) as TeamReportResult;
+    expect(report.rows.map((r) => [r.key, r.runs, r.tokens])).toEqual([['Frontend', 2, 2500]]);
+    expect(report.budget).toMatchObject({ used: 2000, limit: 1_000_000, members: { Frontend: { used: 2000 } } });
+    const byTier = (await teamCommand(env, {
+      action: 'report',
+      project: 'racing-game',
+      by: 'tier',
+      since: '2000-01-01',
+    })) as TeamReportResult;
+    expect(byTier.rows.map((r) => r.key)).toEqual(['light', 'heavy']);
+    expect(byTier.total.tokens).toBe(2600);
+    await expect(teamCommand(env, { action: 'report', project: 'racing-game', by: 'mood' })).rejects.toThrow(/--by/);
+    await expect(teamCommand(env, { action: 'report', project: 'nothing' })).rejects.toThrow(/No applied/);
+  });
+
   it('reports whole additions and removals once, and changed values with both sides', () => {
     expect(
       diffConfig(
