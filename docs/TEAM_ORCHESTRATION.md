@@ -696,7 +696,7 @@ Each line is one pull request into `dev`, titled as its commit header.
 17. `feat(bridge): add people to teams with invites, comments and live chat`
 18. `feat(bridge): prepare briefs and notices for web-chat members`
 19. `feat(extension): add a click-driven browser relay for web chats` (with the notice link to the task on the hub's `/team/` page)
-20. `feat(bridge): add an A2A endpoint`
+20. `feat(bridge): add an A2A endpoint` (with `hub backup`, the operator key `hub operator-key` and the app's **Settings → Hub** for a remote hub, from phase 1, which earlier steps left out)
 
 Each pull request that adds a command also adds its screen or its part of the team room (section 9.6), so the app never falls behind the CLI.
 
