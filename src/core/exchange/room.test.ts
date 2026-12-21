@@ -47,7 +47,7 @@ describe('team room', () => {
       task(6, { state: 'canceled' }),
       task(7, { state: 'failed' }),
     ]);
-    expect(Object.keys(board)).toEqual(['backlog', 'progress', 'input', 'done', 'closed']);
+    expect(Object.keys(board)).toEqual(['backlog', 'progress', 'input', 'review', 'done', 'closed']);
     expect(board.backlog.map((t) => t.id)).toEqual([3, 1]);
     expect(board.progress.map((t) => t.id)).toEqual([2]);
     expect(board.input.map((t) => t.id)).toEqual([4]);

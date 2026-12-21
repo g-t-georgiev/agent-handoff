@@ -58,6 +58,7 @@ describe('agent-handoff MCP server', () => {
       'read_messages',
       'read_session',
       'request_handover',
+      'review_task',
       'update_task',
       'write_handover',
     ]);

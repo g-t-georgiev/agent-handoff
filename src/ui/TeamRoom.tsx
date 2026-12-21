@@ -22,6 +22,7 @@ const COLUMN_TITLES: Record<string, string> = {
   backlog: 'Backlog',
   progress: 'In progress',
   input: 'Needs input',
+  review: 'In review',
   done: 'Done',
   closed: 'Closed',
 };
@@ -282,6 +283,16 @@ function TaskCard({ task, onOpen }: { task: ExchangeTask; onOpen: () => void }) 
             </span>
           ) : null}
           {task.tier ? <span className="tier-pill">{task.tier}</span> : null}
+          {task.held?.length ? (
+            <span className="trust warn" title="Held until these tasks are completed">
+              waits for {task.held.map((h) => `#${h}`).join(', ')}
+            </span>
+          ) : null}
+          {task.inReview !== undefined ? (
+            <span className="meta">review by {displayName(task.reviewer ?? '')}</span>
+          ) : null}
+          {task.reviewOf !== undefined ? <span className="tier-pill">review of #{task.reviewOf}</span> : null}
+          {task.attempts ? <span className="meta">attempt {task.attempts}</span> : null}
           {task.files.length ? <span className="meta">{task.files.length} file(s)</span> : null}
           <span className="meta right">{ago(task.updated)}</span>
         </span>
@@ -299,6 +310,11 @@ function NewTask(props: {
   const [title, setTitle] = useState('');
   const [to, setTo] = useState('');
   const [tier, setTier] = useState('');
+  const [criteria, setCriteria] = useState('');
+  const [dependsOn, setDependsOn] = useState('');
+  const [parent, setParent] = useState('');
+  const [reviewer, setReviewer] = useState('');
+  const [skill, setSkill] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -313,6 +329,18 @@ function NewTask(props: {
       ...(to ? { to } : {}),
       ...(tier ? { tier } : {}),
       ...(text.trim() ? { text } : {}),
+      ...(criteria.trim()
+        ? {
+            criteria: criteria
+              .split('\n')
+              .map((c) => c.trim())
+              .filter(Boolean),
+          }
+        : {}),
+      ...(dependsOn.trim() ? { dependsOn } : {}),
+      ...(parent.trim() ? { parent } : {}),
+      ...(reviewer ? { reviewer } : {}),
+      ...(skill.trim() && !to ? { skill } : {}),
     }).then(
       (r) => props.onDone('task' in r ? r.task : undefined),
       (e: Error) => {
@@ -358,6 +386,41 @@ function NewTask(props: {
         </label>
       ) : null}
       <textarea placeholder="Details (optional)" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+      <details className="task-plan">
+        <summary>Criteria, plan and review</summary>
+        <textarea
+          placeholder="Acceptance criteria, one per line: short statements the reviewer checks"
+          rows={3}
+          value={criteria}
+          onChange={(e) => setCriteria(e.target.value)}
+        />
+        <label>
+          Part of task{' '}
+          <input placeholder="e.g. 3" value={parent} size={6} onChange={(e) => setParent(e.target.value)} />
+        </label>
+        <label title="Nobody can take it until these tasks are completed">
+          Waits for{' '}
+          <input placeholder="e.g. 4, 5" value={dependsOn} size={10} onChange={(e) => setDependsOn(e.target.value)} />
+        </label>
+        <label title="Who approves it; on a team, the default comes from the team's review for the tier">
+          Reviewer{' '}
+          <select value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+            <option value="">{props.tiers.length ? "The team's default" : 'None'}</option>
+            {props.participants
+              .filter((p) => p.kind !== 'you' && p.name !== to)
+              .map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        {props.tiers.length && !to ? (
+          <label title="Meant for nobody: offered to the team members with this skill">
+            Skill <input placeholder="e.g. ui" value={skill} size={10} onChange={(e) => setSkill(e.target.value)} />
+          </label>
+        ) : null}
+      </details>
       {error ? <p className="error">{error}</p> : null}
       <div className="row-actions">
         <button type="submit" className="primary" disabled={busy || !title.trim()}>
@@ -409,7 +472,7 @@ function Board(props: {
       ) : null}
       <div className="columns">
         {Object.entries(props.room.board)
-          .filter(([id]) => showClosed || id !== 'closed')
+          .filter(([id, tasks]) => (showClosed || id !== 'closed') && (id !== 'review' || tasks.length > 0))
           .map(([id, tasks]) => {
             const shown = tasks.filter(matches);
             return (
@@ -458,7 +521,13 @@ function ModelRuns({ runs }: { runs: RoutingEntry[] }) {
   );
 }
 
-function TaskDrawer(props: { room: Room; task: ExchangeTask; onClose: () => void; onChanged: () => void }) {
+function TaskDrawer(props: {
+  room: Room;
+  task: ExchangeTask;
+  onOpen: (id: number) => void;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
   const { task } = props;
   const [note, setNote] = useState('');
   const [results, setResults] = useState<Set<string>>(new Set());
@@ -466,7 +535,18 @@ function TaskDrawer(props: { room: Room; task: ExchangeTask; onClose: () => void
   const [error, setError] = useState<string>();
   const open = !FINAL.includes(task.state);
 
-  const act = (label: string, input: { action: 'claim' | 'done' | 'update'; state?: TaskState }) => {
+  const all = Object.values(props.room.board).flat();
+  const stateOf = (id: number) => all.find((t) => t.id === id)?.state;
+  const subtasks = all.filter((t) => t.parent === task.id && t.reviewOf === undefined);
+  const link = (id: number) => (
+    <button key={id} type="button" className="link" onClick={() => props.onOpen(id)}>
+      #{id}
+    </button>
+  );
+  const act = (
+    label: string,
+    input: { action: 'claim' | 'done' | 'update' | 'review'; state?: TaskState; approve?: boolean },
+  ) => {
     setBusy(label);
     setError(undefined);
     runTask({
@@ -474,6 +554,7 @@ function TaskDrawer(props: { room: Room; task: ExchangeTask; onClose: () => void
       channel: props.room.channel,
       args: [String(task.id)],
       ...(input.state ? { state: input.state } : {}),
+      ...(input.action === 'review' ? (input.approve ? { approve: true } : { reject: true }) : {}),
       ...(note.trim() ? { note } : {}),
       ...(input.action === 'done' && results.size ? { results: [...results] } : {}),
     }).then(
@@ -509,6 +590,43 @@ function TaskDrawer(props: { room: Room; task: ExchangeTask; onClose: () => void
         {task.tier ? ` · tier ${task.tier}` : ''}
       </p>
       {task.text ? <p className="task-text">{task.text}</p> : null}
+      {task.criteria?.length ? (
+        <>
+          <h4>Acceptance criteria</h4>
+          <ul className="criteria">
+            {task.criteria.map((c, i) => (
+              <li key={i}>
+                <span aria-hidden="true">{task.state === 'completed' ? '☑' : '☐'}</span> {c}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {task.parent !== undefined || task.dependsOn?.length || subtasks.length || task.reviewer ? (
+        <p className="meta plan">
+          {task.parent !== undefined ? <>Part of {link(task.parent)}. </> : null}
+          {task.dependsOn?.length ? (
+            <>
+              Waits for{' '}
+              {task.dependsOn.map((d) => (
+                <span key={d}>
+                  {link(d)} ({stateOf(d) ?? 'missing'}){' '}
+                </span>
+              ))}
+              {task.held?.length ? '(held). ' : '(released). '}
+            </>
+          ) : null}
+          {subtasks.length ? <>Subtasks: {subtasks.map((s) => link(s.id))}. </> : null}
+          {task.reviewer ? (
+            <>
+              Reviewed by {displayName(task.reviewer)}
+              {task.inReview !== undefined ? <>, in review: {link(task.inReview)}</> : null}.
+            </>
+          ) : null}
+          {task.reviewOf !== undefined ? <>Reviews {link(task.reviewOf)}.</> : null}
+          {task.attempts ? <> Attempt {task.attempts}.</> : null}
+        </p>
+      ) : null}
 
       <ModelRuns runs={(props.room.routing ?? []).filter((r) => r.kind === 'task' && r.id === task.id)} />
       <h4>History</h4>
@@ -537,6 +655,34 @@ function TaskDrawer(props: { room: Room; task: ExchangeTask; onClose: () => void
               </li>
             ))}
           </ul>
+        </>
+      ) : null}
+
+      {task.inReview !== undefined || (task.reviewOf !== undefined && open) ? (
+        <>
+          <h4>Review</h4>
+          <p className="meta">
+            Approve to complete {task.reviewOf !== undefined ? `task #${task.reviewOf}` : 'it'}, or reject with a note
+            that says what to fix: it goes back to its owner, or to a coordinator after too many attempts.
+          </p>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={!!busy}
+              onClick={() => act('approve', { action: 'review', approve: true })}
+            >
+              {busy === 'approve' ? 'Approving…' : 'Approve'}
+            </button>
+            <button
+              type="button"
+              disabled={!!busy || !note.trim()}
+              title={note.trim() ? undefined : 'Write what to fix in the note below first'}
+              onClick={() => act('reject', { action: 'review', approve: false })}
+            >
+              {busy === 'reject' ? 'Rejecting…' : 'Reject'}
+            </button>
+          </div>
         </>
       ) : null}
 
@@ -576,8 +722,14 @@ function TaskDrawer(props: { room: Room; task: ExchangeTask; onClose: () => void
                 {busy === 'claim' ? 'Taking…' : 'Take it myself'}
               </button>
             ) : null}
-            <button type="button" className="primary" disabled={!!busy} onClick={() => act('done', { action: 'done' })}>
-              {busy === 'done' ? 'Saving…' : 'Mark done'}
+            <button
+              type="button"
+              className={task.inReview === undefined ? 'primary' : undefined}
+              disabled={!!busy}
+              title={task.inReview === undefined ? undefined : 'Completes it without waiting for the review'}
+              onClick={() => act('done', { action: 'done' })}
+            >
+              {busy === 'done' ? 'Saving…' : task.inReview === undefined ? 'Mark done' : 'Done without review'}
             </button>
             <button
               type="button"
@@ -830,7 +982,13 @@ export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?
         <Chat room={room} onSent={() => void load()} />
       </div>
       {open ? (
-        <TaskDrawer room={room} task={open} onClose={() => setOpenId(undefined)} onChanged={() => void load()} />
+        <TaskDrawer
+          room={room}
+          task={open}
+          onOpen={setOpenId}
+          onClose={() => setOpenId(undefined)}
+          onChanged={() => void load()}
+        />
       ) : null}
     </div>
   );

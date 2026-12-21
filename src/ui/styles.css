@@ -1133,6 +1133,25 @@ label.inline {
   font-size: 13px;
 }
 
+.criteria {
+  margin: 0 0 8px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.task-plan {
+  display: grid;
+  gap: 6px;
+}
+
+.task-plan[open] > summary {
+  margin-bottom: 4px;
+}
+
+.plan .link {
+  padding: 0 2px;
+}
+
 .tier-pill {
   padding: 0 6px;
   border: 1px solid var(--accent);

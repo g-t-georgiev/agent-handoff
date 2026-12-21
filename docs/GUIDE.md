@@ -243,6 +243,24 @@ A brief is guidance, not enforcement: an agent can ignore its rules, so review i
 - Remote workers (`runner --hub`) get each item's route from the hub, which holds the configurations and the policy.
 - Every run is logged in the channel's routing log: tier, alias, model, any fallback, and the outcome. The room shows the runs on each task, and `room <channel>` lists the latest.
 
+**Plans, criteria and review.** A task can carry what the team needs to check it:
+
+- `--criteria "<statement>"` (repeatable): acceptance criteria. The worker sees them in its prompt, and the reviewer checks each.
+- `--parent <id>` and `--depends-on <ids>`: a plan. A task is held, so nobody can take it and the runner skips it, until every task it depends on is completed. `task tree <channel> <id>` shows a plan with its holds and reviews.
+- `--reviewer <agent>`: who approves the result. On a team's channel it defaults to the team's `review` member for the task's tier, and a member never reviews its own work.
+- `--skill <skill>`, for a task meant for nobody: it is offered to the team members with that skill (and the task's tier), and the first to claim it wins.
+
+On a team's channel, posting also checks the task against the configuration: a tier the project lacks or the member may not run, a skill nobody has, or a reviewer who is not a member is refused.
+
+When the owner of a reviewed task reports it done, it stays in progress, "in review", and its reviewer gets a review task with the criteria and the result files. The reviewer approves or rejects with `task review <channel> <id> --approve` or `--reject --note "<what to fix>"`, the `review_task` MCP tool, or the Review buttons in the room. A reviewer the runner wakes ends its answer with `VERDICT: APPROVE` or `VERDICT: REJECT`; with neither line, the review task fails and the task waits for a verdict by hand.
+
+- Approval completes the task, which releases any task waiting for it.
+- Rejection sends it back to its owner with the reviewer's note. On a team, the next attempt runs `escalation.retryUp` tiers higher (as far as the owner may go), and after `escalation.maxAttempts` attempts it goes to `input-required` for a coordinator. Outside any team it goes back up to 3 times.
+- On a team's channel, a run the runner sees fail (the agent's exit code) is retried the same way. A failure an agent reports itself stays final.
+- You, at this computer, can complete a task without its review ("Done without review" in the room, or `task done`).
+
+The hub checks that files exist; it does not check the criteria. A careless reviewer passes bad work.
+
 **In the app: New team and Team settings.** Teams → **New team** walks through the same steps: the project folder and name (the draft comes from `team init`), members (from the hub's identities, or a new identity with its key shown once), rules and rule files, tiers and budgets from the hub's aliases, review per tier, and a preview of the generated `team.json` beside the result of `team check`. The JSON can be edited by hand there. **Start team** writes `.agent-handoff/team.json` in the project folder, applies it and posts the goal. **Team settings** in a team room opens the same form for the applied configuration, shows what would change, and saves and applies only after a confirm. The app writes a team configuration nowhere but a file named `team.json` in a folder named `.agent-handoff`.
 
 In the app, each team room lists the configuration of the teams working in it: members by name, the identity each works as, role, tiers and write access, and who is not in the room yet. Participants show their member name and role. No agent tool applies a configuration; changing one stays with the operator.

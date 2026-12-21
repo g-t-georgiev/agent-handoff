@@ -404,7 +404,19 @@ export function formatInbox(result: InboxResult): string {
 }
 
 const taskLine = (t: ExchangeTask) =>
-  `#${t.id} [${t.state}${t.owner && t.state !== 'submitted' ? `, ${t.owner}` : ''}] ${t.title}${t.to ? ` (for ${t.to})` : ''}${t.tier ? ` {${t.tier}}` : ''}`;
+  `#${t.id} [${t.inReview !== undefined ? `in review by ${t.reviewer}` : t.state}${t.owner && t.state !== 'submitted' && t.inReview === undefined ? `, ${t.owner}` : ''}] ${t.title}${t.to ? ` (for ${t.to})` : t.skill ? ` (for anyone with ${t.skill})` : ''}${t.tier ? ` {${t.tier}}` : ''}${t.held?.length ? ` waits for ${t.held.map((h) => `#${h}`).join(', ')}` : ''}${t.attempts ? ` attempt ${t.attempts}` : ''}`;
+
+/** Formats `agent-handoff task tree`: a task and its subtasks, indented. */
+export function formatTaskTree(tasks: ExchangeTask[]): string {
+  const depth = new Map<number, number>();
+  return tasks
+    .map((t) => {
+      const d = t.parent !== undefined && depth.has(t.parent) ? depth.get(t.parent)! + 1 : 0;
+      depth.set(t.id, d);
+      return `${'  '.repeat(d)}${taskLine(t)}`;
+    })
+    .join('\n');
+}
 
 /** Formats `agent-handoff task list`. */
 export function formatTasks(tasks: ExchangeTask[]): string {
@@ -419,6 +431,16 @@ export function formatTask(task: ExchangeTask): string {
     `  posted by ${task.from} ${task.time.slice(0, 16).replace('T', ' ')}${task.tier ? `, tier ${task.tier}` : ''}`,
   ];
   if (task.text) lines.push('', `  ${task.text.replace(/\n/g, '\n  ')}`);
+  if (task.criteria?.length) lines.push('', '  Acceptance criteria:', ...task.criteria.map((c) => `    - ${c}`));
+  const plan = [
+    task.parent !== undefined ? `part of #${task.parent}` : '',
+    task.dependsOn?.length ? `depends on ${task.dependsOn.map((d) => `#${d}`).join(', ')}` : '',
+    task.reviewer
+      ? `reviewed by ${task.reviewer}${task.inReview !== undefined ? ` (in review: #${task.inReview})` : ''}`
+      : '',
+    task.reviewOf !== undefined ? `reviews #${task.reviewOf}` : '',
+  ].filter(Boolean);
+  if (plan.length) lines.push(`  ${plan.join('; ')}`);
   lines.push('', '  History:');
   for (const e of task.history) {
     lines.push(`    ${e.time.slice(0, 16).replace('T', ' ')} ${e.state} by ${e.by}${e.note ? `: ${e.note}` : ''}`);

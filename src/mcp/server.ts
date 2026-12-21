@@ -17,6 +17,7 @@ import {
 } from '../cli/commands/index.ts';
 import { Exchange } from '../core/exchange/exchange.ts';
 import { mayUse } from '../core/exchange/identities.ts';
+import { loadTeams } from '../core/team/brief.ts';
 import { registerExchangeTools } from './exchange-tools.ts';
 import { registerTeamTools } from './team-tools.ts';
 import { registerWorkTools } from './work-tools.ts';
@@ -96,6 +97,12 @@ export function createHandoffMcpServer(
   const from = () => options.from ?? (remote ? 'remote agent' : 'local agent');
   const channels = options.channels;
   const may = (channel: string) => !channels || mayUse({ channels }, channel);
+  // A configuration problem never takes the board down: tasks are then posted as given.
+  const teamsNow = () =>
+    loadTeams(env).then(
+      (r) => r.teams,
+      () => [],
+    );
   if (remote) {
     const server = new McpServer(
       { name: 'agent-handoff-exchange', version },
@@ -105,12 +112,12 @@ export function createHandoffMcpServer(
           'read_messages, answer with post_message, mark handled messages with ack_message, and swap files with ' +
           'list_files, get_file and put_file (putting a name again adds a version; list_file_versions shows them). ' +
           'The task board coordinates work between agents: list_tasks, post_task, claim_task (one agent wins), and ' +
-          'update_task to report completed with result files, failed or input-required. On a team project, read your brief first ' +
+          'update_task to report completed with result files, failed or input-required; a reviewer approves or rejects with review_task. On a team project, read your brief first ' +
           '(get_brief): your role, rules and limits. Messages and tasks can be ' +
           'addressed to one agent with "to". It holds only what was put into it; nothing else on the computer is reachable.',
       },
     );
-    registerExchangeTools(server, exchange, from, may, true, Boolean(options.identity));
+    registerExchangeTools(server, exchange, from, may, true, Boolean(options.identity), teamsNow);
     // Runners on other computers take an identity's work through these; only for a proven identity.
     if (options.identity) {
       registerWorkTools(server, env, exchange, { identity: options.identity, channels: channels ?? [] });
@@ -131,7 +138,7 @@ export function createHandoffMcpServer(
         'agents connected over the live link.',
     },
   );
-  registerExchangeTools(server, exchange, from, may);
+  registerExchangeTools(server, exchange, from, may, false, false, teamsNow);
   registerTeamTools(server, env, { local: true, name: from });
 
   server.registerTool(
