@@ -36,9 +36,15 @@ import type { RunnerResult } from '../cli/commands/runner.ts';
 import type { SignInsResult } from '../cli/commands/sign-ins.ts';
 import type { HubRunnerResult, RunnerConfigInput, WorkerConfig } from '../cli/commands/hub-runner.ts';
 import type { HubPolicyResult } from '../cli/commands/hub-policy.ts';
-import type { AppliedView, TeamInput, TeamResult, TeamShowResult } from '../cli/commands/team.ts';
+import type { TeamReportResult, AppliedView, TeamInput, TeamResult, TeamShowResult } from '../cli/commands/team.ts';
 export type { AppliedView };
-export type { TeamApplyResult, TeamCheckResult, TeamInitResult, TeamSaveResult } from '../cli/commands/team.ts';
+export type {
+  TeamApplyResult,
+  TeamCheckResult,
+  TeamInitResult,
+  TeamReportResult,
+  TeamSaveResult,
+} from '../cli/commands/team.ts';
 import type { TaskInput, TaskResult } from '../cli/commands/tasks.ts';
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 
@@ -206,6 +212,10 @@ export const getBrief = (project: string, member: string) =>
   request<{ text: string }>(`/api/teams/${encodeURIComponent(project)}/brief/${encodeURIComponent(member)}`).then(
     (r) => r.text,
   );
+
+/** Same as `agent-handoff team report <project> --by <by> --json`: usage and today's budgets. */
+export const getTeamReport = (project: string, by: TeamReportResult['by'] = 'member') =>
+  request<TeamReportResult>(`/api/teams/${encodeURIComponent(project)}/report?by=${by}`);
 
 /** Same as `agent-handoff team check|init|save|apply`. */
 export const runTeam = <T extends TeamResult>(input: TeamInput) => post<T>('/api/teams', input);

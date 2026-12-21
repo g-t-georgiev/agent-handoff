@@ -19,9 +19,21 @@
 //   5. At most `max` agents per round, one at a time, each with a time limit.
 
 import { briefsFor, briefText, loadTeams } from '../../core/team/brief.ts';
-import { offeredTo, retryFor } from '../../core/team/tasks.ts';
+import { offeredTo, retryFor, teamIn } from '../../core/team/tasks.ts';
 import { PulseStore } from '../../core/exchange/pulse.ts';
-import { runWithEvents, startHeartbeat } from './run-activity.ts';
+import { runWithEvents, startHeartbeat, type RunResult } from './run-activity.ts';
+import {
+  addUsage,
+  budgetChecker,
+  coordinatorOf,
+  noticeOnce,
+  recordUsage,
+  usageEntry,
+  type RunUsage,
+  type UsageEntry,
+} from '../../core/team/usage.ts';
+import { memberOf, type LoadedTeam } from '../../core/team/brief.ts';
+import type { HubPolicy } from '../../core/team/schema.ts';
 import {
   logRouting,
   modelUnavailable,
@@ -188,7 +200,8 @@ export function decideJob(
   }
   if (routing && 'refused' in routing) {
     // Over the line: refused with the reason, never run on another tier.
-    return { identity, channel: item.channel, kind: item.kind, id: item.id, why: `not routed: ${routing.refused}` };
+    const why = routing.refused.startsWith(OVER_BUDGET) ? routing.refused : `not routed: ${routing.refused}`;
+    return { identity, channel: item.channel, kind: item.kind, id: item.id, why };
   }
   const write = run.write && item.trust !== undefined;
   const spec = agentSpec(run.agent, write);
@@ -214,6 +227,65 @@ export function decideJob(
   };
 }
 
+/** How a refusal for budget reasons starts. */
+export const OVER_BUDGET = 'over budget: ';
+
+/**
+ * Checks a job against its team's budgets: the reason, prefixed with OVER_BUDGET, and
+ * (unless notify is false, as in a preview) a notice to the team's coordinator once a
+ * day; undefined when it may run.
+ */
+export async function budgetRefusal(
+  exchange: Exchange,
+  teams: LoadedTeam[],
+  check: ReturnType<typeof budgetChecker>,
+  work: { identity: string; channel: string; kind: 'message' | 'task'; id: number; task?: ExchangeTask },
+  notify = true,
+): Promise<string | undefined> {
+  const over = await check(work).catch(() => undefined);
+  if (!over) return undefined;
+  const team = teamIn(teams, work.channel, work.task?.project);
+  if (team && notify) {
+    const what = work.task ? `Task #${work.id} (${work.task.title})` : `Message #${work.id}`;
+    await noticeOnce(
+      exchange,
+      work.channel,
+      `${work.kind} ${work.id}`,
+      coordinatorOf(team),
+      `${what} for ${work.identity} was not started: ${over}.`,
+    ).catch(() => {});
+  }
+  return `${OVER_BUDGET}${over}`;
+}
+
+/** A run's usage line: who, which work, which model, what it used. */
+export function runUsage(
+  job: RunnerJob,
+  teams: LoadedTeam[],
+  ran: { routing?: JobRouting; usage?: RunUsage },
+  durationMs: number,
+  policy?: HubPolicy,
+): UsageEntry {
+  const team = teamIn(teams, job.channel);
+  const member = team ? memberOf(team.effective, job.identity) : undefined;
+  const r = ran.routing;
+  return usageEntry(
+    {
+      kind: job.kind,
+      id: job.id,
+      identity: job.identity,
+      agent: job.agent,
+      ...((r?.project ?? team) ? { project: r?.project ?? team!.applied.project } : {}),
+      ...((r?.member ?? member) ? { member: r?.member ?? member! } : {}),
+      ...(r?.tier ? { tier: r.tier } : {}),
+      ...(r?.choice ? { alias: r.choice.alias, model: r.choice.model } : {}),
+      durationMs,
+    },
+    ran.usage,
+    policy,
+  );
+}
+
 /** How an agent is started: with write access in its folder, or read-only. */
 export function agentSpec(agent: RunAgent, write: boolean): { command: string; args: readonly string[] } {
   return write ? WRITE_AGENTS[agent] : REQUEST_AGENTS[agent];
@@ -226,10 +298,11 @@ export function agentSpec(agent: RunAgent, write: boolean): { command: string; a
 export async function runRouted(
   job: RunnerJob,
   prompt: string,
-  start: (args: string[]) => Promise<{ exitCode: number; stdout: string; stderr?: string }>,
-): Promise<{ exitCode: number; stdout: string; routing?: JobRouting }> {
+  start: (args: string[]) => Promise<RunResult>,
+): Promise<{ exitCode: number; stdout: string; routing?: JobRouting; usage?: RunUsage }> {
   const routing = job.routing;
   let result = await start(job.args);
+  let usage = result.usage;
   if (!routing?.choice) return { ...result, ...(routing ? { routing } : {}) };
   const base = agentSpec(job.agent, job.write).args;
   let used = routing.choice;
@@ -239,10 +312,12 @@ export async function runRouted(
     used = fallback;
     attempts += 1;
     result = await start(withModel(job.agent, base, fallback));
+    usage = addUsage(usage, result.usage);
   }
   return {
     exitCode: result.exitCode,
     stdout: result.stdout,
+    ...(usage ? { usage } : {}),
     routing: {
       ...routing,
       choice: used,
@@ -294,13 +369,32 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
     if (teams instanceof Error) return tier ? { refused: teams.message } : undefined;
     return routeWork(teams, { identity, agent, channel: item.channel, ...(tier ? { tier } : {}) });
   };
+  const teamList = teams instanceof Error ? [] : teams.teams;
+  const budget = budgetChecker(exchange, teamList);
   for (const identity of identities) {
     const offer =
       teams instanceof Error
         ? undefined
         : (channel: string, task: ExchangeTask) => offeredTo(teams.teams, channel, identity.name, task);
     for (const item of await workFor(exchange, identity, trust, input.channels, offer)) {
-      const decided = decideJob(identity.name, identity.run, item, routeOf(identity.name, identity.run.agent, item));
+      let route = routeOf(identity.name, identity.run.agent, item);
+      if (!(route && 'refused' in route)) {
+        const over = await budgetRefusal(
+          exchange,
+          teamList,
+          budget,
+          {
+            identity: identity.name,
+            channel: item.channel,
+            kind: item.kind,
+            id: item.id,
+            ...(item.task ? { task: item.task } : {}),
+          },
+          !!input.apply,
+        );
+        if (over) route = { refused: over };
+      }
+      const decided = decideJob(identity.name, identity.run, item, route);
       if ('why' in decided) skipped.push(decided);
       else jobs.push(decided);
     }
@@ -348,6 +442,18 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
   const done: RunnerJob[] = [];
   for (const job of jobs.slice(0, max)) {
     const result = strip(job);
+    // Checked again before each run: earlier runs this round used tokens too.
+    const over = await budgetRefusal(exchange, teamList, budgetChecker(exchange, teamList), {
+      identity: job.identity,
+      channel: job.channel,
+      kind: job.kind,
+      id: job.id,
+      ...(job.task ? { task: job.task } : {}),
+    });
+    if (over) {
+      skipped.push({ ...pick(job), why: over });
+      continue;
+    }
     if (job.task) {
       // Claim first, so no other runner or agent starts the same task.
       try {
@@ -368,6 +474,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
       .start(job.channel, { identity: job.identity, agent: job.agent, kind: job.kind, id: job.id })
       .catch(() => {});
     const beats = startHeartbeat((lines) => pulse.beat(job.channel, job.kind, job.id, lines));
+    const began = Date.now();
     const ran = await runRouted(job, prompt, (args) =>
       runWithEvents(
         run,
@@ -386,6 +493,11 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
     await pulse.end(job.channel, job.kind, job.id, exitCode).catch(() => {});
     if (ran.routing) result.routing = ran.routing;
     await logRouting(exchange, job.channel, routingEntry(job, ran.routing, exitCode)).catch(() => {});
+    await recordUsage(
+      exchange,
+      job.channel,
+      runUsage(job, teamList, ran, Date.now() - began, teams instanceof Error ? undefined : teams.policy),
+    ).catch(() => {});
     // A reply addressed to another agent the runner wakes would wake it in turn, and the two could
     // answer each other forever; such replies point at the message (replyTo) without a `to`.
     const address = !identities.some((i) => same(job.from, i.name));

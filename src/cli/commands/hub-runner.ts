@@ -315,6 +315,7 @@ export async function hubRunnerCommand(
         ...(brief ? { brief } : {}),
       });
       // Heartbeats and activity lines go to the hub while the agent runs.
+      const began = Date.now();
       const beats = startHeartbeat((activity) =>
         hub.call('heartbeat_work', { channel: job.channel, kind: job.kind, id: job.id, activity }),
       );
@@ -342,6 +343,7 @@ export async function hubRunnerCommand(
         exitCode,
         agent: job.agent,
         ...(ran.routing?.choice ? { alias: ran.routing.choice.alias, attempts: ran.routing.attempts ?? 1 } : {}),
+        usage: { ...ran.usage, durationMs: Date.now() - began },
       })) as RunnerJob['outcome'];
       done.push({ ...strip(job), ...(ran.routing ? { routing: ran.routing } : {}), ...(outcome ? { outcome } : {}) });
     }

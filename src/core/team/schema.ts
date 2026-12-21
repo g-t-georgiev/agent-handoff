@@ -52,6 +52,18 @@ export const modelAliasSchema = z
     id: z.string().min(1).max(100).describe("The vendor's model id"),
     fallback: key('fallback').optional().describe('Alias to use when this model is not available to the account'),
     effort: z.enum(['low', 'medium', 'high']).optional().describe('Reasoning effort, where the CLI or API offers it'),
+    price: z
+      .object({
+        input: z.number().nonnegative().max(10_000),
+        output: z.number().nonnegative().max(10_000),
+        cacheRead: z.number().nonnegative().max(10_000).optional(),
+        cacheWrite: z.number().nonnegative().max(10_000).optional(),
+      })
+      .strict()
+      .optional()
+      .describe(
+        'US dollars per million tokens, to estimate cost where the CLI reports tokens but no cost; keep it up to date',
+      ),
   })
   .strict();
 

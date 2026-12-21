@@ -24,9 +24,18 @@ describe('run activity', () => {
         },
       }),
     );
-    reader.line(event({ type: 'result', subtype: 'success', result: 'The speed now shows in km/h.' }));
+    reader.line(
+      event({
+        type: 'result',
+        subtype: 'success',
+        result: 'The speed now shows in km/h.',
+        usage: { input_tokens: 12, output_tokens: 34, cache_read_input_tokens: 56, cache_creation_input_tokens: 7 },
+        total_cost_usd: 0.05,
+      }),
+    );
     expect(lines).toEqual(['reading src/ui/Hud.tsx', 'editing src/ui/Hud.tsx', 'running bun run test']);
     expect(reader.output()).toBe('The speed now shows in km/h.');
+    expect(reader.usage()).toEqual({ input: 12, output: 34, cacheRead: 56, cacheWrite: 7, cost: 0.05 });
 
     // Without a result event, the text it wrote; plain text stays plain.
     const partial = new EventReader(() => {});

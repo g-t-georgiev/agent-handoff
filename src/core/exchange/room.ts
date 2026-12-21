@@ -184,10 +184,13 @@ export function buildRoom(input: RoomInput): TeamRoom {
   }
 
   for (const message of input.messages) {
-    const sender = find(message.from);
-    sender.messages++;
-    sender.lastSeen = later(sender.lastSeen, message.time);
-    if (message.remote) sender.remote = true;
+    // The board's own notices (a budget reached) still count as unread for their target.
+    const sender = message.from === BOARD_ACTOR ? undefined : find(message.from);
+    if (sender) {
+      sender.messages++;
+      sender.lastSeen = later(sender.lastSeen, message.time);
+      if (message.remote) sender.remote = true;
+    }
     if (message.to) {
       const target = find(message.to);
       if (!message.ackedBy?.some((by) => lower(by) === lower(target.name))) target.unread++;

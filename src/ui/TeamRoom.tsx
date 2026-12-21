@@ -14,6 +14,8 @@ import {
   type TeamRoom as Room,
   type RoutingEntry,
   type Run,
+  getTeamReport,
+  type TeamReportResult,
 } from './api.ts';
 
 /** A run whose last heartbeat is older than this shows as stuck (core/exchange/pulse.ts). */
@@ -125,14 +127,100 @@ function membersOf(teams: AppliedView[]): MemberOf {
  * the team as which member, with what role and tiers. Changed only by the hub's
  * operator with team apply.
  */
+const tokens = (n: number) =>
+  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n);
+
+/** One budget line: used of limit, as a bar when there is a limit. */
+function Meter({ label, used, limit }: { label: string; used: number; limit?: number }) {
+  const share = limit ? Math.min(100, Math.round((used / limit) * 100)) : undefined;
+  return (
+    <li className={share !== undefined && share >= 100 ? 'over' : undefined}>
+      <span className="name">{label}</span>{' '}
+      <span className="meta">
+        {tokens(used)}
+        {limit ? ` of ${tokens(limit)}` : ''} tokens today
+      </span>
+      {share !== undefined ? (
+        <span className="progress" title={`${share}% of the daily budget`}>
+          <span style={{ width: `${share}%` }} />
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+/** A project's usage: today against its budgets, and the last 7 days by member, tier or model. */
+function Usage({ project, stamp }: { project: string; stamp?: Date }) {
+  const [by, setBy] = useState<TeamReportResult['by']>('member');
+  const [report, setReport] = useState<TeamReportResult>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    getTeamReport(project, by).then(
+      (r) => {
+        setReport(r);
+        setError(undefined);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, [project, by, stamp]);
+  if (error) return <p className="meta error">Usage: {error}</p>;
+  if (!report) return null;
+  const b = report.budget;
+  return (
+    <details className="usage">
+      <summary className="meta">
+        Usage: {tokens(b.used)}
+        {b.limit ? ` of ${tokens(b.limit)}` : ''} tokens today
+        {b.limit && b.used >= b.limit ? ' · budget used up' : ''}
+      </summary>
+      <ul className="meters">
+        <Meter label="Project" used={b.used} {...(b.limit ? { limit: b.limit } : {})} />
+        {Object.entries(b.members)
+          .filter(([, m]) => m.used || m.limit)
+          .map(([name, m]) => (
+            <Meter key={name} label={name} used={m.used} {...(m.limit ? { limit: m.limit } : {})} />
+          ))}
+      </ul>
+      <label className="meta">
+        Last 7 days by{' '}
+        <select value={by} onChange={(e) => setBy(e.target.value as TeamReportResult['by'])}>
+          <option value="member">member</option>
+          <option value="tier">tier</option>
+          <option value="model">model</option>
+          <option value="day">day</option>
+        </select>
+      </label>
+      {report.rows.length ? (
+        <table className="usage-table">
+          <tbody>
+            {report.rows.map((r) => (
+              <tr key={r.key}>
+                <td>{r.key}</td>
+                <td>{r.runs} run(s)</td>
+                <td>{tokens(r.tokens)}</td>
+                <td>{r.cost ? `${r.estimated ? '~' : ''}$${r.cost.toFixed(2)}` : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="meta">No runs recorded.</p>
+      )}
+      <p className="meta">{report.note}</p>
+    </details>
+  );
+}
+
 function TeamConfigPanel({
   teams,
   participants,
   onEdit,
+  stamp,
 }: {
   teams: AppliedView[];
   participants: Participant[];
   onEdit?: (team: AppliedView) => void;
+  stamp?: Date;
 }) {
   const [brief, setBrief] = useState<{ title: string; text: string }>();
   const showBrief = (project: string, member: string) =>
@@ -184,6 +272,7 @@ function TeamConfigPanel({
               </li>
             ))}
           </ul>
+          <Usage project={t.project} {...(stamp ? { stamp } : {})} />
           {onEdit ? (
             <button type="button" className="link" onClick={() => onEdit(t)}>
               Team settings
@@ -219,12 +308,18 @@ function Roster(props: {
   filter?: string;
   onFilter: (name?: string) => void;
   onOpenTask: (id: number) => void;
+  stamp?: Date;
 }) {
   const members = membersOf(props.teams);
   return (
     <aside className="roster" aria-label="Participants">
       <h3>Participants</h3>
-      <TeamConfigPanel teams={props.teams} participants={props.participants} onEdit={props.onEditTeam} />
+      <TeamConfigPanel
+        teams={props.teams}
+        participants={props.participants}
+        onEdit={props.onEditTeam}
+        {...(props.stamp ? { stamp: props.stamp } : {})}
+      />
       <ul>
         {props.participants.map((p) => (
           <li key={p.name} className={sameName(props.filter, p.name) ? 'selected' : undefined}>
@@ -1062,6 +1157,7 @@ export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?
           filter={filter}
           onFilter={setFilter}
           onOpenTask={setOpenId}
+          {...(updated ? { stamp: updated } : {})}
         />
         <Board
           room={room}

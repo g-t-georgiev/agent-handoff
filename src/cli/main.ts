@@ -249,6 +249,8 @@ Commands:
       --channel <name>     Only the teams working in this channel
   team diff <project> <file>  What applying the file would change
   team brief <project> <member>  A member's brief (rules, rule files, role, limits, team), as its agent gets it
+  team report <project> [--since <date>] [--by member|tier|model|day]
+                              Tokens and cost of the runs in a project, and today's budgets
   task list <channel>    The channel's task board (states as in A2A: submitted, working,
                          input-required, completed, failed, canceled, rejected)
       --state <state>      Only tasks in that state
@@ -426,6 +428,7 @@ async function main(argv: string[]): Promise<number> {
         hub: { type: 'string' },
         repo: { type: 'string' },
         goal: { type: 'string' },
+        by: { type: 'string' },
         force: { type: 'boolean' },
         tier: { type: 'string' },
         skill: { type: 'string' },
@@ -1042,6 +1045,13 @@ async function main(argv: string[]): Promise<number> {
           ...(values.apply ? { apply: true } : {}),
           ...(values.repo ? { repo: values.repo } : {}),
           ...(action === 'show' && values.channel ? { channel: values.channel } : {}),
+          ...(action === 'report'
+            ? {
+                ...(rest[1] ? { project: rest[1] } : {}),
+                ...(values.since ? { since: values.since } : {}),
+                ...(values.by ? { by: values.by } : {}),
+              }
+            : {}),
         });
         print(result, formatTeam);
         return 'ok' in result && result.ok === false ? 1 : 0;

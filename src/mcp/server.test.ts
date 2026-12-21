@@ -44,6 +44,7 @@ describe('agent-handoff MCP server', () => {
       'get_file',
       'get_handover_prompt',
       'get_team',
+      'get_usage',
       'list_agents',
       'list_channels',
       'list_file_versions',

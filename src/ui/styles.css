@@ -1392,3 +1392,35 @@ label.inline {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.usage {
+  margin: 0.4rem 0;
+}
+.usage .meters {
+  list-style: none;
+  padding: 0;
+  margin: 0.3rem 0;
+}
+.usage .meters li {
+  margin-bottom: 0.3rem;
+}
+.usage .meters li.over .meta {
+  color: var(--danger, #e5484d);
+}
+.usage .meters li.over .progress > span {
+  background: var(--danger, #e5484d);
+}
+.usage-table {
+  width: 100%;
+  font-size: 0.85em;
+  border-collapse: collapse;
+  margin: 0.3rem 0;
+}
+.usage-table td {
+  padding: 0.15rem 0.3rem;
+  border-bottom: 1px solid var(--border, #333);
+}
+.usage-table td:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}

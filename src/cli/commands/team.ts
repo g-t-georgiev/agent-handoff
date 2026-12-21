@@ -30,7 +30,8 @@ import {
   TeamError,
   type ConfigNote,
 } from '../../core/team/check.ts';
-import { briefsFor, briefText, type Brief } from '../../core/team/brief.ts';
+import { briefsFor, briefText, loadTeams, type Brief } from '../../core/team/brief.ts';
+import { budgetState, readUsage, reportBy, type BudgetState, type ReportRow } from '../../core/team/usage.ts';
 import { diffConfig, type ConfigChange } from '../../core/team/diff.ts';
 import type { HubPolicy, TeamConfig } from '../../core/team/schema.ts';
 import {
@@ -54,6 +55,7 @@ export const TEAM_USAGE = [
   '  agent-handoff team show --channel <name>    The configurations of the teams working in a channel',
   '  agent-handoff team diff <project> <file>    What applying the file would change',
   "  agent-handoff team brief <project> <member> A member's brief, as its agent gets it",
+  '  agent-handoff team report <project> [--since <date>] [--by member|tier|model|day]  Usage and budgets',
 ].join('\n');
 
 export interface TeamInput {
@@ -78,6 +80,25 @@ export interface TeamInput {
   force?: boolean;
   /** apply: a first message for the team, posted to the lead after the configuration is applied. */
   goal?: string;
+  /** report: from this date or time (default: the last 7 days). */
+  since?: string;
+  /** report: how to group the usage (default: member). */
+  by?: string;
+}
+
+export const REPORT_BY = ['member', 'tier', 'model', 'day'] as const;
+
+export interface TeamReportResult {
+  action: 'report';
+  project: string;
+  since: string;
+  by: (typeof REPORT_BY)[number];
+  rows: ReportRow[];
+  total: ReportRow;
+  /** Today, against the budgets. */
+  budget: BudgetState;
+  /** Usage the hub cannot see. */
+  note: string;
 }
 
 export interface TeamCheckResult {
@@ -169,6 +190,7 @@ export interface TeamDiffResult {
 }
 
 export type TeamResult =
+  | TeamReportResult
   | TeamCheckResult
   | TeamApplyResult
   | TeamShowResult
@@ -450,6 +472,45 @@ export async function teamCommand(env: Environment, input: TeamInput = {}): Prom
           file,
           ...(current ? { current: current.version } : {}),
           changes: diffConfig(current?.config, parsed.config),
+        };
+      }
+      case 'report': {
+        if (!input.project) throw new UsageError(TEAM_USAGE);
+        const by = (input.by ?? 'member') as TeamReportResult['by'];
+        if (!REPORT_BY.includes(by)) throw new UsageError(`--by is one of ${REPORT_BY.join(', ')}.`);
+        const since = input.since ? new Date(input.since) : new Date(Date.now() - 7 * 86_400_000);
+        if (Number.isNaN(since.getTime())) throw new UsageError(`--since: not a date: ${input.since}`);
+        const { teams } = await loadTeams(env);
+        const team = teams.find((t) => t.applied.project === input.project);
+        if (!team) throw new UsageError(`No applied configuration for ${input.project}.`);
+        const exchange = new Exchange(env);
+        const entries = (
+          await Promise.all(team.effective.channels.map((c) => readUsage(exchange, c, since.toISOString())))
+        )
+          .flat()
+          .filter((e) => !e.project || e.project === input.project);
+        return {
+          action,
+          project: input.project,
+          since: since.toISOString(),
+          by,
+          rows: reportBy(entries, by),
+          total: reportBy(
+            entries.map((e) => ({ ...e, member: 'total', identity: 'total' })),
+            'member',
+          )[0] ?? {
+            key: 'total',
+            runs: 0,
+            tokens: 0,
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cost: 0,
+            estimated: false,
+            unknown: 0,
+          },
+          budget: await budgetState(exchange, team),
+          note: 'Only runs the runners started are counted: connectors (claude.ai, ChatGPT, the Gemini app, cloud sessions) are not visible to the hub.',
         };
       }
       default:

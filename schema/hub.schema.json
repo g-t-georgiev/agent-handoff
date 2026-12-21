@@ -39,6 +39,34 @@
             "description": "Reasoning effort, where the CLI or API offers it",
             "type": "string",
             "enum": ["low", "medium", "high"]
+          },
+          "price": {
+            "description": "US dollars per million tokens, to estimate cost where the CLI reports tokens but no cost; keep it up to date",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "cacheRead": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "cacheWrite": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            },
+            "required": ["input", "output"],
+            "additionalProperties": false
           }
         },
         "required": ["vendor", "id"],

@@ -12,6 +12,7 @@ import { runnerCommand } from './runner.ts';
 import { parseTeam } from '../../core/team/check.ts';
 import { readRouting } from '../../core/team/route.ts';
 import { PulseStore } from '../../core/exchange/pulse.ts';
+import { readUsage } from '../../core/team/usage.ts';
 import { policyFile, TeamStore } from '../../core/team/store.ts';
 
 let home: string;
@@ -325,5 +326,64 @@ describe('runner', () => {
     expect(pulse.runs['task 1']).toMatchObject({ identity: 'Claude', agent: 'claude', exitCode: 0 });
     expect(pulse.runs['task 1']!.activity.map((a) => a.text)).toEqual(['editing src/Hud.tsx']);
     expect(pulse.seen.claude).toBeDefined();
+  });
+
+  it('records what each run used, and stops waking a member over its daily budget', async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await new TeamStore(env).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        members: { Builder: { identity: 'Claude', budget: { daily: { tokens: 1000 } } } },
+      }).config!,
+      { hash: 'h' },
+    );
+    await board.post('game', { name: 'user' }, { title: 'One', to: 'Claude' });
+    await board.post('game', { name: 'user' }, { title: 'Two', to: 'Claude' });
+    const result = JSON.stringify({
+      type: 'result',
+      result: 'Done.',
+      usage: { input_tokens: 800, output_tokens: 300, cache_read_input_tokens: 5000 },
+      total_cost_usd: 0.02,
+    });
+    const run = await runnerCommand(
+      env,
+      { apply: true },
+      fakeRun((call) => {
+        call.options.onLine?.(result);
+        return { exitCode: 0, stdout: result };
+      }),
+    );
+    expect(calls).toHaveLength(1);
+    expect(run.skipped).toEqual([
+      expect.objectContaining({ id: 2, why: expect.stringMatching(/^over budget: Builder used its daily budget/) }),
+    ]);
+    expect(await readUsage(ex, 'game')).toEqual([
+      expect.objectContaining({
+        id: 1,
+        identity: 'Claude',
+        member: 'Builder',
+        project: 'game',
+        input: 800,
+        output: 300,
+        cacheRead: 5000,
+        tokens: 1100,
+        cost: 0.02,
+      }),
+    ]);
+    // A preview tells nobody; not woken on the next round either, and the user hears once.
+    await runnerCommand(env, {}, fakeRun());
+    await runnerCommand(env, { apply: true }, fakeRun());
+    expect(calls).toHaveLength(1);
+    const notices = (await ex.read('game')).filter((m) => m.from === 'agent-handoff');
+    expect(notices).toEqual([
+      expect.objectContaining({
+        to: 'user',
+        text: expect.stringContaining('Task #2 (Two) for Claude was not started'),
+      }),
+    ]);
+    expect((await board.get('game', 2)).state).toBe('submitted');
   });
 });
