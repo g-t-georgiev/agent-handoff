@@ -17,13 +17,21 @@
 //      own folder. Nothing that reads this computer; text going out redacted.
 //   5. Every request logged locally (method, path, status, client, tool; never
 //      bodies, tokens or query strings).
+//
+// Besides /mcp and the sign-in routes it answers:
+//
+//   GET /health   { ok, version } for a host's checks; no sign-in, no contents
+//   GET /events   exchange changes as Server-Sent Events, signed in like /mcp,
+//                 narrowed to the caller's channels (names only, never contents)
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { Environment } from '../core/index.ts';
-import { ALL_CHANNELS, Identities, KEY_PREFIX, type Caller } from '../core/exchange/identities.ts';
+import { eventStreamResponse } from '../core/exchange/event-stream.ts';
+import { ALL_CHANNELS, Identities, KEY_PREFIX, mayUse, type Caller } from '../core/exchange/identities.ts';
+import { sharedWatcher, type ExchangeEvent, type ExchangeWatcher } from '../core/exchange/watch.ts';
 import { OAuthServer, type ApprovalRequest } from './oauth.ts';
 import { createHandoffMcpServer } from './server.ts';
 
@@ -49,6 +57,8 @@ export interface HttpServerOptions {
   /** Requests per minute per client on /mcp (default 240). */
   rateLimit?: number;
   cwd?: string;
+  /** Source of /events; one shared per data folder by default. */
+  watcher?: ExchangeWatcher;
   now?: () => number;
   fetch?: (input: URL | string, init?: RequestInit) => Promise<Response>;
 }
@@ -78,6 +88,20 @@ class RateLimiter {
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
+
+/** Open /events streams allowed per client at once. */
+export const MAX_EVENT_STREAMS = 4;
+
+/** What a caller may see of an exchange event: only its channels; identity changes only with every channel. */
+export function eventFor(caller: Caller, event: ExchangeEvent): ExchangeEvent | undefined {
+  if (event.type === 'room') return mayUse(caller, event.channel) ? event : undefined;
+  if (event.type === 'rooms') {
+    const added = event.added.filter((c) => mayUse(caller, c));
+    const removed = event.removed.filter((c) => mayUse(caller, c));
+    return added.length || removed.length ? { type: 'rooms', added, removed } : undefined;
+  }
+  return caller.channels.includes(ALL_CHANNELS) ? event : undefined;
+}
 
 /** Builds the handler. `origin` is the local URL it is served at, e.g. http://127.0.0.1:8765. */
 export function createHttpMcpHandler(options: HttpServerOptions) {
@@ -131,6 +155,12 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
     });
 
   const identities = new Identities(options.env);
+  const watcher = options.watcher ?? sharedWatcher(options.env);
+  const streams = new Map<string, number>();
+  const signInRequired = () =>
+    plain(401, 'Sign in required.', {
+      'www-authenticate': `Bearer realm="agent-handoff", resource_metadata="${oauth.resourceMetadataUrl}"`,
+    });
 
   /**
    * Who sent the request: an agent identity (its own key, or a connector bound
@@ -212,13 +242,38 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
           if (request.headers.get('sec-fetch-site') === 'cross-site' && !origin)
             return plain(403, 'Cross-site request.');
 
+          if (url.pathname === '/health' && request.method === 'GET') {
+            return new Response(JSON.stringify({ ok: true, version: options.version }), {
+              headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+            });
+          }
+
+          if (url.pathname === '/events' && request.method === 'GET') {
+            const who = await authenticate(request);
+            if (!who) return signInRequired();
+            const id = who.clientId;
+            clientId = id;
+            const wait = mcpLimit.take(id);
+            if (wait) return plain(429, 'Too many requests.', { 'retry-after': String(wait) });
+            const open = streams.get(id) ?? 0;
+            if (open >= MAX_EVENT_STREAMS) return plain(429, 'Too many open event streams.');
+            streams.set(id, open + 1);
+            return eventStreamResponse(watcher, {
+              signal: request.signal,
+              select: (event) => eventFor(who.caller, event),
+              // Rights may have changed: end the stream so the client signs in again and gets the new ones.
+              endOn: (event) => event.type === 'identities',
+              onClose: () => {
+                const left = (streams.get(id) ?? 1) - 1;
+                if (left > 0) streams.set(id, left);
+                else streams.delete(id);
+              },
+            });
+          }
+
           if (url.pathname === '/mcp') {
             const who = await authenticate(request);
-            if (!who) {
-              return plain(401, 'Sign in required.', {
-                'www-authenticate': `Bearer realm="agent-handoff", resource_metadata="${oauth.resourceMetadataUrl}"`,
-              });
-            }
+            if (!who) return signInRequired();
             clientId = who.clientId;
             const wait = mcpLimit.take(who.clientId);
             if (wait) return plain(429, 'Too many requests.', { 'retry-after': String(wait) });

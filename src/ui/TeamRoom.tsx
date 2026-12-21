@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useExchangeEvents, usePolling } from './events.ts';
 import {
   getRoom,
   runTask,
@@ -594,11 +595,13 @@ export function TeamRoom({ channel }: { channel: string }) {
     setOpenId(undefined);
     setFilter(undefined);
     void load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
   }, [load]);
+
+  // Reload when this room or the identities change; poll only while events are not live.
+  const live = useExchangeEvents((event) => {
+    if ((event.type === 'room' && event.channel === channel) || event.type === 'identities') void load();
+  });
+  usePolling(() => void load(), REFRESH_MS, live);
 
   if (!room) return error ? <p className="error">{error}</p> : <p>Loading {channel}…</p>;
   const tasks = Object.values(room.board).flat();
@@ -615,7 +618,11 @@ export function TeamRoom({ channel }: { channel: string }) {
           {room.files.length} file(s)
         </span>
         <span className="meta right">
-          {error ? <span className="error">Not refreshed: {error}</span> : `Updated ${updated?.toLocaleTimeString()}`}{' '}
+          {error ? (
+            <span className="error">Not refreshed: {error}</span>
+          ) : (
+            `${live ? 'Live, updated' : 'Updated'} ${updated?.toLocaleTimeString()}`
+          )}{' '}
           <button type="button" onClick={() => void load()}>
             Refresh
           </button>

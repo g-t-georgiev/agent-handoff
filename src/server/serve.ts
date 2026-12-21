@@ -37,6 +37,8 @@ export function startServer(env: Environment, options: ServeOptions): string {
     port: options.port,
     // claude.ai exports are uploaded to POST /api/import; Bun's default limit is 128 MiB.
     maxRequestBodySize: 2 * 1024 * 1024 * 1024,
+    // /api/events sends a keep-alive every 20 s; Bun's default idle limit is 10 s.
+    idleTimeout: 60,
     async fetch(request) {
       const apiResponse = await api(request);
       if (apiResponse) return apiResponse;

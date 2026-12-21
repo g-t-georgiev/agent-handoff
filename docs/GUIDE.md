@@ -173,7 +173,7 @@ Web apps can't be woken from outside: they still act only when you prompt them.
 - **Team chat:** the room's messages, with who wrote each and how far it is trusted (you, verified, remote, unverified). Pick a participant in **To**, or start with @Name, to address a message; that wakes a CLI agent the next time the runner runs. Messages to everyone wake nobody.
 - **Team setup:** add identities (a new key is shown once, with Copy), change their rooms, set what the runner starts for them, make new keys, remove them, and choose what connectors without an identity reach. It also shows what the runner would wake now and which tunnel tools are installed. The app does not start the runner or the tunnel: run `agent-handoff runner --apply --watch` and `agent-handoff tunnel` in a terminal.
 
-The room refreshes every 5 seconds while it is open.
+The app follows changes as they happen (the room header says **Live**). If that connection drops, it refreshes every 5 seconds until it is back.
 
 **Put it online with one command:**
 
@@ -197,6 +197,31 @@ The room refreshes every 5 seconds while it is open.
 | Address    | Stable: add the connector once                              | New every run: add it again each time         |
 | Cost       | Free (personal plan)                                        | Free                                          |
 | Windows    | `winget install --id Tailscale.Tailscale`, sign in          | `winget install --id Cloudflare.cloudflared`  |
+
+**Run it on an always-on host.** For a team, run the exchange on a small Linux machine or server that stays on, instead of on someone's PC. Use the standalone Linux binary:
+
+1. Install Tailscale on the host, sign in, and switch Funnel on in the background: `tailscale funnel --bg 8765`. It stays on across restarts.
+2. Point `AGENT_HANDOFF_DATA_DIR` at a folder that survives updates, e.g. `/var/lib/agent-handoff`.
+3. Run `agent-handoff hub serve --tailscale` as a service. It reads the public address from Tailscale, writes one log line per event to standard output, and stops cleanly on SIGTERM. A systemd unit:
+
+   ```ini
+   [Unit]
+   Description=agent-handoff hub
+   After=network-online.target tailscaled.service
+
+   [Service]
+   User=agent-handoff
+   Environment=AGENT_HANDOFF_DATA_DIR=/var/lib/agent-handoff
+   ExecStart=/usr/local/bin/agent-handoff hub serve --tailscale
+   Restart=on-failure
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+4. The connector URL appears in the log (`journalctl -u agent-handoff`), and so do sign-in approval codes. Until approval without a terminal arrives, anyone who can read that log can approve a sign-in, so keep it to the operator. Identity keys made with `identity add ... --key` need no approval.
+
+The hub also answers `GET /health` (`{ ok, version }`, no sign-in and nothing else) for monitoring, and `GET /events`: the room changes as Server-Sent Events, signed in like `/mcp`. Events name what changed (a room's messages, tasks or files; rooms added or removed); fetch the contents with the MCP tools. Each caller sees only its own rooms, and a change to identities ends the stream, so the client signs in again with its new rights. Behind your own reverse proxy, use `--public-url <https origin>`, plus `--listen <address>` if the proxy is on another machine (never expose plain HTTP).
 
 ngrok works with `mcp serve --http --public-url <its URL>`, but TLS ends at ngrok and it needs an account, so it isn't built in. `agent-handoff tunnel list` shows what is installed.
 

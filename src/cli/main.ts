@@ -208,6 +208,12 @@ Commands:
       --via cloudflared    Cloudflare quick tunnel instead (no account; new address each run)
       --port <n>           Local port (default: ${DEFAULT_MCP_HTTP_PORT})
   tunnel list            Which tunnel tools are installed, and how to install one
+  hub serve              Run the exchange on an always-on host (systemd or similar): mcp serve --http
+                         plus /health, live events at /events, log lines and a clean stop on SIGTERM
+      --tailscale          Read the public address from Tailscale (after tailscale funnel --bg <port>)
+      --public-url <url>   Or the https address in front of it
+      --listen <address>   Address to listen on (default: 127.0.0.1)
+      --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
   send <channel> <text>  Post a message to an exchange channel
       --reply-to <id>      As a reply to that message
       --to <agent>         Address it to one agent
@@ -368,6 +374,8 @@ async function main(argv: string[]): Promise<number> {
         port: { type: 'string' },
         http: { type: 'boolean', default: false },
         'public-url': { type: 'string' },
+        listen: { type: 'string' },
+        tailscale: { type: 'boolean', default: false },
         via: { type: 'string' },
         channel: { type: 'string' },
         'reply-to': { type: 'string' },
@@ -766,6 +774,24 @@ async function main(argv: string[]): Promise<number> {
           version: VERSION,
           port,
           tool: via,
+          ...(staticToken ? { staticToken } : {}),
+          ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
+        });
+      }
+      case 'hub': {
+        if (rest[0] !== 'serve')
+          throw new UsageError('Usage: agent-handoff hub serve [--tailscale | --public-url <url>]');
+        const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+        const { runHub } = await import('./hub-run.ts');
+        const staticToken = staticTokenFromEnv();
+        return await runHub({
+          env,
+          version: VERSION,
+          port,
+          tailscale: values.tailscale,
+          ...(values.listen ? { host: values.listen } : {}),
+          ...(values['public-url'] ? { publicUrl: values['public-url'] } : {}),
           ...(staticToken ? { staticToken } : {}),
           ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
         });

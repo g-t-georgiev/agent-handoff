@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoom, getRooms, type RoomSummary } from './api.ts';
+import { useExchangeEvents, usePolling } from './events.ts';
 import { TeamRoom } from './TeamRoom.tsx';
 import { TeamSetup } from './TeamSetup.tsx';
 
@@ -25,11 +26,12 @@ export function TeamsPanel() {
 
   useEffect(() => {
     void load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
-    }, 15000);
-    return () => clearInterval(timer);
   }, []);
+  // Room list counts change with every message and task; poll only while events are not live.
+  const live = useExchangeEvents((event) => {
+    if (event.type !== 'identities') void load();
+  });
+  usePolling(() => void load(), 15000, live);
 
   const create = (event: React.FormEvent) => {
     event.preventDefault();
