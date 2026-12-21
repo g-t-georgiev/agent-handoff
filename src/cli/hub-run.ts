@@ -56,9 +56,10 @@ export async function runHub(options: HubServeOptions): Promise<number> {
       ...(options.staticToken ? { staticToken: options.staticToken } : {}),
       ...(options.allowRedirectHosts?.length ? { allowRedirectHosts: options.allowRedirectHosts } : {}),
       onApprovalRequest: (r) =>
+        // No code here: service logs are read by more than the operator. Approve by label instead.
         log(
-          `sign-in request from "${r.clientName}" (returns to ${r.redirectHost}); approval code ${r.code}. ` +
-            'Type it on the approval page only if you started this sign-in.',
+          `sign-in request ${r.label} from "${r.clientName}" (returns to ${r.redirectHost}). ` +
+            `If it was started by you or a teammate, approve it with: agent-handoff mcp approve ${r.label}`,
         ),
     });
   } catch (error) {

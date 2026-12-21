@@ -76,6 +76,7 @@ import {
   formatTasks,
   formatIdentity,
   formatMcpClients,
+  formatSignIns,
   formatRunner,
   formatRoom,
 } from './format.ts';
@@ -201,6 +202,9 @@ Commands:
       --public-url <url>   The https address of a tunnel you run yourself
       --allow-redirect-host <host>  Trust another sign-in redirect host (repeatable)
                            AGENT_HANDOFF_MCP_TOKEN (32+ characters) is also accepted as a bearer token
+  mcp pending            Sign-in requests waiting for approval, with the label each sign-in page shows
+  mcp approve <label>    Approve that request; its sign-in page carries on (no terminal code needed)
+  mcp deny <label>       Deny it
   mcp revoke             Sign out every connector of mcp serve --http
   mcp clients            Connectors that signed in to mcp serve --http, and the identity each is bound to
   tunnel                 Put the exchange online for claude.ai, ChatGPT and the Gemini app, and stop it
@@ -591,6 +595,18 @@ async function main(argv: string[]): Promise<number> {
           print(await mcpClientsCommand(env), formatMcpClients);
           return 0;
         }
+        if (sub === 'pending' || sub === 'approve' || sub === 'deny') {
+          const { signInsCommand } = await import('./commands/sign-ins.ts');
+          print(
+            await signInsCommand(env, {
+              action: sub === 'pending' ? 'list' : sub,
+              ...(name ? { request: name } : {}),
+              by: 'cli',
+            }),
+            formatSignIns,
+          );
+          return 0;
+        }
         if (sub === 'revoke') {
           const { createHttpMcpHandler } = await import('../mcp/http.ts');
           const handler = createHttpMcpHandler({ env, version: VERSION, port: 0, onApprovalRequest: () => {} });
@@ -614,9 +630,9 @@ async function main(argv: string[]): Promise<number> {
               ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
               onApprovalRequest: (r) =>
                 process.stderr.write(
-                  `\nSign-in request from "${r.clientName}" (returns to ${r.redirectHost}).\n` +
+                  `\nSign-in request ${r.label} from "${r.clientName}" (returns to ${r.redirectHost}).\n` +
                     `If you started it, type this code on the approval page: ${r.code}\n` +
-                    'If you did not, ignore it: nothing is granted without the code.\n\n',
+                    `(or run agent-handoff mcp approve ${r.label}). If you did not, ignore it: nothing is granted without approval.\n\n`,
                 ),
             });
           } catch (error) {

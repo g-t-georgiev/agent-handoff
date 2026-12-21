@@ -236,9 +236,12 @@ async function fileLocked<T>(dir: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Serialises writes per channel: in this process by a promise chain, across processes by a lock file. */
+/**
+ * Serialises writes per channel: in this process by a promise chain, across processes by a lock file.
+ * Also used for other small state files that several processes change (pending sign-ins).
+ */
 const locks = new Map<string, Promise<unknown>>();
-function locked<T>(dir: string, run: () => Promise<T>): Promise<T> {
+export function locked<T>(dir: string, run: () => Promise<T>): Promise<T> {
   const previous = locks.get(dir) ?? Promise.resolve();
   const guarded = () => fileLocked(dir, run);
   const next = previous.then(guarded, guarded);

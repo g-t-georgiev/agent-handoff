@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
 import { resolveEnvironment } from '../core/env.ts';
+import { pendingSignIns } from '../cli/commands/sign-ins.ts';
 import { createApiHandler } from './handler.ts';
 
 const api = createApiHandler(resolveEnvironment({ homeDir: path.resolve('tests/fixtures/home') }));
@@ -139,6 +140,49 @@ describe('Meshy routes', () => {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
       }
+    }
+  });
+});
+
+describe('sign-in routes', () => {
+  it('lists and decides live-link sign-in requests through the same command as the CLI', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-sign-ins-'));
+    try {
+      const env = resolveEnvironment({ homeDir: home, platform: 'linux' });
+      const local = createApiHandler(env);
+      const call = async (method: string, body?: unknown) => {
+        const res = await local(
+          new Request('http://localhost/api/sign-ins', {
+            method,
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+          }),
+        );
+        return { status: res!.status, body: (await res!.json()) as Record<string, any> };
+      };
+      expect((await call('GET')).body).toEqual({ pending: [] });
+      const { record } = (await pendingSignIns(env).open({
+        client: {
+          client_id: 'ah-x',
+          client_name: 'ChatGPT',
+          redirect_uris: ['https://chatgpt.com/cb'],
+          token_endpoint_auth_method: 'none',
+          created_at: 0,
+        },
+        redirect_uri: 'https://chatgpt.com/cb',
+        code_challenge: 'x'.repeat(43),
+        scope: 'mcp',
+        resource: 'http://127.0.0.1:8765/mcp',
+      }))!;
+      expect((await call('GET')).body.pending).toEqual([
+        expect.objectContaining({ label: record.label, clientName: 'ChatGPT', redirectHost: 'chatgpt.com' }),
+      ]);
+      expect((await call('POST', { action: 'open', request: record.label })).status).toBe(400);
+      const decided = await call('POST', { action: 'approve', request: record.id });
+      expect(decided.body.decided).toMatchObject({ decision: 'approved', decidedBy: 'app' });
+      expect((await call('POST', { action: 'deny', request: record.id })).status).toBe(400);
+      expect((await call('POST', { action: 'deny', request: 'ZZZZ' })).status).toBe(404);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
     }
   });
 });

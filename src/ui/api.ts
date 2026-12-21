@@ -33,6 +33,7 @@ import type { Participant, RoomSummary, TeamRoom } from '../core/exchange/room.t
 import type { ExchangeTask, TaskState } from '../core/exchange/tasks.ts';
 import type { IdentityInput, IdentityResult } from '../cli/commands/identities.ts';
 import type { RunnerResult } from '../cli/commands/runner.ts';
+import type { SignInsResult } from '../cli/commands/sign-ins.ts';
 import type { TaskInput, TaskResult } from '../cli/commands/tasks.ts';
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 
@@ -184,7 +185,15 @@ export const runIdentity = (input: Omit<IdentityInput, 'keyFile'>) => post<Ident
 /** Same as `agent-handoff runner --json` (a preview; the app never starts agents). */
 export const getRunnerPreview = () => request<RunnerResult>('/api/runner');
 
+/** Same as `agent-handoff mcp pending --json`. */
+export const getSignIns = () => request<SignInsResult>('/api/sign-ins');
+
+/** Same as `agent-handoff mcp approve|deny <label>`. */
+export const decideSignIn = (action: 'approve' | 'deny', requestId: string) =>
+  post<SignInsResult>('/api/sign-ins', { action, request: requestId });
+
 /** Same as `agent-handoff tunnel list --json`. */
 export const getTunnels = () => request<Array<TunnelChoice & { installed: boolean }>>('/api/tunnels');
 
+export type { PendingView } from '../mcp/pending.ts';
 export type { ExchangeMessage, ExchangeTask, IdentityView, Participant, RoomSummary, TaskState, TeamRoom };

@@ -183,7 +183,7 @@ The app follows changes as they happen (the room header says **Live**). If that 
    - **claude.ai:** Settings → Connectors → Add custom connector, paste the URL, leave OAuth on automatic. Any plan; Free allows one custom connector. On Team and Enterprise, an Owner adds it. It then also works in the Claude desktop and mobile apps.
    - **ChatGPT:** on chatgpt.com/plugins choose + → Add custom MCP server (older accounts: Settings → Apps → Advanced → Developer mode first), paste the URL, choose OAuth. Web only. OpenAI's pages disagree on whether Plus and Pro or only Business/Enterprise/Edu have it.
    - **Gemini app:** custom MCP apps can be added by URL on gemini.google.com for personal accounts in the US (18+, English, activity on). Google doesn't publish its sign-in redirect; if the sign-in page refuses it, restart with `--allow-redirect-host <host>`.
-4. **Approve the sign-in.** A page asks for a code that appears only in the terminal running the tunnel. Nothing is granted without it, and five wrong codes cancel the request. `agent-handoff mcp revoke` signs every connector out.
+4. **Approve the sign-in.** The sign-in page shows a request label (e.g. `K7QF`) and asks for a code that appears only in the terminal running the tunnel. Either type the code, or approve the request elsewhere and press **Wait for approval**: run `agent-handoff mcp approve K7QF` (`mcp pending` lists the requests), or use **Sign-in requests** in the app's Team setup. Approve only a request whose label matches a page you or a teammate has open. Nothing is granted without approval, five wrong codes cancel a request, and requests expire after 10 minutes. `agent-handoff mcp revoke` signs every connector out.
 5. Tell the agent which channel to use, e.g. "Read the racing-game channel in agent-handoff and do what the latest message asks."
 
 **Cloud sessions** (claude.ai chats, Claude Code on the web, ChatGPT, the Gemini app) reach the exchange only through the tunnel URL: as a custom connector, or in a cloud Claude Code session through the repository's `.mcp.json`. Nothing can wake them from outside: they act only when you prompt them, so after a `handover request --via exchange` you still tell the agent to read its channel.
@@ -219,7 +219,7 @@ The app follows changes as they happen (the room header says **Live**). If that 
    WantedBy=multi-user.target
    ```
 
-4. The connector URL appears in the log (`journalctl -u agent-handoff`), and so do sign-in approval codes. Until approval without a terminal arrives, anyone who can read that log can approve a sign-in, so keep it to the operator. Identity keys made with `identity add ... --key` need no approval.
+4. The connector URL appears in the log (`journalctl -u agent-handoff`). The hub writes no approval codes there: each sign-in request is logged with its label, and the operator approves it over SSH with `agent-handoff mcp approve <label>` (run as the same user, with the same `AGENT_HANDOFF_DATA_DIR`). Identity keys made with `identity add ... --key` need no approval.
 
 The hub also answers `GET /health` (`{ ok, version }`, no sign-in and nothing else) for monitoring, and `GET /events`: the room changes as Server-Sent Events, signed in like `/mcp`. Events name what changed (a room's messages, tasks or files; rooms added or removed); fetch the contents with the MCP tools. Each caller sees only its own rooms, and a change to identities ends the stream, so the client signs in again with its new rights. Behind your own reverse proxy, use `--public-url <https origin>`, plus `--listen <address>` if the proxy is on another machine (never expose plain HTTP).
 
@@ -228,7 +228,7 @@ ngrok works with `mcp serve --http --public-url <its URL>`, but TLS ends at ngro
 **Safety:**
 
 - The server listens on 127.0.0.1 only, and nothing is served as plain HTTP to the internet.
-- Sign-in uses OAuth 2.1 with PKCE, approved by the terminal code, or an agent identity's own key. Tokens are stored only as hashes in `~/.agent-handoff/mcp-http/oauth.json`, readable by you alone.
+- Sign-in uses OAuth 2.1 with PKCE, approved by the terminal code or by `mcp approve` (or the app) on this computer, or an agent identity's own key. Pending requests sit in `mcp-http/pending.json`, readable by you alone, with their codes only as hashes. Tokens are stored only as hashes in `~/.agent-handoff/mcp-http/oauth.json`, readable by you alone.
 - The server answers only its own address and the tunnel's.
 - Requests are rate limited and logged in `~/.agent-handoff/mcp-http/requests.log` (path, status, client, tool; never contents or tokens).
 - Exchange limits:

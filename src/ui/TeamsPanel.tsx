@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoom, getRooms, type RoomSummary } from './api.ts';
 import { useExchangeEvents, usePolling } from './events.ts';
 import { TeamRoom } from './TeamRoom.tsx';
-import { TeamSetup } from './TeamSetup.tsx';
+import { TeamSetup, useSignIns } from './TeamSetup.tsx';
 
 const SETUP = '#setup';
 
@@ -10,6 +10,7 @@ const SETUP = '#setup';
 export function TeamsPanel() {
   const [rooms, setRooms] = useState<RoomSummary[]>();
   const [error, setError] = useState<string>();
+  const signIns = useSignIns();
   const [selected, setSelected] = useState<string>();
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -94,7 +95,15 @@ export function TeamsPanel() {
           onClick={() => setSelected(SETUP)}
         >
           <span className="name">Team setup</span>
-          <span className="meta">Identities, runner, tunnel</span>
+          <span className="meta">
+            {signIns.pending.some((p) => !p.decision) ? (
+              <span className="badge">
+                {signIns.pending.filter((p) => !p.decision).length} sign-in request(s) waiting
+              </span>
+            ) : (
+              'Identities, sign-ins, runner, tunnel'
+            )}
+          </span>
         </button>
       </aside>
       {selected === SETUP ? (

@@ -29,6 +29,8 @@
 //   POST /api/identity     body: IdentityInput, no keyFile          (identity ...)
 //   GET  /api/runner                 what the runner would wake: a preview, never applied here
 //   GET  /api/tunnels                which tunnel tools are installed (tunnel list)
+//   GET  /api/sign-ins               live-link sign-in requests waiting for approval (mcp pending)
+//   POST /api/sign-ins     body: { action: 'approve' | 'deny', request }   (mcp approve | deny)
 //   GET  /api/events                 exchange changes as Server-Sent Events (names only, never contents)
 //
 // Writes happen only when the body says `apply: true`; the UI always asks first.
@@ -74,6 +76,7 @@ import { sendCommand } from '../cli/commands/exchange.ts';
 import { identityCommand, type IdentityInput } from '../cli/commands/identities.ts';
 import { roomCommand } from '../cli/commands/room.ts';
 import { runnerCommand } from '../cli/commands/runner.ts';
+import { signInsCommand } from '../cli/commands/sign-ins.ts';
 import { taskCommand, type TaskInput } from '../cli/commands/tasks.ts';
 import { tunnelChoices } from '../cli/commands/tunnel.ts';
 import type { Environment } from '../core/index.ts';
@@ -233,6 +236,13 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       }
       if (request.method === 'POST' && route === 'task') {
         return json(await taskCommand(env, await readJson<TaskInput>(request)));
+      }
+      if (request.method === 'GET' && route === 'sign-ins') return json(await signInsCommand(env));
+      if (request.method === 'POST' && route === 'sign-ins') {
+        const body = await readJson<{ action?: string; request?: string }>(request);
+        if (body.action !== 'approve' && body.action !== 'deny')
+          throw new UsageError('action must be approve or deny.');
+        return json(await signInsCommand(env, { action: body.action, request: body.request ?? '', by: 'app' }));
       }
       if (request.method === 'GET' && route === 'identities')
         return json(await identityCommand(env, { action: 'list' }));

@@ -9,7 +9,8 @@ import { resolveEnvironment, type Environment } from '../core/index.ts';
 import { Exchange } from '../core/exchange/exchange.ts';
 import { Identities } from '../core/exchange/identities.ts';
 import { ExchangeWatcher } from '../core/exchange/watch.ts';
-import { createHttpMcpHandler, MAX_EVENT_STREAMS, type HttpServerOptions } from './http.ts';
+import { createHttpMcpHandler, eventFor, MAX_EVENT_STREAMS, type HttpServerOptions } from './http.ts';
+import { signInsCommand } from '../cli/commands/sign-ins.ts';
 import type { ApprovalRequest } from './oauth.ts';
 
 const PORT = 8765;
@@ -261,6 +262,84 @@ describe('mcp serve --http', () => {
     expect(log).not.toContain('drift car');
   });
 
+  it('lets the operator approve or deny a request by its label while the page waits', async () => {
+    const h = make();
+    const start = async () => {
+      const registered = await call(h, `${LOCAL}/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          client_name: 'Claude',
+          redirect_uris: [CLAUDE_CALLBACK],
+          token_endpoint_auth_method: 'none',
+        }),
+      });
+      const { client_id } = (await registered.json()) as { client_id: string };
+      const { verifier, challenge } = pkce();
+      const query = new URLSearchParams({
+        response_type: 'code',
+        client_id,
+        redirect_uri: CLAUDE_CALLBACK,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        state: 'abc',
+      });
+      const html = await (await call(h, `${LOCAL}/authorize?${query}`)).text();
+      const approval = approvals.at(-1)!;
+      expect(html).toContain(approval.label);
+      expect(html).toContain(`mcp approve ${approval.label}`);
+      expect(html).not.toContain(approval.code);
+      return { client_id, verifier, approval };
+    };
+
+    const { client_id, verifier, approval } = await start();
+    const waiting = await call(h, `${LOCAL}/authorize/wait?request=${approval.id}`);
+    expect(waiting.status).toBe(200);
+    const waitingHtml = await waiting.text();
+    expect(waitingHtml).toContain('http-equiv="refresh"');
+    expect(waitingHtml).toContain(approval.label);
+
+    // The CLI (or the app) sees the request, without its code, and approves it by label.
+    const listed = await signInsCommand(env);
+    expect(listed.pending).toEqual([
+      expect.objectContaining({ label: approval.label, clientName: 'Claude', redirectHost: 'claude.ai' }),
+    ]);
+    expect(JSON.stringify(listed)).not.toContain(approval.code);
+    await signInsCommand(env, { action: 'approve', request: approval.label.toLowerCase(), by: 'cli' });
+    const done = await call(h, `${LOCAL}/authorize/wait?request=${approval.id}`);
+    expect(done.status).toBe(302);
+    const location = new URL(done.headers.get('location')!);
+    expect(location.searchParams.get('state')).toBe('abc');
+    const tokens = await call(
+      h,
+      `${LOCAL}/token`,
+      form({
+        grant_type: 'authorization_code',
+        code: location.searchParams.get('code')!,
+        redirect_uri: CLAUDE_CALLBACK,
+        client_id,
+        code_verifier: verifier,
+      }),
+    );
+    expect(tokens.status).toBe(200);
+    // Finished: gone from the list, and the page cannot finish it twice.
+    expect((await signInsCommand(env)).pending).toEqual([]);
+    expect((await call(h, `${LOCAL}/authorize/wait?request=${approval.id}`)).status).toBe(400);
+
+    // A denied request sends the client back with access_denied.
+    const second = await start();
+    await signInsCommand(env, { action: 'deny', request: second.approval.label, by: 'app' });
+    const denied = await call(h, `${LOCAL}/authorize/wait?request=${second.approval.id}`);
+    expect(new URL(denied.headers.get('location')!).searchParams.get('error')).toBe('access_denied');
+
+    // An approval meanwhile also finishes a page where the person presses Approve without a code.
+    const third = await start();
+    await signInsCommand(env, { action: 'approve', request: third.approval.label });
+    const pressed = await call(h, `${LOCAL}/authorize`, form({ request: third.approval.id, decision: 'approve' }));
+    expect(new URL(pressed.headers.get('location')!).searchParams.get('code')).toBeTruthy();
+    await expect(signInsCommand(env, { action: 'approve', request: 'ZZZZ' })).rejects.toThrow(/No sign-in request/);
+  });
+
   it('refuses wrong codes, reused codes, bad verifiers and rotated refresh tokens', async () => {
     const h = make();
     const first = await signIn(h);
@@ -410,6 +489,11 @@ describe('mcp serve --http', () => {
     expect(seen).not.toContain('identities');
     expect(watcher.listening).toBe(0);
     abort.abort();
+  });
+
+  it('never sends sign-in request changes to remote callers', () => {
+    expect(eventFor({ name: 'token client', channels: ['*'] }, { type: 'sign-ins' })).toBeUndefined();
+    expect(eventFor({ name: 'token client', channels: ['*'] }, { type: 'identities' })).toEqual({ type: 'identities' });
   });
 
   it('limits open event streams per client', async () => {
