@@ -727,6 +727,59 @@ button.link {
   background: #d99a1e;
 }
 
+.dot.reviewing {
+  background: var(--accent);
+}
+
+.dot.stuck {
+  background: var(--danger);
+}
+
+.dot.offline {
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+.progress {
+  display: block;
+  height: 4px;
+  margin: 4px 0;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+
+.run-line {
+  display: block;
+  font-size: 11px;
+  color: var(--ok);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-line.stuck {
+  color: var(--danger);
+}
+
+.progress-steps {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+
+.activity ul {
+  margin: 4px 0 8px;
+  padding-left: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
 .board-head {
   display: flex;
   align-items: center;

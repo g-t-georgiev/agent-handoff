@@ -21,6 +21,7 @@ import type { WorkItem } from '../../core/exchange/work.ts';
 import { redact, type Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
 import { runCapture } from './handover-request.ts';
+import { runWithEvents, startHeartbeat } from './run-activity.ts';
 import type { RouteDecision } from '../../core/team/route.ts';
 import {
   decideJob,
@@ -288,7 +289,12 @@ export async function hubRunnerCommand(
     };
     const done: RunnerJob[] = [];
     for (const job of jobs.slice(0, max)) {
-      const claim = (await hub.call('claim_work', { channel: job.channel, kind: job.kind, id: job.id })) as {
+      const claim = (await hub.call('claim_work', {
+        channel: job.channel,
+        kind: job.kind,
+        id: job.id,
+        agent: job.agent,
+      })) as {
         claimed: boolean;
         why?: string;
       };
@@ -308,11 +314,24 @@ export async function hubRunnerCommand(
         ...(job.task ? { task: job.task } : {}),
         ...(brief ? { brief } : {}),
       });
-      const ran = await runRouted(job, prompt, (args) =>
-        run(job.command, args, job.cwd, process.platform === 'win32' && job.agent !== 'claude', prompt, {
-          timeoutMs: minutes * 60_000,
-        }).catch((error: Error) => ({ exitCode: -1, stdout: error.message })),
+      // Heartbeats and activity lines go to the hub while the agent runs.
+      const beats = startHeartbeat((activity) =>
+        hub.call('heartbeat_work', { channel: job.channel, kind: job.kind, id: job.id, activity }),
       );
+      const ran = await runRouted(job, prompt, (args) =>
+        runWithEvents(
+          run,
+          job.agent,
+          job.command,
+          args,
+          job.cwd,
+          process.platform === 'win32' && job.agent !== 'claude',
+          prompt,
+          { timeoutMs: minutes * 60_000 },
+          beats.activity,
+        ).catch((error: Error) => ({ exitCode: -1, stdout: error.message })),
+      );
+      await beats.stop();
       const { exitCode, stdout } = ran;
       // Redacted here before it leaves this computer, and again on the hub.
       const outcome = (await hub.call('post_result', {

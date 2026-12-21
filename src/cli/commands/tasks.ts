@@ -27,6 +27,7 @@ const TASK_USAGE = [
   '  agent-handoff task claim <channel> <id>',
   '  agent-handoff task done <channel> <id> [--note "<text>"] [--result <file in the channel>]...',
   '  agent-handoff task update <channel> <id> --state <state> [--note "<text>"] [--result <file>]...',
+  '  agent-handoff task progress <channel> <id> [--step <n>] [--steps <n>] [--percent <n>] [--note "<text>"]',
 ].join('\n');
 
 export interface TaskInput {
@@ -48,6 +49,10 @@ export interface TaskInput {
   /** review: the verdict. */
   approve?: boolean;
   reject?: boolean;
+  /** progress */
+  step?: number | string;
+  steps?: number | string;
+  percent?: number | string;
   note?: string;
   results?: string[];
 }
@@ -139,6 +144,26 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
             approve: Boolean(input.approve),
             ...(input.note !== undefined ? { note: input.note } : {}),
             ...(input.reject ? { retry: retryFor(teams ?? [], channel, parent) ?? {} } : {}),
+          }),
+        };
+      }
+      case 'progress': {
+        const num = (v: number | string | undefined, what: string) => {
+          if (v === undefined) return undefined;
+          const n = Number(v);
+          if (!Number.isInteger(n)) throw new UsageError(`--${what} is a whole number.`);
+          return n;
+        };
+        const step = num(input.step, 'step');
+        const steps = num(input.steps, 'steps');
+        const percent = num(input.percent, 'percent');
+        return {
+          action,
+          task: await board.progress(channel, USER_ACTOR, taskId(args[0]), {
+            ...(step !== undefined ? { step } : {}),
+            ...(steps !== undefined ? { steps } : {}),
+            ...(percent !== undefined ? { percent } : {}),
+            ...(input.note !== undefined ? { note: input.note } : {}),
           }),
         };
       }

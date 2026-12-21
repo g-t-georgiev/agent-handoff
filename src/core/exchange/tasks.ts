@@ -26,6 +26,8 @@
 //     rejection sends it back to the owner (or to a coordinator after too many
 //     attempts) with the reviewer's notes. The A2A states stay the same.
 //   - attempts: how many times it was taken from submitted.
+//   - progress: steps its owner reports while working ({ kind: 'progress' }
+//     lines), the latest of which shows on the board.
 // Which tier, reviewer and retries a team gives a task is decided in
 // core/team/tasks.ts; the board only keeps what it is given.
 
@@ -62,6 +64,19 @@ export const TASK_LIMITS = {
   criterionChars: 300,
   dependsOn: 20,
 };
+
+/** A progress report: the step it is on, of how many, a percentage and a one-line note. */
+export interface TaskProgress {
+  step?: number;
+  steps?: number;
+  percent?: number;
+  note?: string;
+  by: string;
+  time: string;
+}
+
+/** Progress reports kept on a task (older ones stay in the log). */
+export const PROGRESS_KEPT = 50;
 
 /** What happens to an attempt that failed or was rejected (core/team/tasks.ts decides). */
 export type Retry = { tier?: string } | { inputRequired: string };
@@ -142,6 +157,8 @@ export interface ExchangeTask {
   inReview?: number;
   /** How many times it was taken from submitted, when more than once. */
   attempts?: number;
+  /** Progress reports of the current attempt, oldest first. */
+  progress?: TaskProgress[];
   state: TaskState;
   /** The agent that claimed it. */
   owner?: string;
@@ -171,6 +188,17 @@ interface TaskLine {
   reviewer?: string;
   reviewOf?: number;
 }
+interface ProgressLine {
+  kind: 'progress';
+  id: number;
+  time: string;
+  by: string;
+  step?: number;
+  steps?: number;
+  percent?: number;
+  note?: string;
+}
+
 interface UpdateLine {
   kind: 'update';
   id: number;
@@ -208,13 +236,13 @@ export class TaskBoard {
     return path.join(this.exchange.channelDir(channel), 'tasks.jsonl');
   }
 
-  private async lines(channel: string): Promise<Array<TaskLine | UpdateLine>> {
+  private async lines(channel: string): Promise<Array<TaskLine | UpdateLine | ProgressLine>> {
     const text = await fs.readFile(this.file(channel), 'utf8').catch(() => '');
-    const out: Array<TaskLine | UpdateLine> = [];
+    const out: Array<TaskLine | UpdateLine | ProgressLine> = [];
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       try {
-        out.push(JSON.parse(line) as TaskLine | UpdateLine);
+        out.push(JSON.parse(line) as TaskLine | UpdateLine | ProgressLine);
       } catch {
         // Skip a damaged line rather than lose the board.
       }
@@ -253,7 +281,15 @@ export class TaskBoard {
         continue;
       }
       const task = tasks.get(line.id);
+      if (line.kind === 'progress') {
+        if (!task) continue;
+        const { kind: _k, id: _i, ...report } = line;
+        task.progress = [...(task.progress ?? []), report].slice(-PROGRESS_KEPT);
+        continue;
+      }
       if (!task || !TASK_STATES.includes(line.state)) continue;
+      // A new attempt starts with no progress.
+      if (line.state === 'submitted') delete task.progress;
       if (line.state === 'working' && task.state === 'submitted') taken.set(task.id, (taken.get(task.id) ?? 0) + 1);
       if (line.to !== undefined) task.to = line.to;
       if (line.tier !== undefined) task.tier = line.tier;
@@ -289,6 +325,9 @@ export class TaskBoard {
       ...(task.text !== undefined ? { text: redact(task.text).text } : {}),
       ...(task.criteria ? { criteria: task.criteria.map((c) => redact(c).text) } : {}),
       history: task.history.map((e) => (e.note !== undefined ? { ...e, note: redact(e.note).text } : e)),
+      ...(task.progress
+        ? { progress: task.progress.map((p) => (p.note !== undefined ? { ...p, note: redact(p.note).text } : p)) }
+        : {}),
     };
   }
 
@@ -541,6 +580,51 @@ export class TaskBoard {
     });
   }
 
+  /**
+   * Reports progress on a task its owner is working on: the step it is on, of how many,
+   * a percentage, a one-line note. The user at this computer may report on any open task.
+   */
+  progress(
+    channel: string,
+    actor: Actor,
+    id: number,
+    input: { step?: number; steps?: number; percent?: number; note?: string },
+  ): Promise<ExchangeTask> {
+    return this.exchange.withLock(channel, async () => {
+      const task = (await this.build(channel)).find((t) => t.id === id);
+      if (!task) throw new ExchangeError(`No task ${id} in ${channel}.`);
+      if (FINAL_STATES.includes(task.state)) throw new ExchangeError(`Task ${id} is ${task.state}: it is closed.`);
+      if (!actor.admin && (task.state !== 'working' || !same(task.owner, actor.name))) {
+        throw new ExchangeError(`Only the agent working on task ${id} reports its progress; claim it first.`);
+      }
+      const whole = (v: number | undefined, what: string, max: number) => {
+        if (v !== undefined && !(Number.isInteger(v) && v >= 0 && v <= max)) {
+          throw new ExchangeError(`${what} is a whole number from 0 to ${max}.`);
+        }
+        return v;
+      };
+      const steps = whole(input.steps, 'steps', 100);
+      const step = whole(input.step, 'step', steps ?? 100);
+      const percent = whole(input.percent, 'percent', 100);
+      const note = input.note?.replace(/\s+/g, ' ').trim() || undefined;
+      if (note && note.length > 300) throw new ExchangeError('A progress note is one line, at most 300 characters.');
+      if (step === undefined && steps === undefined && percent === undefined && !note) {
+        throw new ExchangeError('Report a step, the number of steps, a percentage or a note.');
+      }
+      await this.append(channel, {
+        kind: 'progress',
+        id,
+        time: new Date().toISOString(),
+        by: actor.name.slice(0, 100),
+        ...(step !== undefined ? { step } : {}),
+        ...(steps !== undefined ? { steps } : {}),
+        ...(percent !== undefined ? { percent } : {}),
+        ...(note ? { note } : {}),
+      });
+      return this.get(channel, id);
+    });
+  }
+
   /** Throws unless the actor may move the task to `state`. */
   private allowed(task: ExchangeTask, actor: Actor, state: TaskState): void {
     const final = FINAL_STATES.includes(task.state);
@@ -585,7 +669,7 @@ export class TaskBoard {
     }
   }
 
-  private async append(channel: string, line: TaskLine | UpdateLine): Promise<void> {
+  private async append(channel: string, line: TaskLine | UpdateLine | ProgressLine): Promise<void> {
     const dir = await this.exchange.ensureChannel(channel);
     const file = path.join(dir, 'tasks.jsonl');
     const info = await fs.lstat(file).catch(() => undefined);

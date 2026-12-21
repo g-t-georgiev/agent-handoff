@@ -273,6 +273,8 @@ Commands:
       --note <text>        A short note
       --result <file>      A file in the channel holding the result (repeatable)
   task update <channel> <id> --state <state>   Move a task: reopen (submitted), cancel, and so on
+  task progress <channel> <id>      Report where a task stands, shown on the board
+      --step <n> --steps <n> --percent <n> --note <text>
   identity list          Agent identities: who may use which exchange channels
   identity add <name>    Add an agent identity
       --channels <a,b>     Channels it may use (* for all)
@@ -432,6 +434,9 @@ async function main(argv: string[]): Promise<number> {
         'depends-on': { type: 'string' },
         reviewer: { type: 'string' },
         approve: { type: 'boolean' },
+        step: { type: 'string' },
+        steps: { type: 'string' },
+        percent: { type: 'string' },
         reject: { type: 'boolean' },
         tailscale: { type: 'boolean', default: false },
         via: { type: 'string' },
@@ -1070,6 +1075,9 @@ async function main(argv: string[]): Promise<number> {
           ...(values['depends-on'] ? { dependsOn: values['depends-on'] } : {}),
           ...(values.reviewer ? { reviewer: values.reviewer } : {}),
           ...(values.approve ? { approve: true } : {}),
+          ...(values.step !== undefined ? { step: values.step } : {}),
+          ...(values.steps !== undefined ? { steps: values.steps } : {}),
+          ...(values.percent !== undefined ? { percent: values.percent } : {}),
           ...(values.reject ? { reject: true } : {}),
           ...(values.note !== undefined ? { note: values.note } : {}),
           ...(values.result?.length ? { results: values.result } : {}),

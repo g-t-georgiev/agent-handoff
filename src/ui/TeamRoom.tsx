@@ -13,7 +13,11 @@ import {
   type TaskState,
   type TeamRoom as Room,
   type RoutingEntry,
+  type Run,
 } from './api.ts';
+
+/** A run whose last heartbeat is older than this shows as stuck (core/exchange/pulse.ts). */
+const STUCK_MS = 90_000;
 
 /** How often an open room refreshes while the page is visible. */
 const REFRESH_MS = 5000;
@@ -39,8 +43,11 @@ const KIND_LABEL: Record<Participant['kind'], string> = {
 
 const STATUS_LABEL: Record<Participant['status'], string> = {
   working: 'Working',
+  reviewing: 'Reviewing',
+  stuck: 'Stuck: no heartbeat',
   waiting: 'Work waiting',
   idle: 'Idle',
+  offline: 'Offline: its runner stopped checking in',
 };
 
 const FINAL: readonly TaskState[] = ['completed', 'failed', 'canceled', 'rejected'];
@@ -260,14 +267,54 @@ function Roster(props: {
   );
 }
 
-function TaskCard({ task, onOpen }: { task: ExchangeTask; onOpen: () => void }) {
+/** How far a task is, 0 to 100, from its latest progress report. */
+function percentOf(task: ExchangeTask): number | undefined {
+  const p = task.progress?.at(-1);
+  if (!p) return undefined;
+  if (p.percent !== undefined) return p.percent;
+  return p.step !== undefined && p.steps ? Math.round((100 * Math.min(p.step, p.steps)) / p.steps) : undefined;
+}
+
+/** "step 2 of 4, 50%" from a progress report. */
+function progressLabel(p: NonNullable<ExchangeTask['progress']>[number]): string {
+  return [
+    p.step !== undefined ? `step ${p.step}${p.steps ? ` of ${p.steps}` : ''}` : p.steps ? `${p.steps} steps` : '',
+    p.percent !== undefined ? `${p.percent}%` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** The live run of a task: running for how long, what it did last, or stuck. */
+function RunLine({ run }: { run: Run }) {
+  if (run.ended) return null;
+  const stuck = Date.now() - Date.parse(run.beat) > STUCK_MS;
+  const last = run.activity.at(-1);
+  return (
+    <span className={stuck ? 'run-line stuck' : 'run-line'}>
+      {stuck
+        ? `no heartbeat for ${ago(run.beat).replace(' ago', '')}`
+        : `running ${ago(run.started).replace(' ago', '')}`}
+      {last && !stuck ? ` · ${last.text}` : ''}
+    </span>
+  );
+}
+
+function TaskCard({ task, run, onOpen }: { task: ExchangeTask; run?: Run; onOpen: () => void }) {
   const holder = task.owner ?? task.to;
+  const percent = percentOf(task);
   return (
     <li>
       <button type="button" className="card" onClick={onOpen}>
         <span className="card-title">
           <span className="meta">#{task.id}</span> {task.title}
         </span>
+        {percent !== undefined && task.state !== 'completed' ? (
+          <span className="progress" title={progressLabel(task.progress!.at(-1)!)}>
+            <span style={{ width: `${percent}%` }} />
+          </span>
+        ) : null}
+        {run ? <RunLine run={run} /> : null}
         <span className="card-foot">
           {holder ? (
             <>
@@ -482,7 +529,12 @@ function Board(props: {
                 </h4>
                 <ul>
                   {shown.map((t) => (
-                    <TaskCard key={t.id} task={t} onOpen={() => props.onOpen(t.id)} />
+                    <TaskCard
+                      key={t.id}
+                      task={t}
+                      run={props.room.runs?.find((r) => r.kind === 'task' && r.id === t.id && !r.ended)}
+                      onOpen={() => props.onOpen(t.id)}
+                    />
                   ))}
                 </ul>
                 {!shown.length ? <p className="empty meta">Nothing here.</p> : null}
@@ -491,6 +543,44 @@ function Board(props: {
           })}
       </div>
     </section>
+  );
+}
+
+/** A task's progress reports and what its agent is doing now. */
+function Progress({ task, run }: { task: ExchangeTask; run?: Run }) {
+  if (!task.progress?.length && !run) return null;
+  return (
+    <>
+      <h4>Progress</h4>
+      {run ? (
+        <p className="meta">
+          {displayName(run.identity)} ({run.agent}) <RunLine run={run} />
+          {run.ended ? ` ended ${ago(run.ended)}, exit code ${run.exitCode}` : ''}
+        </p>
+      ) : null}
+      {task.progress?.length ? (
+        <ol className="progress-steps">
+          {task.progress.map((p, i) => (
+            <li key={i}>
+              <span className="meta">{time(p.time)}</span> {progressLabel(p)}
+              {p.note ? ` ${p.note}` : ''}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {run?.activity.length ? (
+        <details className="activity">
+          <summary>What it is doing ({run.activity.length})</summary>
+          <ul>
+            {run.activity.map((a, i) => (
+              <li key={i}>
+                <span className="meta">{time(a.time)}</span> {a.text}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </>
   );
 }
 
@@ -628,6 +718,7 @@ function TaskDrawer(props: {
         </p>
       ) : null}
 
+      <Progress task={task} run={props.room.runs?.find((r) => r.kind === 'task' && r.id === task.id)} />
       <ModelRuns runs={(props.room.routing ?? []).filter((r) => r.kind === 'task' && r.id === task.id)} />
       <h4>History</h4>
       <ol className="history">

@@ -261,6 +261,15 @@ When the owner of a reviewed task reports it done, it stays in progress, "in rev
 
 The hub checks that files exist; it does not check the criteria. A careless reviewer passes bad work.
 
+**Progress, heartbeats and activity.** The board shows what is happening while work runs:
+
+- **Progress steps.** The agent working on a task reports where it stands: `update_task` with a `progress` object (the step, the number of steps, a percentage, a one-line note; the state can be left out), or `task progress <channel> <id> --step 2 --steps 4 --note "<text>"`. Briefs tell every member to give its plan as steps when it starts and to report each step as it finishes. Cards show a progress bar; a task's panel lists the steps. A new attempt starts with no progress.
+- **Heartbeats.** While an agent runs, the runner beats every 30 seconds, on this computer and through the hub (`heartbeat_work`). A run without a heartbeat for 90 seconds shows as stuck, on its card and on its participant.
+- **Activity.** Claude Code streams its events (`--output-format stream-json`), and the runner turns each tool call into a short line: "editing src/ui/App.tsx", "running bun run test". Lines are shortened and redacted, sent at most every 5 seconds, and the last 20 are kept per run. Codex and Gemini CLI only beat for now.
+- **Participants** show as working, reviewing, stuck, waiting, idle, or offline: an identity whose runner checked in before (every round, at most once a minute) but not for 10 minutes.
+
+Heartbeats, activity and check-ins live in `<channel>/pulse.json`, a small file rewritten in place; ended runs stay there for an hour. Progress steps are part of the task's history.
+
 **In the app: New team and Team settings.** Teams → **New team** walks through the same steps: the project folder and name (the draft comes from `team init`), members (from the hub's identities, or a new identity with its key shown once), rules and rule files, tiers and budgets from the hub's aliases, review per tier, and a preview of the generated `team.json` beside the result of `team check`. The JSON can be edited by hand there. **Start team** writes `.agent-handoff/team.json` in the project folder, applies it and posts the goal. **Team settings** in a team room opens the same form for the applied configuration, shows what would change, and saves and applies only after a confirm. The app writes a team configuration nowhere but a file named `team.json` in a folder named `.agent-handoff`.
 
 In the app, each team room lists the configuration of the teams working in it: members by name, the identity each works as, role, tiers and write access, and who is not in the room yet. Participants show their member name and role. No agent tool applies a configuration; changing one stays with the operator.

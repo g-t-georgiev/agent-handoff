@@ -336,25 +336,41 @@ export function registerExchangeTools(
     {
       title: 'Update a task',
       description:
-        'Reports on a task you claimed: completed (attach the result files you put in the channel), failed, or input-required (say what you need in the note). The agent a task is meant for may reject it before claiming; whoever posted it may cancel it.',
+        'Reports on a task you claimed. Progress while you work: when you start, give the plan as steps (progress.steps), then report each step as you finish it (progress.step and a one-line progress.note). At the end: completed (attach the result files you put in the channel), failed, or input-required (say what you need in the note). The agent a task is meant for may reject it before claiming; whoever posted it may cancel it.',
       inputSchema: {
         channel,
         id: taskId,
-        state: z.enum(['input-required', 'completed', 'failed', 'rejected', 'canceled']),
+        state: z
+          .enum(['input-required', 'completed', 'failed', 'rejected', 'canceled'])
+          .optional()
+          .describe('The new state; leave it out to report progress only'),
         note: z.string().optional().describe('A short note: the outcome, the question or the reason'),
         files: z.array(z.string()).optional().describe('Names of files in the channel that hold the result'),
+        progress: z
+          .object({
+            step: z.number().int().min(0).max(100).optional().describe('The step just finished, or being worked on'),
+            steps: z.number().int().min(0).max(100).optional().describe('How many steps the plan has'),
+            percent: z.number().int().min(0).max(100).optional(),
+            note: z.string().max(300).optional().describe('One line: what this step was'),
+          })
+          .optional()
+          .describe('Where the work stands; shown on the board'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ channel: name, id, state, note, files }) =>
-      guard(async () =>
-        json(
-          await board.update(allowed(name), actor(), id, {
+    ({ channel: name, id, state, note, files, progress }) =>
+      guard(async () => {
+        const where = allowed(name);
+        if (!state && !progress) throw new ExchangeError('Give a state, progress, or both.');
+        let task = progress ? await board.progress(where, actor(), id, progress) : undefined;
+        if (state) {
+          task = await board.update(where, actor(), id, {
             state,
             ...(note !== undefined ? { note } : {}),
             ...(files ? { files } : {}),
-          }),
-        ),
-      ),
+          });
+        }
+        return json(task);
+      }),
   );
 }
