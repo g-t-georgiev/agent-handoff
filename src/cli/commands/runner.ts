@@ -8,21 +8,27 @@
 //   1. A preview unless apply is set; agents run on the user's own plan.
 //   2. Work posted by a remote agent (over the live link) wakes an identity
 //      only if it opted in (`--from-remote`), and always runs read-only:
-//      web apps get no remote access to this computer.
+//      web apps get no remote access to this computer. The exception is a
+//      trusted peer: work it posted after proving its identity, while that
+//      identity's trust is peer or owner (`identity trust`), counts as the
+//      user's own. Trust is checked now, not when the work was posted.
 //   3. Write access (editing files in the agent's folder) only for an identity
-//      with `--write`, and only for work the user posted at this computer.
+//      with `--write`, and only for work the user posted at this computer or
+//      a trusted peer posted.
 //   4. Everything an agent prints is redacted before it reaches the exchange.
 //   5. At most `max` agents per round, one at a time, each with a time limit.
 
 import { Exchange, EXCHANGE_LIMITS, type ExchangeMessage } from '../../core/exchange/exchange.ts';
 import {
   AGENT_ENV,
+  directsWork,
   Identities,
   mayUse,
   RUN_AGENTS,
   USER_NAME,
   type RunAgent,
   type RunConfig,
+  type Trust,
 } from '../../core/exchange/identities.ts';
 import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
 import { redact, type Environment } from '../../core/index.ts';
@@ -51,6 +57,8 @@ export interface RunnerJob {
   id: number;
   from: string;
   remote: boolean;
+  /** Set when remote work came from a verified identity trusted as peer or owner. */
+  trust?: Trust;
   /** Whether the agent may edit files in cwd. */
   write: boolean;
   /** The message text, or the task title. */
@@ -99,7 +107,11 @@ async function allMessages(exchange: Exchange, channel: string): Promise<Exchang
 
 /** The prompt an agent gets: who it is, what came in, and how its answer goes back. */
 export function runnerPrompt(job: RunnerJob, body: { text: string; task?: ExchangeTask }): string {
-  const origin = job.remote ? `${job.from} (a remote agent, over the live link)` : job.from;
+  const origin = !job.remote
+    ? job.from
+    : job.trust
+      ? `${job.from} (a trusted ${job.trust} agent, over the live link)`
+      : `${job.from} (a remote agent, over the live link)`;
   const what = body.task
     ? [`Task #${body.task.id} from ${origin}: ${body.task.title}`, ...(body.task.text ? ['', body.task.text] : [])]
     : [`Message #${job.id} from ${origin}:`, '', body.text];
@@ -131,7 +143,15 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
   if (!(minutes > 0 && minutes <= 240)) throw new UsageError('--timeout is 1 to 240 minutes.');
   const exchange = new Exchange(env);
   const board = new TaskBoard(exchange);
-  const identities = await new Identities(env).runnable();
+  const store = new Identities(env);
+  const identities = await store.runnable();
+  const trust = await store.trustByName();
+  /** A remote item's trust: only for work its sender posted after proving an identity that is trusted now. */
+  const trusted = (item: { remote: boolean; verified: boolean; from: string }): Trust | undefined => {
+    if (!item.remote || !item.verified) return undefined;
+    const level = trust.get(item.from.toLowerCase());
+    return directsWork(level) ? level : undefined;
+  };
   const wanted = input.channels?.map((c) => c.trim().toLowerCase());
   const channels = (await exchange.channels()).map((c) => c.channel).filter((c) => !wanted || wanted.includes(c));
 
@@ -144,6 +164,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
         id: number;
         from: string;
         remote: boolean;
+        verified: boolean;
         summary: string;
         message?: ExchangeMessage;
         task?: ExchangeTask;
@@ -151,23 +172,40 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
       for (const m of await allMessages(exchange, channel)) {
         if (!same(m.to, identity.name) || same(m.from, identity.name)) continue;
         if (m.ackedBy?.some((by) => same(by, identity.name))) continue;
-        found.push({ kind: 'message', id: m.id, from: m.from, remote: Boolean(m.remote), summary: m.text, message: m });
+        found.push({
+          kind: 'message',
+          id: m.id,
+          from: m.from,
+          remote: Boolean(m.remote),
+          verified: Boolean(m.verified),
+          summary: m.text,
+          message: m,
+        });
       }
       for (const t of await board.list(channel, { state: 'submitted', to: identity.name })) {
-        found.push({ kind: 'task', id: t.id, from: t.from, remote: Boolean(t.remote), summary: t.title, task: t });
+        found.push({
+          kind: 'task',
+          id: t.id,
+          from: t.from,
+          remote: Boolean(t.remote),
+          verified: Boolean(t.verified),
+          summary: t.title,
+          task: t,
+        });
       }
       for (const item of found) {
-        if (item.remote && !identity.run.remote) {
+        const peer = trusted(item);
+        if (item.remote && !peer && !identity.run.remote) {
           skipped.push({
             identity: identity.name,
             channel,
             kind: item.kind,
             id: item.id,
-            why: `from ${item.from}, a remote agent; ${identity.name} takes local work only (identity run ${identity.name} ... --from-remote changes that)`,
+            why: `from ${item.from}, a remote agent; ${identity.name} takes local and trusted work only (identity run ${identity.name} ... --from-remote, or identity trust ${item.from} peer, changes that)`,
           });
           continue;
         }
-        const write = identity.run.write && !item.remote && same(item.from, USER_NAME);
+        const write = identity.run.write && (peer !== undefined || (!item.remote && same(item.from, USER_NAME)));
         const spec = write ? WRITE_AGENTS[identity.run.agent] : REQUEST_AGENTS[identity.run.agent];
         jobs.push({
           identity: identity.name,
@@ -178,6 +216,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
           id: item.id,
           from: item.from,
           remote: item.remote,
+          ...(peer ? { trust: peer } : {}),
           write,
           summary: item.summary.length > 200 ? `${item.summary.slice(0, 200)}...` : item.summary,
           command: spec.command,

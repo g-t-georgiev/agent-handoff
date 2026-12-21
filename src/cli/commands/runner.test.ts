@@ -66,6 +66,58 @@ describe('runner', () => {
     expect(preview.skipped).toEqual([expect.objectContaining({ id: 2, why: expect.stringContaining('remote agent') })]);
   });
 
+  it("treats verified work from a trusted peer like the user's own, checking trust when it runs", async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await ids.add('Codex', { channels: ['game'], key: true });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo, write: true });
+    // Verified: posted after proving the Codex identity. The second line claims the name without proof.
+    await ex.post('game', 'Codex', 'Refactor the physics loop', { to: 'Claude', remote: true, verified: true });
+    await ex.post('game', 'Codex', 'Same name, no proof', { to: 'Claude', remote: true });
+    await board.post('game', { name: 'Codex', remote: true, verified: true }, { title: 'Write tests', to: 'Claude' });
+
+    // Codex is remote (the default): nothing runs, Claude takes no remote work.
+    expect((await runnerCommand(env, {}, fakeRun())).jobs).toEqual([]);
+
+    await identityCommand(env, { action: 'trust', name: 'Codex', trust: 'peer' });
+    const trusted = await runnerCommand(env, {}, fakeRun());
+    expect(trusted.jobs).toEqual([
+      expect.objectContaining({ kind: 'message', id: 1, trust: 'peer', write: true, remote: true }),
+      expect.objectContaining({ kind: 'task', id: 1, trust: 'peer', write: true }),
+    ]);
+    expect(trusted.skipped).toEqual([expect.objectContaining({ kind: 'message', id: 2 })]);
+
+    // Opted in to remote work: the unproven line runs, but read-only.
+    await identityCommand(env, {
+      action: 'run',
+      name: 'Claude',
+      run: 'claude',
+      cwd: repo,
+      write: true,
+      fromRemote: true,
+    });
+    const opted = await runnerCommand(env, {}, fakeRun());
+    expect(opted.jobs.find((j) => j.kind === 'message' && j.id === 2)).toMatchObject({ write: false });
+    expect(opted.jobs.find((j) => j.kind === 'message' && j.id === 2)?.trust).toBeUndefined();
+
+    // Lowered: the same verified work is plain remote work again, at once.
+    await identityCommand(env, { action: 'trust', name: 'Codex', trust: 'remote' });
+    const lowered = await runnerCommand(env, { apply: true }, fakeRun());
+    expect(lowered.jobs.every((j) => !j.write && !j.trust)).toBe(true);
+    expect(calls[0]!.input).toContain('a remote agent, over the live link');
+  });
+
+  it('says in the prompt that work comes from a trusted peer', async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await ids.add('Codex', { channels: ['game'] });
+    await ids.setTrust('Codex', 'owner');
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await ex.post('game', 'Codex', 'Review the diff', { to: 'Claude', remote: true, verified: true });
+    const run = await runnerCommand(env, { apply: true }, fakeRun());
+    // Trusted, but Claude has no --write: still read-only.
+    expect(run.jobs).toEqual([expect.objectContaining({ trust: 'owner', write: false })]);
+    expect(calls[0]!.input).toContain('Codex (a trusted owner agent, over the live link)');
+  });
+
   it('wakes agents, posts replies and task results, and does not run the same work twice', async () => {
     await ids.add('Claude', { channels: ['game'] });
     await ids.setRun('Claude', { agent: 'claude', cwd: repo, write: false, remote: false });

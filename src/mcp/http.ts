@@ -211,6 +211,7 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
       mode: 'remote',
       from: caller.name,
       channels: caller.channels,
+      ...(caller.identity ? { identity: caller.identity } : {}),
     });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);

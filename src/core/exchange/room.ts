@@ -50,6 +50,8 @@ export interface Participant {
   write?: boolean;
   /** It posted over the live link. */
   remote?: boolean;
+  /** Its identity's trust, when above remote: its live-link work wakes agents like the user's. */
+  trust?: 'peer' | 'owner';
   status: ParticipantStatus;
   /** The task it works on now (the latest, when several). */
   current?: { id: number; title: string };
@@ -155,6 +157,7 @@ export function buildRoom(input: RoomInput): TeamRoom {
       name: identity.name,
       kind: kindOf(identity),
       identity: true,
+      ...(identity.trust === 'remote' ? {} : { trust: identity.trust }),
       ...(identity.run ? { agent: identity.run.agent, write: identity.run.write } : {}),
     });
   }

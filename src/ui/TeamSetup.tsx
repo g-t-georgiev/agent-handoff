@@ -239,6 +239,61 @@ function RunEditor({ identity, onSave }: { identity: IdentityView; onSave: (inpu
   );
 }
 
+const TRUST_HELP: Record<IdentityView['trust'], string> = {
+  remote: 'remote: its live-link work runs read-only, and only for agents that take remote work',
+  peer: 'peer: its live-link work wakes agents like yours, with file edits where they may edit',
+  owner: 'owner: your own tools; for now the same as peer',
+};
+
+/** How far an identity's live-link work is trusted; raising it always asks once more. */
+function TrustControl(props: {
+  identity: IdentityView;
+  busy: boolean;
+  act: (input: Record<string, unknown>, done?: string) => void;
+}) {
+  const { identity: i } = props;
+  const [level, setLevel] = useState(i.trust);
+  useEffect(() => setLevel(i.trust), [i.trust]);
+  const raising = level !== 'remote' && i.trust === 'remote';
+  return (
+    <span className="trust-control">
+      <label className="inline">
+        Trust{' '}
+        <select
+          value={level}
+          onChange={(e) => setLevel(e.target.value as IdentityView['trust'])}
+          title={TRUST_HELP[level]}
+        >
+          <option value="remote">remote</option>
+          <option value="peer">peer</option>
+          <option value="owner">owner</option>
+        </select>
+      </label>
+      {level === i.trust ? null : (
+        <ConfirmButton
+          label={`Make ${level}`}
+          confirm={`Trust ${i.name} as ${level}`}
+          danger={raising}
+          explain={
+            level === 'remote'
+              ? 'Its live-link work runs read-only again, at once.'
+              : `Work ${i.name} posts over the live link then wakes agents on computers that run them, with file edits where they may edit.${
+                  i.clients.length ? ' Whoever is signed in to its connector account directs that work.' : ''
+                }`
+          }
+          disabled={props.busy}
+          onConfirm={() =>
+            props.act(
+              { action: 'trust', name: i.name, trust: level, confirm: true },
+              `${i.name} is trusted as ${level}.`,
+            )
+          }
+        />
+      )}
+    </span>
+  );
+}
+
 function IdentityRow(props: {
   identity: IdentityView;
   busy: boolean;
@@ -251,6 +306,7 @@ function IdentityRow(props: {
     <li className="identity">
       <div className="identity-head">
         <strong>{i.name}</strong>
+        {i.trust === 'remote' ? null : <span className="trust ok">trusted {i.trust}</span>}
         <span className="meta">
           {i.hasKey ? 'has a key' : 'no key'}
           {i.clients.length ? ` · ${i.clients.length} connector(s)` : ''}
@@ -270,6 +326,7 @@ function IdentityRow(props: {
         >
           Save channels
         </button>
+        <TrustControl identity={i} busy={props.busy} act={props.act} />
         <button type="button" disabled={props.busy} onClick={() => setEditRun(!editRun)}>
           {editRun ? 'Close runner settings' : 'Runner settings'}
         </button>

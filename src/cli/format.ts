@@ -422,7 +422,7 @@ export function formatTask(task: ExchangeTask): string {
 }
 
 const identityLine = (i: IdentityView) =>
-  `${i.name.padEnd(24)} channels: ${i.channels.join(', ')}${i.hasKey ? '; has a key' : ''}${i.clients.length ? `; connectors: ${i.clients.join(', ')}` : ''}` +
+  `${i.name.padEnd(24)} ${i.trust === 'remote' ? '' : `trusted as ${i.trust}; `}channels: ${i.channels.join(', ')}${i.hasKey ? '; has a key' : ''}${i.clients.length ? `; connectors: ${i.clients.join(', ')}` : ''}` +
   (i.run
     ? `\n${' '.repeat(25)}runs ${i.run.agent} in ${i.run.cwd}, ${i.run.write ? 'may edit files for your own work' : 'read-only'}${i.run.remote ? ', also for remote agents (read-only)' : ', local work only'}`
     : '');
@@ -499,7 +499,7 @@ export function formatRunner(result: RunnerResult): string {
   const at = (j: { channel: string; kind: string; id: number }) => `${j.channel} ${j.kind} #${j.id}`;
   for (const job of result.jobs) {
     lines.push(
-      `${result.applied ? 'Woke' : 'Would wake'} ${job.identity} (${job.agent}, ${job.write ? 'may edit files' : 'read-only'}) for ${at(job)} from ${job.from}${job.remote ? ' (remote)' : ''}: ${job.summary.split('\n')[0]}`,
+      `${result.applied ? 'Woke' : 'Would wake'} ${job.identity} (${job.agent}, ${job.write ? 'may edit files' : 'read-only'}) for ${at(job)} from ${job.from}${job.trust ? ` (trusted ${job.trust})` : job.remote ? ' (remote)' : ''}: ${job.summary.split('\n')[0]}`,
     );
     if (job.outcome) {
       lines.push(

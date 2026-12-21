@@ -38,4 +38,25 @@ describe('identity command', () => {
     expect((await identityCommand(env, { action: 'policy', unbound: 'none' })).unbound).toBe('none');
     expect(await mcpClientsCommand(env)).toEqual([]);
   });
+
+  it('sets trust, defaulting to remote, and asks to confirm trusting a connector', async () => {
+    await identityCommand(env, { action: 'add', name: 'Codex', channels: '*', key: true });
+    await identityCommand(env, { action: 'add', name: 'Claude', channels: '*', client: 'ah-client' });
+    const listed = await identityCommand(env, {});
+    expect(listed.identities?.map((i) => i.trust)).toEqual(['remote', 'remote']);
+    expect((await identityCommand(env, { action: 'trust', name: 'codex', trust: 'peer' })).identity?.trust).toBe(
+      'peer',
+    );
+    await expect(identityCommand(env, { action: 'trust', name: 'Claude', trust: 'peer' })).rejects.toThrow(/--confirm/);
+    expect(
+      (await identityCommand(env, { action: 'trust', name: 'Claude', trust: 'owner', confirm: true })).identity?.trust,
+    ).toBe('owner');
+    // Lowering never needs confirmation, and remote is stored as no trust at all.
+    expect((await identityCommand(env, { action: 'trust', name: 'Claude', trust: 'remote' })).identity?.trust).toBe(
+      'remote',
+    );
+    expect(await fs.readFile(path.join(env.dataDir, 'identities.json'), 'utf8')).not.toContain('"trust": "remote"');
+    await expect(identityCommand(env, { action: 'trust', name: 'Codex', trust: 'admin' })).rejects.toThrow(UsageError);
+    await expect(identityCommand(env, { action: 'trust', name: 'Codex' })).rejects.toThrow(/remote, peer or owner/);
+  });
 });

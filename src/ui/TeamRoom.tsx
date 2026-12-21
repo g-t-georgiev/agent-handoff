@@ -89,7 +89,8 @@ function trustOf(message: ExchangeMessage, participants: Participant[]): { label
   if (message.from === 'user') return { label: 'you', className: 'trust you' };
   const p = participants.find((x) => sameName(x.name, message.from));
   if (p?.kind === 'unverified') return { label: 'unverified', className: 'trust warn' };
-  if (message.remote) return { label: p?.identity ? 'remote, verified' : 'remote', className: 'trust remote' };
+  if (message.remote && message.verified && p?.trust) return { label: `trusted ${p.trust}`, className: 'trust ok' };
+  if (message.remote) return { label: message.verified ? 'remote, verified' : 'remote', className: 'trust remote' };
   if (p?.identity) return { label: 'verified', className: 'trust ok' };
   return { label: 'local', className: 'trust' };
 }
@@ -118,7 +119,7 @@ function Roster(props: {
                 <span className="meta">
                   {KIND_LABEL[p.kind]}
                   {p.agent ? ` · ${p.agent}${p.write ? ', may edit' : ', read-only'}` : ''}
-                  {p.remote ? ' · remote' : ''}
+                  {p.trust ? ` · trusted ${p.trust}` : p.remote ? ' · remote' : ''}
                 </span>
               </span>
               <span className={`dot ${p.status}`} title={STATUS_LABEL[p.status]} />
@@ -159,7 +160,11 @@ function TaskCard({ task, onOpen }: { task: ExchangeTask; onOpen: () => void }) 
           ) : (
             <span className="meta">Anyone</span>
           )}
-          {task.remote ? <span className="trust remote">remote</span> : null}
+          {task.remote ? (
+            <span className={task.verified ? 'trust remote' : 'trust warn'}>
+              {task.verified ? 'remote, verified' : 'remote'}
+            </span>
+          ) : null}
           {task.files.length ? <span className="meta">{task.files.length} file(s)</span> : null}
           <span className="meta right">{ago(task.updated)}</span>
         </span>
