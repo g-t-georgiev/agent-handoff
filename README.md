@@ -13,7 +13,7 @@ Version 0.3.0 ([release](https://github.com/g-t-georgiev/agent-handoff/releases/
 3. **Bridge.** Wire installed agents together over MCP, and give claude.ai, ChatGPT and the Gemini app a message and file exchange over an encrypted tunnel (`tunnel`).
 4. **Meshy.** Export, create and move Meshy models between accounts.
 
-Collaboration mode: agents work together through the exchange, with a task board, versioned files, per-agent identities with channel access, and a runner that wakes Claude Code, Codex and Gemini CLI for work addressed to them. Next: an A2A endpoint so other tools can join. Copilot CLI waits for a documented format.
+Collaboration mode: agents work together through the exchange, with a task board, versioned files, per-agent identities with channel access, and a runner that wakes Claude Code, Codex and Gemini CLI for work addressed to them. Teams (on the `feat/team-orchestration` branch until it is merged): a project team configuration with roles, rules, model tiers and budgets under hub policy; subtasks, dependencies and review; usage reports and budgets; API workers; standups, notifications, path claims and an audit log; people on the team who sign in with a passkey; and briefs for web chats. See the guide's "Teams" part and [the design](docs/TEAM_ORCHESTRATION.md). Not built yet: the browser extension for web chats, the notice link to a task, an A2A endpoint, `hub backup`, the operator key and the app's remote-hub settings (the last two pull requests of the plan). Copilot CLI waits for a documented format.
 
 ## Architecture
 
@@ -408,6 +408,10 @@ agent-handoff identity add Codex --channels racing-game --key    # a named agent
 agent-handoff mcp clients                                        # connectors that signed in, to bind to an identity
 agent-handoff identity run Codex --run codex --cwd C:\code\racing-game   # a CLI agent the runner wakes
 agent-handoff runner --apply --watch                             # wake agents for work addressed to them
+agent-handoff team check .agent-handoff\team.json                # a project team: roles, tiers, budgets, review
+agent-handoff team apply .agent-handoff\team.json --apply
+agent-handoff room racing-game                                   # participants, board and latest messages
+agent-handoff brief                                              # work waiting for web chats, with briefs to paste
 ```
 
 Add the printed URL as a custom connector in claude.ai or ChatGPT, and type the code the terminal shows on the sign-in page. Remote agents get only the exchange: messages and the files you share. They can't read sessions or any other file. See the guide's "Live link" section.
@@ -430,6 +434,7 @@ During development, use http://localhost:5173, not :4317. The page reloads when 
 ## Docs
 
 - [Guide: hand a project over to another account or agent](docs/GUIDE.md)
+- [Design: multi-agent team orchestration](docs/TEAM_ORCHESTRATION.md)
 
 ## Contributing
 

@@ -12,6 +12,18 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 - Collaboration mode, part 3: the runner. `identity run <name> --run claude|codex|gemini --cwd <folder>` makes an identity a CLI agent on this computer, and `runner` wakes it headless for messages and tasks addressed to it (a preview unless `--apply`; `--watch` keeps going). Replies and task results go back to the channel, redacted. Agents run read-only unless `--write`, and then edit files only for work the user posted. Work from remote agents is marked as such, wakes an agent only with `--from-remote`, and always runs read-only. `AGENT_HANDOFF_AGENT` makes `mcp serve` act as that identity.
 - Exchange writes hold a lock file, so the CLI, the local MCP server and `mcp serve --http` never interleave. A lock left by a process that died is taken over after 30 seconds.
 
+- Teams (docs/TEAM_ORCHESTRATION.md, steps 1 to 18):
+  - Team rooms in the app: participants with what each does now, a live board and the team chat. `AGENT_HANDOFF_DATA_DIR` and `--data-dir` move the data folder. `hub serve` runs the exchange on an always-on host, with health and an events stream.
+  - Live-link sign-ins approved from the CLI and the app (`mcp pending|approve|deny`). Trust levels for identities (`identity trust <name> remote|peer|owner`). The runner works against a remote hub (`runner hub`, `runner config`).
+  - Project team configuration (`.agent-handoff/team.json`) checked against hub policy (`hub.json`: model aliases, allowed vendors, budget ceilings, notification targets): `team init|save|check|apply|show|diff`, and New team and Team settings in the app. Member briefs (`team brief`, `get_brief`) and the roster (`get_team`); coordinators propose changes with `propose_team_change`.
+  - Model routing by tier with fallbacks; subtasks, dependencies, skills and acceptance criteria; review with approve or reject (`task review`, `review_task`) and escalation on retries (`task tree`).
+  - Progress reports, heartbeats and activity (`task progress`); usage recording and budgets (`team report`, `get_usage`).
+  - API workers: members of kind `api` run by the hub on a vendor API (`worker`, `hub serve --workers`).
+  - Standups (`team standup`, `get_standup`), notifications to webhooks (`hub notify test`), path claims (`task paths`, `claim_paths`, `release_paths`) and an audit log (`team audit`).
+  - People on the team: one-time invites, passkey sign-in on the hub's `/team/` page, chat, comments (`task comment`, `comment_task`) and tasks (`person invite|list|end|remove`).
+  - Briefs for web chats: `brief`, `get_brief` with a task, notices when work waits for a chat, and Copy brief in the app.
+  - Not built yet: the browser extension and the notice link to a task (step 19); an A2A endpoint, `hub backup`, the operator key and the app's remote-hub settings (step 20).
+
 - `bun run compile` writes to the folder in `AGENT_HANDOFF_BIN_DIR`, read from the environment or the repo's `.env` (see `.env.example`), and still defaults to `dist/bin`. A copy that agents are running is moved aside to `.old` instead of failing the build on Windows. `/bin/` is ignored by Git.
 
 ### Changed
