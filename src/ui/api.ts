@@ -61,16 +61,48 @@ export type { ApiWorkerResult };
 import type { NotifyTestResult } from '../cli/commands/hub-policy.ts';
 export type { NotifyTestResult };
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
+import type { PersonResult } from '../cli/commands/people.ts';
+import { apiPath, type PersonInfo } from './mode.ts';
 
 const post = <T>(path: string, body: unknown) =>
   request<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await fetch(apiPath(path), { credentials: 'same-origin', ...init });
   const body = (await res.json()) as T | { error: string };
   if (!res.ok) throw new Error((body as { error: string }).error ?? res.statusText);
   return body as T;
 }
+
+/** Same as `agent-handoff person list`. */
+export const getPeople = () => request<Extract<PersonResult, { action: 'list' }>>('/api/people');
+
+/** Same as `agent-handoff person invite <project> <member>`: the link is shown once. */
+export const invitePerson = (project: string, member: string) =>
+  post<Extract<PersonResult, { action: 'invite' }>>('/api/people', { action: 'invite', project, member });
+
+/** Same as `agent-handoff person end|remove <identity>`. */
+export const endPerson = (identity: string, remove = false) =>
+  post<Extract<PersonResult, { action: 'end' | 'remove' }>>('/api/people', {
+    action: remove ? 'remove' : 'end',
+    identity,
+  });
+
+// ---- the team app for people (mcp/people-http.ts), only in people mode ----
+
+export const people = {
+  me: () => request<PersonInfo>('/team/api/me'),
+  invite: (token: string) => post<{ project: string; member: string; identity: string }>('/team/api/invite', { token }),
+  registerOptions: (token: string) => post<PublicKeyOptionsJson>('/team/api/register/options', { token }),
+  register: (token: string, credential: unknown) =>
+    post<{ identity: string }>('/team/api/register', { token, credential }),
+  signInOptions: () => post<PublicKeyOptionsJson>('/team/api/sign-in/options', {}),
+  signIn: (credential: unknown) => post<{ identity: string }>('/team/api/sign-in', { credential }),
+  signOut: () => post<{ ok: true }>('/team/api/sign-out', {}),
+};
+
+/** WebAuthn options as the hub sends them: binary fields in base64url. */
+export type PublicKeyOptionsJson = Record<string, unknown> & { challenge: string };
 
 /** Same as `agent-handoff agents --json`. */
 export const getAgents = () => request<AgentInfo[]>('/api/agents');

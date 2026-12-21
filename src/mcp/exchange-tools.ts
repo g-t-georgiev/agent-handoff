@@ -321,6 +321,18 @@ export function registerExchangeTools(
   );
 
   server.registerTool(
+    'comment_task',
+    {
+      title: 'Comment on a task',
+      description:
+        "Adds a comment to a task's thread without changing its state: to answer a person's question on a card, or leave a note for whoever works on it next. list_tasks returns each task's comments; read them before you work on it.",
+      inputSchema: { channel, id: taskId, text: z.string().min(1).max(4000) },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ channel: name, id, text }) => guard(async () => json(await board.comment(allowed(name), actor(), id, text))),
+  );
+
+  server.registerTool(
     'claim_task',
     {
       title: 'Claim a task',

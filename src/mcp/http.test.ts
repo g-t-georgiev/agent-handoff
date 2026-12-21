@@ -216,6 +216,7 @@ describe('mcp serve --http', () => {
       'ack_message',
       'claim_paths',
       'claim_task',
+      'comment_task',
       'get_file',
       'list_channels',
       'list_file_versions',

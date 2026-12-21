@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ExchangeEvent } from '../core/exchange/watch.ts';
+import { apiPath } from './mode.ts';
 
 type Listener = (event: ExchangeEvent) => void;
 type StatusListener = (live: boolean) => void;
@@ -22,7 +23,7 @@ function setLive(value: boolean) {
 
 function open() {
   if (source || typeof EventSource === 'undefined') return;
-  source = new EventSource('/api/events');
+  source = new EventSource(apiPath('/api/events'));
   source.addEventListener('ready', () => setLive(true));
   source.onmessage = (message) => {
     let event: ExchangeEvent;

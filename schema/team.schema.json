@@ -166,6 +166,11 @@
             "description": "May change files (CLI members, for trusted work)",
             "type": "boolean"
           },
+          "mayPost": {
+            "default": false,
+            "description": "People: may create tasks in the team app",
+            "type": "boolean"
+          },
           "tiers": {
             "description": "Tiers it may run; all of the project tiers when left out",
             "maxItems": 10,

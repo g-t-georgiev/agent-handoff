@@ -1,10 +1,11 @@
 // Bun-only entry point for `agent-handoff mcp serve --http`, `tunnel` and `hub serve`.
 
+import { uiFiles } from '../server/ui-files.ts';
 import { createHttpMcpHandler, type HttpServerOptions } from './http.ts';
 
 /** Starts the HTTP MCP server. Resolves to the handler's addresses and a way to stop it. */
 export function startHttpMcpServer(options: HttpServerOptions) {
-  const handler = createHttpMcpHandler(options);
+  const handler = createHttpMcpHandler({ ui: uiFiles(), ...options });
   const server = Bun.serve({
     hostname: options.host ?? '127.0.0.1',
     port: options.port,

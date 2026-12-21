@@ -150,6 +150,7 @@ export const memberSchema = z
     skills: z.array(key('skill')).max(20).default([]),
     paths: z.array(repoPath).max(50).optional().describe('Where it may change files; checked after each run'),
     write: z.boolean().default(false).describe('May change files (CLI members, for trusted work)'),
+    mayPost: z.boolean().default(false).describe('People: may create tasks in the team app'),
     tiers: z.array(key('tier')).max(10).optional().describe('Tiers it may run; all of the project tiers when left out'),
     rules: z.array(rule).max(50).default([]),
     budget: z.object({ daily: dailyBudget.optional() }).strict().optional(),

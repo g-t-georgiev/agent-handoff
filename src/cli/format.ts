@@ -21,6 +21,7 @@ import type { ConfigChange } from '../core/team/diff.ts';
 import type { TeamReportResult, TeamResult } from './commands/team.ts';
 import type { ApiWorkerResult } from './commands/api-worker.ts';
 import type { AreaClaim } from '../core/team/areas.ts';
+import type { PersonResult } from './commands/people.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -758,6 +759,30 @@ export function formatRunnerConfig(result: { config: WorkerConfig; file: string;
     '',
     'Then, with the identity key in AGENT_HANDOFF_KEY: agent-handoff runner hub --apply --watch',
   ].join('\n');
+}
+
+/** Formats `agent-handoff person`. */
+export function formatPerson(r: PersonResult): string {
+  if (r.action === 'invite') {
+    return [
+      `Invite for ${r.member} in ${r.project} (identity ${r.identity}), until ${r.expires.slice(0, 16).replace('T', ' ')} UTC.`,
+      r.link
+        ? `Send this link to them; it works once: ${r.link}`
+        : `Send them the hub's address followed by ${r.path} (it works once). Run hub serve with --tailscale or --public-url so the link is complete.`,
+      'The link is a secret until it is used: send it to that person only.',
+    ].join('\n');
+  }
+  if (r.action === 'list') {
+    if (!r.people.length)
+      return 'No people yet. Add a member with "kind": "person" to a team, apply it, then: person invite <project> <member>';
+    return r.people
+      .map(
+        (p) =>
+          `${p.identity}: ${p.teams.map((t) => `${t.member} in ${t.project}`).join(', ') || 'on no team'} · ${p.passkeys} passkey(s) · ${p.sessions} session(s)${p.invites.length ? ` · invited until ${p.invites[0]!.expires.slice(0, 16).replace('T', ' ')}` : ''}${p.lastSignIn ? ` · last signed in ${p.lastSignIn.slice(0, 16).replace('T', ' ')}` : ''}`,
+      )
+      .join('\n');
+  }
+  return `${r.identity}: ${r.sessions} session(s) ended${r.action === 'remove' ? `, ${r.passkeys} passkey(s) deleted` : ''}.`;
 }
 
 /** Formats `agent-handoff task paths`. */
