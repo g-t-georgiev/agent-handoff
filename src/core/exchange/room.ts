@@ -7,6 +7,7 @@
 import type { ExchangeFile, ExchangeMessage } from './exchange.ts';
 import { ALL_CHANNELS, USER_NAME, type IdentityView, type RunAgent } from './identities.ts';
 import type { ExchangeTask, TaskState } from './tasks.ts';
+import type { RoutingEntry } from '../team/route.ts';
 
 /** Board columns, in order, and the task states each one holds. */
 export const BOARD_COLUMNS = [
@@ -78,6 +79,8 @@ export interface TeamRoom {
   /** Older messages left out of {@link messages}. */
   earlier: number;
   files: ExchangeFile[];
+  /** The latest model runs (core/team/route.ts), oldest first. */
+  routing?: RoutingEntry[];
 }
 
 /** A channel in the list of team rooms. */

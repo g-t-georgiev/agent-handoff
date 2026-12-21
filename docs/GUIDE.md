@@ -235,6 +235,14 @@ To start one, `team init --project racing-game` (in the project folder) drafts `
 
 A brief is guidance, not enforcement: an agent can ignore its rules, so review is the check. While today's hub policy makes a configuration invalid, its members get no brief.
 
+**Tiers: which model runs a task.** Whoever posts a task can give it a tier (`task post game "Plan the netcode" --to Codex --tier heavy`, the `tier` of the `post_task` tool, or the Tier field of New task in the room). When the runner starts an agent for it, it looks the tier up in the team configuration for the member's vendor, takes that alias's model id (and effort) from hub policy, and starts the CLI on it (`--model` for Claude Code, `-m` for Codex and Gemini CLI).
+
+- The task is refused, with the reason in the runner's output, when the member may not run that tier, the project has no such tier, or the tier has no model for the member's vendor. The runner never runs it on another tier by itself.
+- When the CLI says the model is not available to the account, the runner tries the alias's fallbacks from hub policy, in order.
+- A task without a tier, or outside any team, runs on the CLI's own default model.
+- Remote workers (`runner --hub`) get each item's route from the hub, which holds the configurations and the policy.
+- Every run is logged in the channel's routing log: tier, alias, model, any fallback, and the outcome. The room shows the runs on each task, and `room <channel>` lists the latest.
+
 **In the app: New team and Team settings.** Teams → **New team** walks through the same steps: the project folder and name (the draft comes from `team init`), members (from the hub's identities, or a new identity with its key shown once), rules and rule files, tiers and budgets from the hub's aliases, review per tier, and a preview of the generated `team.json` beside the result of `team check`. The JSON can be edited by hand there. **Start team** writes `.agent-handoff/team.json` in the project folder, applies it and posts the goal. **Team settings** in a team room opens the same form for the applied configuration, shows what would change, and saves and applies only after a confirm. The app writes a team configuration nowhere but a file named `team.json` in a folder named `.agent-handoff`.
 
 In the app, each team room lists the configuration of the teams working in it: members by name, the identity each works as, role, tiers and write access, and who is not in the room yet. Participants show their member name and role. No agent tool applies a configuration; changing one stays with the operator.

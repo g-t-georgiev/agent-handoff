@@ -38,6 +38,13 @@ describe('task board', () => {
     await expect(board.update('game', claude, 1, { state: 'failed' })).rejects.toThrow(/closed/);
   });
 
+  it('keeps the tier a task was posted with, in lowercase, and refuses malformed tiers', async () => {
+    const task = await board.post('game', user, { title: 'Plan the netcode', tier: ' Heavy ' });
+    expect(task.tier).toBe('heavy');
+    expect((await board.post('game', user, { title: 'No tier' })).tier).toBeUndefined();
+    await expect(board.post('game', user, { title: 'Bad', tier: 'very heavy!' })).rejects.toThrow(/A tier is a name/);
+  });
+
   it('lets exactly one of several agents win a claim', async () => {
     await board.post('game', user, { title: 'Anyone' });
     const agents = ['A', 'B', 'C', 'D'].map((name) => ({ name }));

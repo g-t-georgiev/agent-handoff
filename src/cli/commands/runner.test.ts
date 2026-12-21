@@ -10,7 +10,8 @@ import type { RunOptions } from './handover-request.ts';
 import { identityCommand } from './identities.ts';
 import { runnerCommand } from './runner.ts';
 import { parseTeam } from '../../core/team/check.ts';
-import { TeamStore } from '../../core/team/store.ts';
+import { readRouting } from '../../core/team/route.ts';
+import { policyFile, TeamStore } from '../../core/team/store.ts';
 
 let home: string;
 let repo: string;
@@ -29,7 +30,12 @@ interface Call {
 let calls: Call[];
 /** A fake CLI agent: records how it was started and prints a canned answer. */
 const fakeRun =
-  (answer: (call: Call) => { exitCode: number; stdout: string } = () => ({ exitCode: 0, stdout: 'All done.' })) =>
+  (
+    answer: (call: Call) => { exitCode: number; stdout: string; stderr?: string } = () => ({
+      exitCode: 0,
+      stdout: 'All done.',
+    }),
+  ) =>
   async (command: string, args: string[], cwd: string, _shell: boolean, input: string, options: RunOptions = {}) => {
     const call = { command, args, cwd, input, options };
     calls.push(call);
@@ -230,5 +236,64 @@ describe('runner', () => {
     expect(inTeam.input).toContain('Worker rule. (for you)');
     expect(inTeam.input.indexOf('# Brief')).toBeLessThan(inTeam.input.indexOf('Fix the lap timer'));
     expect(outside.input.startsWith('You are Claude')).toBe(true);
+  });
+
+  it("starts the model a task's tier routes to, refuses tiers the member may not run, and falls back", async () => {
+    await fs.mkdir(env.dataDir, { recursive: true });
+    await fs.writeFile(
+      policyFile(env),
+      JSON.stringify({
+        version: 1,
+        models: {
+          'claude-medium': { vendor: 'claude', id: 'claude-sonnet-5-5' },
+          'claude-large': { vendor: 'claude', id: 'claude-opus-5-5', fallback: 'claude-medium' },
+          'gpt-small': { vendor: 'openai', id: 'gpt-5.5-mini' },
+          'gpt-large': { vendor: 'openai', id: 'gpt-5.5', effort: 'high' },
+        },
+      }),
+    );
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await new TeamStore(env).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        tiers: { light: { openai: 'gpt-small' }, heavy: { claude: 'claude-large', openai: 'gpt-large' } },
+        members: { Worker: { identity: 'Claude', tiers: ['heavy'] } },
+      }).config!,
+      { hash: 'h' },
+    );
+    await board.post('game', { name: 'user' }, { title: 'Redesign the physics', to: 'Claude', tier: 'heavy' });
+    await board.post('game', { name: 'user' }, { title: 'Rename a variable', to: 'Claude', tier: 'light' });
+    const preview = await runnerCommand(env, {}, fakeRun());
+    expect(preview.jobs).toHaveLength(1);
+    expect(preview.jobs[0]!.args.slice(0, 2)).toEqual(['--model', 'claude-opus-5-5']);
+    expect(preview.jobs[0]!.routing).toMatchObject({ tier: 'heavy', choice: { alias: 'claude-large' } });
+    expect(preview.skipped[0]!.why).toMatch(/not routed: Worker may not run light tasks in game/);
+
+    // The large model is not on this account: the runner tries the fallback once, and logs it.
+    await runnerCommand(
+      env,
+      { apply: true },
+      fakeRun((call) =>
+        call.args.includes('claude-opus-5-5')
+          ? { exitCode: 1, stdout: '', stderr: 'Error: model claude-opus-5-5 is not available' }
+          : { exitCode: 0, stdout: 'Done on the fallback.' },
+      ),
+    );
+    expect(calls.map((c) => c.args[1])).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5']);
+    expect((await board.get('game', 1)).state).toBe('completed');
+    const [logged] = await readRouting(ex, 'game');
+    expect(logged).toMatchObject({
+      tier: 'heavy',
+      alias: 'claude-medium',
+      model: 'claude-sonnet-5-5',
+      fellBackFrom: 'claude-large',
+      attempts: 2,
+      outcome: 'done',
+    });
+    // The light task was refused, never run on another tier.
+    expect((await board.get('game', 2)).state).toBe('submitted');
   });
 });

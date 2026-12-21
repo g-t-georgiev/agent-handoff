@@ -27,6 +27,8 @@ export interface TaskInput {
   state?: string;
   to?: string;
   text?: string;
+  /** post: the tier, which picks the model per the team configuration. */
+  tier?: string;
   note?: string;
   results?: string[];
 }
@@ -68,6 +70,7 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
             title,
             ...(input.text !== undefined ? { text: input.text } : {}),
             ...(input.to !== undefined ? { to: input.to } : {}),
+            ...(input.tier !== undefined ? { tier: input.tier } : {}),
           }),
         };
       }

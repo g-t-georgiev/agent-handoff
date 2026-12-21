@@ -8,6 +8,10 @@ import { buildRoom, summarizeRoom, type RoomSummary, type TeamRoom } from '../..
 import { TaskBoard } from '../../core/exchange/tasks.ts';
 import type { Environment } from '../../core/index.ts';
 import { NotFoundError, UsageError } from './errors.ts';
+import { readRouting } from '../../core/team/route.ts';
+
+/** How many of the latest model runs a room shows. */
+const ROUTING_SHOWN = 100;
 
 const ROOM_USAGE = [
   'Use:',
@@ -38,13 +42,14 @@ async function allMessages(exchange: Exchange, channel: string): Promise<Exchang
 }
 
 async function loadRoom(env: Environment, exchange: Exchange, channel: string, keep?: number): Promise<TeamRoom> {
-  const [messages, tasks, files, identities] = await Promise.all([
+  const [messages, tasks, files, identities, routing] = await Promise.all([
     allMessages(exchange, channel),
     new TaskBoard(exchange).list(channel),
     exchange.files(channel),
     new Identities(env).list(),
+    readRouting(exchange, channel),
   ]);
-  return buildRoom({
+  const room = buildRoom({
     channel,
     messages,
     tasks,
@@ -52,6 +57,7 @@ async function loadRoom(env: Environment, exchange: Exchange, channel: string, k
     identities: identities.identities,
     ...(keep !== undefined ? { keep } : {}),
   });
+  return routing.length ? { ...room, routing: routing.slice(-ROUTING_SHOWN) } : room;
 }
 
 /** `room [channel]` and `room create <name>`. */

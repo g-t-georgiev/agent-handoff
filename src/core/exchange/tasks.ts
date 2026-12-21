@@ -45,6 +45,9 @@ export const TASK_LIMITS = {
 };
 
 /** Who is acting. `admin` is the user at this computer (the CLI), never a remote agent. */
+/** A tier name, as team configurations name them. */
+const TIER = /^[a-z][a-z0-9-]{0,39}$/;
+
 export interface Actor {
   name: string;
   admin?: boolean;
@@ -80,6 +83,8 @@ export interface ExchangeTask {
   remote?: true;
   /** Its remote poster proved an identity. */
   verified?: true;
+  /** The tier its poster chose (light, standard, heavy...): which model the runner starts, per the team configuration. */
+  tier?: string;
   state: TaskState;
   /** The agent that claimed it. */
   owner?: string;
@@ -100,6 +105,7 @@ interface TaskLine {
   to?: string;
   remote?: true;
   verified?: true;
+  tier?: string;
 }
 interface UpdateLine {
   kind: 'update';
@@ -157,6 +163,7 @@ export class TaskBoard {
           ...(line.to !== undefined ? { to: line.to } : {}),
           ...(line.remote ? { remote: true as const } : {}),
           ...(line.verified ? { verified: true as const } : {}),
+          ...(line.tier ? { tier: line.tier } : {}),
           state: 'submitted',
           time: line.time,
           updated: line.time,
@@ -212,7 +219,11 @@ export class TaskBoard {
   }
 
   /** Posts a task. */
-  post(channel: string, actor: Actor, input: { title: string; text?: string; to?: string }): Promise<ExchangeTask> {
+  post(
+    channel: string,
+    actor: Actor,
+    input: { title: string; text?: string; to?: string; tier?: string },
+  ): Promise<ExchangeTask> {
     return this.exchange.withLock(channel, async () => {
       const title = input.title.trim();
       if (!title) throw new ExchangeError('A task needs a title.');
@@ -222,6 +233,12 @@ export class TaskBoard {
         throw new ExchangeError(`Task text is limited to ${TASK_LIMITS.textChars} characters; put more in a file.`);
       }
       const to = input.to === undefined ? undefined : checkAgentName(input.to);
+      const tier = input.tier?.trim().toLowerCase() || undefined;
+      if (tier !== undefined && !TIER.test(tier)) {
+        throw new ExchangeError(
+          'A tier is a name such as light, standard or heavy: lowercase letters, digits and dashes.',
+        );
+      }
       const lines = await this.lines(channel);
       const ids = lines.filter((l) => l.kind === 'task').map((l) => l.id);
       if (ids.length >= TASK_LIMITS.tasksPerChannel) throw new ExchangeError('This channel holds too many tasks.');
@@ -235,6 +252,7 @@ export class TaskBoard {
         ...(to !== undefined ? { to } : {}),
         ...(actor.remote ? { remote: true as const } : {}),
         ...(actor.remote && actor.verified ? { verified: true as const } : {}),
+        ...(tier !== undefined ? { tier } : {}),
       };
       await this.append(channel, line);
       return this.get(channel, line.id);

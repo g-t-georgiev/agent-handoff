@@ -12,7 +12,7 @@
 import type { Environment } from '../env.ts';
 import { Identities } from '../exchange/identities.ts';
 import { checkTeam, TeamError } from './check.ts';
-import type { TeamConfig } from './schema.ts';
+import type { HubPolicy, TeamConfig } from './schema.ts';
 import { loadPolicy, TeamStore, type AppliedTeam } from './store.ts';
 
 export interface Teammate {
@@ -183,10 +183,21 @@ export function briefText(brief: Brief): string {
   return `${out.join('\n')}\n`;
 }
 
-/** Applied configurations with their effective copies, checked against today's policy. */
-async function appliedTeams(env: Environment): Promise<Array<{ applied: AppliedTeam; effective: TeamConfig }>> {
-  const store = new TeamStore(env);
+export interface LoadedTeam {
+  applied: AppliedTeam;
+  effective: TeamConfig;
+}
+
+/** Today's hub policy and the applied configurations with their effective copies (invalid ones left out). */
+export async function loadTeams(env: Environment): Promise<{ policy: HubPolicy; teams: LoadedTeam[] }> {
   const policy = await loadPolicy(env);
+  return { policy, teams: await appliedTeams(env, policy) };
+}
+
+/** Applied configurations with their effective copies, checked against today's policy. */
+async function appliedTeams(env: Environment, given?: HubPolicy): Promise<LoadedTeam[]> {
+  const store = new TeamStore(env);
+  const policy = given ?? (await loadPolicy(env));
   const { identities } = await new Identities(env).list();
   const out: Array<{ applied: AppliedTeam; effective: TeamConfig }> = [];
   for (const summary of await store.list()) {
