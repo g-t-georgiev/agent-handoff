@@ -3,6 +3,7 @@ import { useExchangeEvents, usePolling } from './events.ts';
 import {
   getRoom,
   getTeamsIn,
+  getBrief,
   type AppliedView,
   runTask,
   sendMessage,
@@ -124,6 +125,12 @@ function TeamConfigPanel({
   participants: Participant[];
   onEdit?: (team: AppliedView) => void;
 }) {
+  const [brief, setBrief] = useState<{ title: string; text: string }>();
+  const showBrief = (project: string, member: string) =>
+    getBrief(project, member).then(
+      (text) => setBrief({ title: `${member}'s brief in ${project}`, text }),
+      (e: Error) => setBrief({ title: `${member}'s brief in ${project}`, text: e.message }),
+    );
   if (!teams.length) {
     return (
       <details className="team-config">
@@ -149,7 +156,14 @@ function TeamConfigPanel({
           <ul>
             {Object.entries((t.effective ?? t.config).members).map(([name, m]) => (
               <li key={name}>
-                <span className="name">{name}</span>{' '}
+                <button
+                  type="button"
+                  className="link name"
+                  title={`What ${name}'s agent is told: rules, limits and team`}
+                  onClick={() => void showBrief(t.project, name)}
+                >
+                  {name}
+                </button>{' '}
                 <span className="meta">
                   as {m.identity} · {m.role}
                   {m.kind !== 'cli' ? ` · ${m.kind}` : ''}
@@ -174,6 +188,17 @@ function TeamConfigPanel({
           ) : null}
         </details>
       ))}
+      {brief ? (
+        <div className="brief" role="dialog" aria-label={brief.title}>
+          <div className="row-actions">
+            <strong>{brief.title}</strong>
+            <button type="button" onClick={() => setBrief(undefined)}>
+              Close
+            </button>
+          </div>
+          <pre>{brief.text}</pre>
+        </div>
+      ) : null}
     </>
   );
 }

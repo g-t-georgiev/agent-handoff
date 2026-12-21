@@ -211,6 +211,8 @@ describe('team routes', () => {
       expect((await get('teams?channel=Bad%20Name')).status).toBe(400);
       expect((await get('teams/game')).body.team).toMatchObject({ project: 'game', files: [] });
       expect((await get('teams/none')).status).toBe(400);
+      expect((await get('teams/game/brief/A')).body.text).toMatch(/^# Brief: A on game/);
+      expect((await get('teams/game/brief/Nobody')).status).toBe(400);
       const post = async (body: unknown) => {
         const res = await local(
           new Request('http://localhost/api/teams', { method: 'POST', body: JSON.stringify(body) }),

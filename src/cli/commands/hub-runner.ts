@@ -154,7 +154,12 @@ export async function connectHub(
             : body,
         );
       }
-      return JSON.parse(body) as unknown;
+      // Most tools answer JSON; some (get_brief as text) answer plain text.
+      try {
+        return JSON.parse(body) as unknown;
+      } catch {
+        return body;
+      }
     },
     close: () => client.close(),
   };
@@ -250,6 +255,20 @@ export async function hubRunnerCommand(
           : `Nothing waiting for ${identity} on the hub.`,
       };
     }
+    // The identity's brief from the hub, per channel; a hub without team tools, or no team, gives none.
+    const briefs = new Map<string, Promise<string | undefined>>();
+    const briefOf = (channel: string) => {
+      if (!briefs.has(channel)) {
+        briefs.set(
+          channel,
+          hub.call('get_brief', { channel, format: 'text' }).then(
+            (value) => (typeof value === 'string' && value.startsWith('# Brief') ? value : undefined),
+            () => undefined,
+          ),
+        );
+      }
+      return briefs.get(channel)!;
+    };
     const done: RunnerJob[] = [];
     for (const job of jobs.slice(0, max)) {
       const claim = (await hub.call('claim_work', { channel: job.channel, kind: job.kind, id: job.id })) as {
@@ -266,7 +285,12 @@ export async function hubRunnerCommand(
         });
         continue;
       }
-      const prompt = runnerPrompt(job, { text: job.text, ...(job.task ? { task: job.task } : {}) });
+      const brief = await briefOf(job.channel);
+      const prompt = runnerPrompt(job, {
+        text: job.text,
+        ...(job.task ? { task: job.task } : {}),
+        ...(brief ? { brief } : {}),
+      });
       const { exitCode, stdout } = await run(
         job.command,
         job.args,

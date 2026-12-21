@@ -9,6 +9,8 @@ import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import type { RunOptions } from './handover-request.ts';
 import { identityCommand } from './identities.ts';
 import { runnerCommand } from './runner.ts';
+import { parseTeam } from '../../core/team/check.ts';
+import { TeamStore } from '../../core/team/store.ts';
 
 let home: string;
 let repo: string;
@@ -198,5 +200,35 @@ describe('runner', () => {
     expect((await identityCommand(env, { action: 'run', name: 'Gemini', run: 'none' })).identity?.run).toBeUndefined();
     expect((await runnerCommand(env, {}, fakeRun())).next).toMatch(/No identity has a run config/);
     await expect(runnerCommand(env, { max: 0 }, fakeRun())).rejects.toThrow(/--max/);
+  });
+
+  it("puts the member's brief at the top of the prompt when it is on a team in the channel", async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await new TeamStore(env).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        rules: { all: ['Always write a test first.'], files: [] },
+        members: {
+          Lead: { identity: 'Planner', kind: 'connector', role: 'coordinator' },
+          Worker: { identity: 'Claude', rules: ['Worker rule.'] },
+        },
+      }).config!,
+      { hash: 'h' },
+    );
+    await ex.post('game', 'user', 'Fix the lap timer', { to: 'Claude' });
+    await ex.post('other', 'user', 'Not a team channel', { to: 'Claude' });
+    await ids.setChannels('Claude', ['game', 'other']);
+    await runnerCommand(env, { apply: true }, fakeRun());
+    const [inTeam, outside] = [
+      calls.find((c) => c.input.includes('lap timer'))!,
+      calls.find((c) => c.input.includes('Not a team'))!,
+    ];
+    expect(inTeam.input.startsWith('# Brief: Worker on game')).toBe(true);
+    expect(inTeam.input).toContain('Worker rule. (for you)');
+    expect(inTeam.input.indexOf('# Brief')).toBeLessThan(inTeam.input.indexOf('Fix the lap timer'));
+    expect(outside.input.startsWith('You are Claude')).toBe(true);
   });
 });

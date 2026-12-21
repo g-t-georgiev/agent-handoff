@@ -30,6 +30,7 @@ import {
   TeamError,
   type ConfigNote,
 } from '../../core/team/check.ts';
+import { briefsFor, briefText, type Brief } from '../../core/team/brief.ts';
 import { diffConfig, type ConfigChange } from '../../core/team/diff.ts';
 import type { HubPolicy, TeamConfig } from '../../core/team/schema.ts';
 import {
@@ -52,6 +53,7 @@ export const TEAM_USAGE = [
   '  agent-handoff team show [project]           Applied configurations, or one of them',
   '  agent-handoff team show --channel <name>    The configurations of the teams working in a channel',
   '  agent-handoff team diff <project> <file>    What applying the file would change',
+  "  agent-handoff team brief <project> <member> A member's brief, as its agent gets it",
 ].join('\n');
 
 export interface TeamInput {
@@ -66,6 +68,8 @@ export interface TeamInput {
   repo?: string;
   /** show: only the configurations whose channels include this one, in full (for its team room). */
   channel?: string;
+  /** brief: the member or identity. */
+  member?: string;
   /** check and save: the configuration text, instead of reading the file. */
   text?: string;
   /** init: the channels (default: the project name). */
@@ -150,6 +154,12 @@ export interface TeamShowResult {
   history?: Array<{ version: number; hash: string; appliedAt: string; source?: string }>;
 }
 
+export interface TeamBriefResult {
+  action: 'brief';
+  brief: Brief;
+  text: string;
+}
+
 export interface TeamDiffResult {
   action: 'diff';
   project: string;
@@ -164,7 +174,8 @@ export type TeamResult =
   | TeamShowResult
   | TeamDiffResult
   | TeamInitResult
-  | TeamSaveResult;
+  | TeamSaveResult
+  | TeamBriefResult;
 
 /** The rule files a starter includes when the repository has them. */
 export const RULE_FILES = ['AGENTS.md', 'CONTRIBUTING.md', 'CLAUDE.md'] as const;
@@ -408,6 +419,15 @@ export async function teamCommand(env: Environment, input: TeamInput = {}): Prom
           ...(now.effective ? { effective: now.effective } : {}),
           history,
         };
+      }
+      case 'brief': {
+        if (!input.project || !input.member) throw new UsageError(TEAM_USAGE);
+        const [brief] = await briefsFor(env, input.member, { project: input.project });
+        if (!brief)
+          throw new UsageError(
+            `${input.member} is not a member of ${input.project}, or it has no valid configuration today.`,
+          );
+        return { action, brief, text: briefText(brief) };
       }
       case 'diff': {
         if (!input.project || !input.file) throw new UsageError(TEAM_USAGE);
