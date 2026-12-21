@@ -187,6 +187,40 @@ describe('sign-in routes', () => {
   });
 });
 
+describe('runner config routes', () => {
+  it("saves this computer's runner settings for a hub, and says whether a key is set without showing it", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-runner-config-'));
+    try {
+      const local = createApiHandler(resolveEnvironment({ homeDir: home, platform: 'linux' }));
+      const call = async (method: string, route: string, body?: unknown) => {
+        const res = await local(
+          new Request(`http://localhost/api/${route}`, {
+            method,
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+          }),
+        );
+        return { status: res!.status, body: (await res!.json()) as Record<string, any> };
+      };
+      expect((await call('GET', 'runner-config')).body).toMatchObject({ config: {}, changed: false });
+      expect((await call('POST', 'runner-config', { hub: 'ftp://nope' })).status).toBe(400);
+      const saved = await call('POST', 'runner-config', {
+        hub: 'https://hub.example.ts.net',
+        run: 'claude',
+        cwd: home,
+      });
+      expect(saved.body.config).toEqual({
+        hub: 'https://hub.example.ts.net',
+        run: { agent: 'claude', cwd: home, write: false, remote: false },
+      });
+      const shown = await call('GET', 'runner-config');
+      expect(typeof shown.body.keySet).toBe('boolean');
+      expect(JSON.stringify(shown.body)).not.toContain('ahk_');
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('events route', () => {
   it('streams exchange events to local pages only', async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-events-'));

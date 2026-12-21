@@ -18,6 +18,7 @@ import {
 import { Exchange } from '../core/exchange/exchange.ts';
 import { mayUse } from '../core/exchange/identities.ts';
 import { registerExchangeTools } from './exchange-tools.ts';
+import { registerWorkTools } from './work-tools.ts';
 import { fillPrompt, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
@@ -108,6 +109,9 @@ export function createHandoffMcpServer(
       },
     );
     registerExchangeTools(server, exchange, from, may, true, Boolean(options.identity));
+    // Runners on other computers take an identity's work through these; only for a proven identity.
+    if (options.identity)
+      registerWorkTools(server, env, exchange, { identity: options.identity, channels: channels ?? [] });
     return server;
   }
   const json = (value: unknown) => text(JSON.stringify(value, null, 2));

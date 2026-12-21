@@ -2,11 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { useExchangeEvents, usePolling } from './events.ts';
 import {
   decideSignIn,
+  getHubPreview,
   getIdentities,
+  getRunnerConfig,
   getRunnerPreview,
   getSignIns,
   getTunnels,
   runIdentity,
+  saveRunnerConfig,
   type IdentityView,
   type PendingView,
 } from './api.ts';
@@ -154,6 +157,126 @@ function SignInRequests() {
   );
 }
 
+/**
+ * This computer as a worker for a hub elsewhere: the hub's address and how the agent runs
+ * here (runner.json, never sent to the hub), a preview of the work it would take, and the
+ * command that runs it. The key stays in AGENT_HANDOFF_KEY.
+ */
+function HubWorker() {
+  const [state, setState] = useState<Awaited<ReturnType<typeof getRunnerConfig>>>();
+  const [hub, setHub] = useState('');
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof getHubPreview>>>();
+  const [checking, setChecking] = useState(false);
+  const load = () =>
+    getRunnerConfig().then(
+      (r) => {
+        setState(r);
+        setHub(r.config.hub ?? '');
+      },
+      (e: Error) => setError(e.message),
+    );
+  useEffect(() => void load(), []);
+  const save = (input: Record<string, unknown>, done: string) => {
+    setError(undefined);
+    saveRunnerConfig(input).then(
+      () => {
+        setNotice(done);
+        void load();
+      },
+      (e: Error) => setError(e.message),
+    );
+  };
+  const check = () => {
+    setChecking(true);
+    setError(undefined);
+    getHubPreview().then(
+      (r) => {
+        setPreview(r);
+        setChecking(false);
+      },
+      (e: Error) => {
+        setPreview(undefined);
+        setError(e.message);
+        setChecking(false);
+      },
+    );
+  };
+  const command =
+    platformKey() === 'windows'
+      ? "$env:AGENT_HANDOFF_KEY = '<the identity key>'; agent-handoff runner hub --apply --watch"
+      : "AGENT_HANDOFF_KEY='<the identity key>' agent-handoff runner hub --apply --watch";
+  return (
+    <>
+      <h3>Work for a hub on another computer</h3>
+      <p className="meta">
+        To have an agent on this computer take work from a hub elsewhere, give the hub&apos;s address and how the agent
+        runs here. These settings stay on this computer (runner.json); the hub never learns the folder. The agent works
+        as the identity whose key you give it, made on the hub with <code>identity add &lt;name&gt; --key</code>.
+      </p>
+      {error ? <p className="error">{error}</p> : null}
+      {notice ? <p className="done">{notice}</p> : null}
+      {state ? (
+        <>
+          <form
+            className="identity-add"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save({ hub }, 'Hub address saved.');
+            }}
+          >
+            <input placeholder="https://hub.example.ts.net" value={hub} onChange={(e) => setHub(e.target.value)} />
+            <button type="submit" disabled={!hub.trim() || hub.trim() === state.config.hub}>
+              Save address
+            </button>
+          </form>
+          <RunEditor
+            key={JSON.stringify(state.config.run ?? null)}
+            run={state.config.run}
+            onSave={(input) => save(input, 'Agent settings saved.')}
+          />
+          <p className="meta">Then run, in a terminal on this computer:</p>
+          <pre className="snippet">{command}</pre>
+          <div className="row-actions">
+            <button type="button" disabled={checking || !state.config.hub || !state.config.run} onClick={check}>
+              {checking ? 'Asking the hub…' : 'Check the hub'}
+            </button>
+            {!state.keySet ? (
+              <span className="meta">
+                The app has no key, so it cannot ask the hub; start it with AGENT_HANDOFF_KEY set to check from here.
+              </span>
+            ) : null}
+          </div>
+          {preview ? (
+            <div className="hub-preview">
+              <p>
+                Connected as <strong>{preview.identity}</strong>. {preview.next}
+              </p>
+              {preview.jobs.length ? (
+                <ul className="runner-jobs">
+                  {preview.jobs.map((j) => (
+                    <li key={`${j.channel}:${j.kind}:${j.id}`}>
+                      {j.kind} #{j.id} in {j.channel} from {j.from}
+                      {j.trust ? ` (trusted ${j.trust})` : ''}, {j.write ? 'may edit' : 'read-only'}:{' '}
+                      <span className="meta">{j.summary.slice(0, 120)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {preview.skipped.length ? (
+                <p className="meta">
+                  {preview.skipped.length} item(s) it would skip: {preview.skipped[0]!.why}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
+}
+
 /** A new key, shown once with a copy button. */
 function KeyOnce({ name, value, onDone }: { name: string; value: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
@@ -184,11 +307,11 @@ function KeyOnce({ name, value, onDone }: { name: string; value: string; onDone:
   );
 }
 
-function RunEditor({ identity, onSave }: { identity: IdentityView; onSave: (input: Record<string, unknown>) => void }) {
-  const [agent, setAgent] = useState<string>(identity.run?.agent ?? 'none');
-  const [cwd, setCwd] = useState(identity.run?.cwd ?? '');
-  const [write, setWrite] = useState(identity.run?.write ?? false);
-  const [fromRemote, setFromRemote] = useState(identity.run?.remote ?? false);
+function RunEditor({ run, onSave }: { run: IdentityView['run']; onSave: (input: Record<string, unknown>) => void }) {
+  const [agent, setAgent] = useState<string>(run?.agent ?? 'none');
+  const [cwd, setCwd] = useState(run?.cwd ?? '');
+  const [write, setWrite] = useState(run?.write ?? false);
+  const [fromRemote, setFromRemote] = useState(run?.remote ?? false);
   return (
     <div className="run-editor">
       <label>
@@ -210,11 +333,11 @@ function RunEditor({ identity, onSave }: { identity: IdentityView; onSave: (inpu
           </label>
           <label className="check">
             <input type="checkbox" checked={write} onChange={(e) => setWrite(e.target.checked)} /> May edit files in
-            that folder, for work you post yourself
+            that folder, for trusted work (yours, or a trusted peer's)
           </label>
           <label className="check">
             <input type="checkbox" checked={fromRemote} onChange={(e) => setFromRemote(e.target.checked)} /> Also wake
-            it for work from remote agents (always read-only; it can still read files there)
+            it for untrusted work from remote agents (read-only; it can still read files there)
           </label>
         </>
       ) : null}
@@ -348,7 +471,7 @@ function IdentityRow(props: {
       </div>
       {editRun ? (
         <RunEditor
-          identity={i}
+          run={i.run}
           onSave={(input) => {
             setEditRun(false);
             props.act({ action: 'run', name: i.name, ...input }, `Runner settings of ${i.name} saved.`);
@@ -514,6 +637,8 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
           ) : null}
         </>
       ) : null}
+
+      <HubWorker />
 
       <h3>Online access (tunnel)</h3>
       <p className="meta">

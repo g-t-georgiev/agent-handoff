@@ -14,6 +14,7 @@ import { BOARD_COLUMNS } from '../core/exchange/room.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
 import type { SignInsResult } from './commands/sign-ins.ts';
+import type { WorkerConfig } from './commands/hub-runner.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -491,6 +492,20 @@ export function formatSignIns(result: SignInsResult): string {
   lines.push('', 'Approve only a request you or a teammate just started: its label is on their sign-in page.');
   lines.push('agent-handoff mcp approve <label>   agent-handoff mcp deny <label>');
   return lines.join('\n');
+}
+
+/** Formats `agent-handoff runner config`. */
+export function formatRunnerConfig(result: { config: WorkerConfig; file: string; changed: boolean }): string {
+  const { hub, run } = result.config;
+  return [
+    result.changed ? `Saved ${result.file}.` : `Runner settings for a hub, in ${result.file}:`,
+    `  Hub:   ${hub ?? 'not set (runner config --hub <url>)'}`,
+    run
+      ? `  Agent: ${run.agent} in ${run.cwd}, ${run.write ? 'may edit files for trusted work' : 'read-only'}${run.remote ? ', also takes untrusted remote work (read-only)' : ', trusted work only'}`
+      : '  Agent: not set (runner config --run claude|codex|gemini --cwd <folder>)',
+    '',
+    'Then, with the identity key in AGENT_HANDOFF_KEY: agent-handoff runner hub --apply --watch',
+  ].join('\n');
 }
 
 /** Formats `agent-handoff runner`. */
