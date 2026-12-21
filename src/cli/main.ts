@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { resolveEnvironment, type McpServerSpec } from '../core/index.ts';
+import { DATA_DIR_ENV, resolveEnvironment, type McpServerSpec } from '../core/index.ts';
 import {
   agentsCommand,
   BIN_ENV,
@@ -287,6 +287,8 @@ Global options:
   --json                 Print machine-readable JSON
   --home <dir>           Treat <dir> as the home directory (for tests and backups)
   --claude-dir <dir>     Claude Code config directory (default: ~/.claude)
+  --data-dir <dir>       agent-handoff's own data: exchange, identities, sign-ins, imports
+                         (default: env ${DATA_DIR_ENV}, else ~/.agent-handoff)
   --bin <command>        How agents should start agent-handoff, for mcp install and status
                          (default: this binary, or bun on this repo; env ${BIN_ENV})
   -h, --help             Show this help
@@ -333,6 +335,7 @@ async function main(argv: string[]): Promise<number> {
         json: { type: 'boolean', default: false },
         home: { type: 'string' },
         'claude-dir': { type: 'string' },
+        'data-dir': { type: 'string' },
         bin: { type: 'string' },
         type: { type: 'string' },
         for: { type: 'string' },
@@ -421,6 +424,7 @@ async function main(argv: string[]): Promise<number> {
   const env = resolveEnvironment({
     ...(values.home ? { homeDir: values.home } : {}),
     ...(values['claude-dir'] ? { claudeDir: values['claude-dir'] } : {}),
+    ...(values['data-dir'] ? { dataDir: values['data-dir'] } : {}),
   });
 
   const print = <T>(data: T, human: (d: T) => string): void => {

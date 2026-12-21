@@ -14,14 +14,22 @@ export interface Environment {
   localAppDataDir: string;
   /** Claude Code's config directory: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
   claudeDir: string;
-  /** agent-handoff's own data: imported claude.ai exports and project links. `~/.agent-handoff`. */
+  /**
+   * agent-handoff's own data: imported exports, project links, the exchange, identities
+   * and the live link's sign-ins. `AGENT_HANDOFF_DATA_DIR`, else `~/.agent-handoff`.
+   */
   dataDir: string;
 }
+
+/** Names the folder for agent-handoff's own data, e.g. a persistent volume on a hosted hub. */
+export const DATA_DIR_ENV = 'AGENT_HANDOFF_DATA_DIR';
 
 /** Overrides accepted by {@link resolveEnvironment}. */
 export interface EnvironmentOptions {
   homeDir?: string;
   claudeDir?: string;
+  /** agent-handoff's own data folder; wins over `AGENT_HANDOFF_DATA_DIR`. */
+  dataDir?: string;
   platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
 }
@@ -54,5 +62,11 @@ export function resolveEnvironment(options: EnvironmentOptions = {}): Environmen
     options.claudeDir ?? ((!homeOverridden && env.CLAUDE_CONFIG_DIR) || path.join(homeDir, '.claude')),
   );
 
-  return { homeDir, platform, appDataDir, localAppDataDir, claudeDir, dataDir: path.join(homeDir, '.agent-handoff') };
+  // Like the other variables, AGENT_HANDOFF_DATA_DIR is ignored when the home is overridden,
+  // so a fixture home never writes to the real data folder. A relative path is taken from
+  // the current directory.
+  const fromEnv = homeOverridden ? undefined : env[DATA_DIR_ENV]?.trim() || undefined;
+  const dataDir = path.resolve(options.dataDir ?? fromEnv ?? path.join(homeDir, '.agent-handoff'));
+
+  return { homeDir, platform, appDataDir, localAppDataDir, claudeDir, dataDir };
 }

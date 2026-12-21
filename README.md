@@ -184,6 +184,10 @@ bun run cli -- --help                          # every option
 
 A project key or session id comes from the `projects` output.
 
+#### Where agent-handoff keeps its own data
+
+Imported exports, project links and groups, the exchange, agent identities and the live link's sign-ins live in `~/.agent-handoff` (readable by you alone). To keep them elsewhere, such as a persistent volume on a computer that hosts the exchange for a team, set `AGENT_HANDOFF_DATA_DIR` to that folder, or pass `--data-dir <folder>` to one command. A relative path is taken from the current folder. `--home` ignores the variable, so a test home never touches the real data.
+
 ### Starting a new Claude from a bundle
 
 Neither claude.ai nor Claude Code can import a bundle directly, so `prepare` turns one into what each needs:
