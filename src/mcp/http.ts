@@ -92,8 +92,12 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest();
 /** Open /events streams allowed per client at once. */
 export const MAX_EVENT_STREAMS = 4;
 
-/** What a caller may see of an exchange event: only its channels; identity changes only with every channel. */
+/**
+ * What a caller may see of an exchange event: only its channels; identity changes only with every
+ * channel; sign-in requests never (they are for this computer's own app).
+ */
 export function eventFor(caller: Caller, event: ExchangeEvent): ExchangeEvent | undefined {
+  if (event.type === 'sign-ins') return undefined;
   if (event.type === 'room') return mayUse(caller, event.channel) ? event : undefined;
   if (event.type === 'rooms') {
     const added = event.added.filter((c) => mayUse(caller, c));

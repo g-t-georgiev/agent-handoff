@@ -47,6 +47,11 @@ describe('exchange watcher', () => {
     expect(seen).toEqual(events);
     expect(JSON.stringify(seen)).not.toContain('secret');
 
+    // Sign-in requests change a file the server shares with the CLI and the app.
+    await fs.mkdir(path.join(env.dataDir, 'mcp-http'), { recursive: true });
+    await fs.writeFile(path.join(env.dataDir, 'mcp-http', 'pending.json'), '{"pending":[]}');
+    expect(await watcher.check()).toEqual([{ type: 'sign-ins' }]);
+
     await fs.rm(ex.channelDir('docs'), { recursive: true });
     expect(await watcher.check()).toEqual([{ type: 'rooms', added: [], removed: ['docs'] }]);
     stop();

@@ -1,7 +1,8 @@
 // Notices changes in the exchange so servers can push them to the app and to
 // agents as events, instead of everyone polling. It compares a cheap
 // signature of each channel (the size and time of its message and task logs,
-// and the names in its files folder) and of the identities file, every
+// and the names in its files folder), of the identities file and of the
+// live link's pending sign-ins, every
 // second while someone listens. Events name what changed, never its content.
 //
 // Polling, not fs.watch: it behaves the same on Windows, macOS and Linux, in
@@ -20,7 +21,9 @@ export type RoomPart = 'messages' | 'tasks' | 'files';
 export type ExchangeEvent =
   | { type: 'room'; channel: string; changed: RoomPart[] }
   | { type: 'rooms'; added: string[]; removed: string[] }
-  | { type: 'identities' };
+  | { type: 'identities' }
+  /** Live-link sign-in requests opened or decided; only for this computer's own app. */
+  | { type: 'sign-ins' };
 
 /** Something that wants exchange events. */
 export type ExchangeListener = (event: ExchangeEvent) => void;
@@ -38,9 +41,11 @@ async function stamp(file: string): Promise<string> {
 export class ExchangeWatcher {
   private readonly root: string;
   private readonly idFile: string;
+  private readonly pendingFile: string;
   private readonly listeners = new Set<ExchangeListener>();
   private rooms?: Map<string, Signature>;
   private ids?: string;
+  private signIns?: string;
   private timer?: ReturnType<typeof setInterval>;
   private running?: Promise<ExchangeEvent[]>;
 
@@ -50,6 +55,8 @@ export class ExchangeWatcher {
   ) {
     this.root = exchangeDir(env);
     this.idFile = identitiesFile(env);
+    // Where mcp/pending.ts keeps them; named here so core needs nothing from the server.
+    this.pendingFile = path.join(env.dataDir, 'mcp-http', 'pending.json');
   }
 
   /** Listens for events; the returned function stops listening. Polling runs only while someone listens. */
@@ -68,6 +75,7 @@ export class ExchangeWatcher {
         this.timer = undefined;
         this.rooms = undefined;
         this.ids = undefined;
+        this.signIns = undefined;
       }
     };
   }
@@ -101,11 +109,14 @@ export class ExchangeWatcher {
     const rooms = new Map<string, Signature>();
     for (const name of names) rooms.set(name, await this.signature(name));
     const ids = await stamp(this.idFile);
+    const signIns = await stamp(this.pendingFile);
 
     const before = this.rooms;
     const idsBefore = this.ids;
+    const signInsBefore = this.signIns;
     this.rooms = rooms;
     this.ids = ids;
+    this.signIns = signIns;
     if (!before) return [];
 
     const events: ExchangeEvent[] = [];
@@ -119,6 +130,7 @@ export class ExchangeWatcher {
       if (changed.length) events.push({ type: 'room', channel, changed });
     }
     if (ids !== idsBefore) events.push({ type: 'identities' });
+    if (signIns !== signInsBefore) events.push({ type: 'sign-ins' });
 
     for (const event of events) {
       for (const listener of this.listeners) {

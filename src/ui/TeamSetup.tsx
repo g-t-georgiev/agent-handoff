@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react';
-import { useExchangeEvents } from './events.ts';
-import { getIdentities, getRunnerPreview, getTunnels, runIdentity, type IdentityView } from './api.ts';
+import { useCallback, useEffect, useState } from 'react';
+import { useExchangeEvents, usePolling } from './events.ts';
+import {
+  decideSignIn,
+  getIdentities,
+  getRunnerPreview,
+  getSignIns,
+  getTunnels,
+  runIdentity,
+  type IdentityView,
+  type PendingView,
+} from './api.ts';
 
 type Tunnels = Awaited<ReturnType<typeof getTunnels>>;
 type Runner = Awaited<ReturnType<typeof getRunnerPreview>>;
@@ -50,6 +59,98 @@ function ConfirmButton(props: {
         Cancel
       </button>
     </span>
+  );
+}
+
+/**
+ * Live-link sign-in requests (the same as `agent-handoff mcp pending`), kept current by
+ * exchange events, or every 5 seconds while those are not live.
+ */
+export function useSignIns(): { pending: PendingView[]; reload: () => void; error?: string } {
+  const [pending, setPending] = useState<PendingView[]>([]);
+  const [error, setError] = useState<string>();
+  const reload = useCallback(() => {
+    getSignIns().then(
+      (r) => {
+        setPending(r.pending);
+        setError(undefined);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, []);
+  useEffect(reload, [reload]);
+  const live = useExchangeEvents((event) => {
+    if (event.type === 'sign-ins') reload();
+  });
+  // Expiry times pass without events, so look again now and then even while live.
+  usePolling(reload, 5000, live, 30_000);
+  return { pending, reload, ...(error ? { error } : {}) };
+}
+
+const minutesLeft = (iso: string) => Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60_000));
+
+/** Approve or deny sign-in requests without the terminal code. */
+function SignInRequests() {
+  const { pending, reload, error } = useSignIns();
+  const [problem, setProblem] = useState<string>();
+  const [done, setDone] = useState<string>();
+  const decide = (action: 'approve' | 'deny', p: PendingView) => {
+    setProblem(undefined);
+    decideSignIn(action, p.id).then(
+      () => {
+        setDone(action === 'approve' ? `Approved ${p.label}: its sign-in page carries on.` : `Denied ${p.label}.`);
+        reload();
+      },
+      (e: Error) => {
+        setProblem(e.message);
+        reload();
+      },
+    );
+  };
+  return (
+    <>
+      <h3>Sign-in requests</h3>
+      <p className="meta">
+        When a connector (claude.ai, ChatGPT, the Gemini app) signs in to the live link, its page shows a request label
+        and waits. Approve it here, or with <code>agent-handoff mcp approve &lt;label&gt;</code>, instead of typing the
+        code from the terminal. Approve only a request you or a teammate just started, whose page shows the same label.
+      </p>
+      {error || problem ? <p className="error">{problem ?? error}</p> : null}
+      {done ? <p className="done">{done}</p> : null}
+      {pending.length ? (
+        <ul className="sign-ins">
+          {pending.map((p) => (
+            <li key={p.id}>
+              <span className="label">{p.label}</span>
+              <span>
+                <b>{p.clientName}</b> <span className="meta">returns to {p.redirectHost}</span>
+              </span>
+              <span className="meta">
+                {p.decision
+                  ? `${p.decision}, waiting for its page`
+                  : `waiting, expires in ${minutesLeft(p.expires)} min`}
+                {p.attempts ? ` · ${p.attempts} wrong code(s)` : ''}
+              </span>
+              {p.decision ? null : (
+                <span className="actions">
+                  <ConfirmButton
+                    label="Approve"
+                    confirm={`Approve ${p.label}`}
+                    explain={`Only if the sign-in page in front of you or a teammate shows ${p.label}.`}
+                    onConfirm={() => decide('approve', p)}
+                  />
+                  <button type="button" onClick={() => decide('deny', p)}>
+                    Deny
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="meta">No sign-in request is waiting.</p>
+      )}
+    </>
   );
 }
 
@@ -257,6 +358,8 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
       {error ? <p className="error">{error}</p> : null}
       {notice ? <p className="done">{notice}</p> : null}
       {key ? <KeyOnce name={key.name} value={key.value} onDone={() => setKey(undefined)} /> : null}
+
+      <SignInRequests />
 
       <h3>Participants (agent identities)</h3>
       <p className="meta">

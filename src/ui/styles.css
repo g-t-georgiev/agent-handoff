@@ -1004,6 +1004,37 @@ button.link {
   margin: 24px 0 6px;
 }
 
+.sign-ins {
+  list-style: none;
+  padding: 0;
+}
+
+.sign-ins li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+
+.sign-ins .label {
+  font:
+    600 16px ui-monospace,
+    monospace;
+  letter-spacing: 0.12em;
+}
+
+.sign-ins .actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .identity-add {
   display: flex;
   flex-wrap: wrap;

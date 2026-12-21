@@ -13,6 +13,7 @@ import type { RoomResult } from './commands/room.ts';
 import { BOARD_COLUMNS } from '../core/exchange/room.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
+import type { SignInsResult } from './commands/sign-ins.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -466,6 +467,30 @@ export function formatMcpClients(
         `${c.clientName.padEnd(20)} ${c.clientId}  ${c.signedIn ? 'signed in' : 'signed out'}${c.identity ? `, as ${c.identity}` : ', no identity'}`,
     )
     .join('\n');
+}
+
+/** Formats `agent-handoff mcp pending | approve | deny`. */
+export function formatSignIns(result: SignInsResult): string {
+  const lines: string[] = [];
+  if (result.decided) {
+    const d = result.decided;
+    lines.push(
+      d.decision === 'approved'
+        ? `Approved ${d.label} (${d.clientName}). Its sign-in page carries on within a few seconds.`
+        : `Denied ${d.label} (${d.clientName}).`,
+    );
+    return lines.join('\n');
+  }
+  if (!result.pending.length) return 'No sign-in request is waiting.';
+  for (const p of result.pending) {
+    const minutes = Math.max(0, Math.round((Date.parse(p.expires) - Date.now()) / 60_000));
+    lines.push(
+      `${p.label}  ${p.clientName.padEnd(20)} returns to ${p.redirectHost}, ${p.decision ?? `waiting, expires in ${minutes} min`}${p.attempts ? `, ${p.attempts} wrong code(s)` : ''}`,
+    );
+  }
+  lines.push('', 'Approve only a request you or a teammate just started: its label is on their sign-in page.');
+  lines.push('agent-handoff mcp approve <label>   agent-handoff mcp deny <label>');
+  return lines.join('\n');
 }
 
 /** Formats `agent-handoff runner`. */
