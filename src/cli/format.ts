@@ -19,6 +19,7 @@ import type { HubPolicyResult } from './commands/hub-policy.ts';
 import type { ConfigNote } from '../core/team/check.ts';
 import type { ConfigChange } from '../core/team/diff.ts';
 import type { TeamReportResult, TeamResult } from './commands/team.ts';
+import type { ApiWorkerResult } from './commands/api-worker.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -744,6 +745,46 @@ export function formatRunnerConfig(result: { config: WorkerConfig; file: string;
     '',
     'Then, with the identity key in AGENT_HANDOFF_KEY: agent-handoff runner hub --apply --watch',
   ].join('\n');
+}
+
+/** Formats `agent-handoff worker`. */
+export function formatApiWorker(result: ApiWorkerResult): string {
+  const lines: string[] = [];
+  const at = (j: { channel: string; kind: string; id: number }) => `${j.channel} ${j.kind} #${j.id}`;
+  if (!result.applied) {
+    if (result.members.length) lines.push('API workers:');
+    for (const m of result.members) {
+      lines.push(
+        `  ${m.member} in ${m.project} as ${m.identity}: ${m.vendor} API, ${m.keyEnv} ${m.key}${m.identityExists ? '' : ', no such identity on this hub yet'}`,
+      );
+    }
+    if (result.members.length) lines.push('');
+  }
+  for (const job of result.jobs) {
+    const model = job.models[0]!;
+    lines.push(
+      `${result.applied ? 'Worked' : 'Would work'} as ${job.identity} (${job.vendor} API) on ${at(job)} from ${job.from}: ${job.summary.split('\n')[0]}`,
+    );
+    lines.push(
+      `  tier ${job.tier ?? '-'}: ${model.alias} (${model.model})${
+        job.models.length > 1 && !job.outcome
+          ? `; falls back to ${job.models
+              .slice(1)
+              .map((x) => x.alias)
+              .join(', then ')}`
+          : ''
+      }`,
+    );
+    if (job.outcome) {
+      lines.push(
+        `  exit ${job.outcome.exitCode}; ${job.outcome.posted}${job.outcome.file ? `, result in ${job.outcome.file}` : ''}; ${job.outcome.calls} model call(s), ${job.outcome.tokens} tokens${job.outcome.model && job.outcome.model !== model.model ? ` on ${job.outcome.model}` : ''}`,
+      );
+    }
+  }
+  for (const skip of result.skipped) lines.push(`Skipped ${skip.identity} for ${at(skip)}: ${skip.why}`);
+  if (!result.jobs.length && !result.skipped.length && result.members.length) lines.push('Nothing to do.');
+  lines.push(result.applied ? '' : '', result.next);
+  return lines.join('\n').replace(/\n\n\n+/g, '\n\n');
 }
 
 /** Formats `agent-handoff runner`. */

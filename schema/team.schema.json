@@ -132,6 +132,11 @@
             "type": "string",
             "enum": ["cli", "api", "connector", "person"]
           },
+          "vendor": {
+            "description": "API members: whose API it calls; the key comes from the hub's environment",
+            "type": "string",
+            "enum": ["claude", "openai", "google"]
+          },
           "role": {
             "default": "worker",
             "type": "string",

@@ -182,6 +182,22 @@ export function checkTeam(config: TeamConfig, policy: HubPolicy, identities?: Id
       narrowed(`${path}.write`, `Only CLI members change files; a ${member.kind} member does not.`);
       effective.members[name]!.write = false;
     }
+    if (member.kind === 'api') {
+      if (!member.vendor) error(`${path}.vendor`, 'An API member needs a vendor: claude, openai or google.');
+      else {
+        if (policy.allow.vendors && !policy.allow.vendors.includes(member.vendor)) {
+          error(`${path}.vendor`, `This hub does not allow ${member.vendor}.`);
+        }
+        const usable = [...tiers].filter(
+          (tier) => config.tiers[tier]?.[member.vendor!] && (!member.tiers?.length || member.tiers.includes(tier)),
+        );
+        if (!usable.length) {
+          error(`${path}.vendor`, `No tier it may run names a model for ${member.vendor}; an API member needs one.`);
+        }
+      }
+    } else if (member.vendor) {
+      warning(`${path}.vendor`, 'Only API members use a vendor; CLI members follow their run config.');
+    }
     if (member.paths?.length && !member.write) {
       warning(`${path}.paths`, 'Paths only matter for a member that may write.');
     }

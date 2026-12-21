@@ -108,6 +108,10 @@ export const memberSchema = z
   .object({
     identity: name('identity').describe('The hub identity this member works as'),
     kind: z.enum(MEMBER_KINDS).default('cli'),
+    vendor: z
+      .enum(VENDORS)
+      .optional()
+      .describe("API members: whose API it calls; the key comes from the hub's environment"),
     role: z.enum(ROLES).default('worker'),
     skills: z.array(key('skill')).max(20).default([]),
     paths: z.array(repoPath).max(50).optional().describe('Where it may change files; checked after each run'),

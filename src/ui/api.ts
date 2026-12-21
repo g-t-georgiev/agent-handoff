@@ -46,6 +46,8 @@ export type {
   TeamSaveResult,
 } from '../cli/commands/team.ts';
 import type { TaskInput, TaskResult } from '../cli/commands/tasks.ts';
+import type { ApiWorkerResult } from '../cli/commands/api-worker.ts';
+export type { ApiWorkerResult };
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 
 const post = <T>(path: string, body: unknown) =>
@@ -216,6 +218,9 @@ export const getBrief = (project: string, member: string) =>
 /** Same as `agent-handoff team report <project> --by <by> --json`: usage and today's budgets. */
 export const getTeamReport = (project: string, by: TeamReportResult['by'] = 'member') =>
   request<TeamReportResult>(`/api/teams/${encodeURIComponent(project)}/report?by=${by}`);
+
+/** Same as `agent-handoff worker --json` (a preview): API members and whether each vendor's key is set. */
+export const getWorkers = () => request<ApiWorkerResult>('/api/workers');
 
 /** Same as `agent-handoff team check|init|save|apply`. */
 export const runTeam = <T extends TeamResult>(input: TeamInput) => post<T>('/api/teams', input);

@@ -61,7 +61,7 @@ function chain(policy: HubPolicy, alias: string): ModelChoice[] {
 /** Picks the model for a piece of work, or refuses it with the reason. */
 export function routeWork(
   loaded: { policy: HubPolicy; teams: LoadedTeam[] },
-  work: { identity: string; agent: RunAgent; channel: string; tier?: string },
+  work: { identity: string; channel: string; tier?: string } & ({ agent: RunAgent } | { vendor: Vendor }),
 ): RouteDecision {
   const team = loaded.teams.find(
     (t) => t.effective.channels.includes(work.channel) && memberOf(t.effective, work.identity) !== undefined,
@@ -96,11 +96,11 @@ export function routeWork(
       refused: `${member} may not run ${tier} tasks in ${team.applied.project} (its tiers: ${allowed.join(', ')})`,
     };
   }
-  const vendor = AGENT_VENDOR[work.agent];
+  const vendor = 'vendor' in work ? work.vendor : AGENT_VENDOR[work.agent];
   const alias = byVendor[vendor];
   if (!alias) {
     return {
-      refused: `the ${tier} tier of ${team.applied.project} has no ${vendor} model for ${member} (it runs ${work.agent})`,
+      refused: `the ${tier} tier of ${team.applied.project} has no ${vendor} model for ${member} (it runs ${'vendor' in work ? `the ${vendor} API` : work.agent})`,
     };
   }
   const [choice, ...fallbacks] = chain(loaded.policy, alias);
@@ -133,7 +133,8 @@ export interface RoutingEntry {
   kind: 'message' | 'task';
   id: number;
   identity: string;
-  agent: RunAgent;
+  /** The CLI agent, or "<vendor> API" for an API worker. */
+  agent: string;
   project?: string;
   member?: string;
   tier?: string;

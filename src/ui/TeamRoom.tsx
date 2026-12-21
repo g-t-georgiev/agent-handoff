@@ -15,6 +15,8 @@ import {
   type RoutingEntry,
   type Run,
   getTeamReport,
+  getWorkers,
+  type ApiWorkerResult,
   type TeamReportResult,
 } from './api.ts';
 
@@ -110,13 +112,19 @@ function trustOf(message: ExchangeMessage, participants: Participant[]): { label
 }
 
 /** Member name and role by identity, from the teams configured for this room. */
-type MemberOf = Map<string, { member: string; role: string; project: string }>;
+type MemberOf = Map<string, { member: string; role: string; project: string; kind: string; vendor?: string }>;
 
 function membersOf(teams: AppliedView[]): MemberOf {
   const out: MemberOf = new Map();
   for (const t of teams) {
     for (const [member, m] of Object.entries((t.effective ?? t.config).members)) {
-      out.set(m.identity.toLowerCase(), { member, role: m.role, project: t.project });
+      out.set(m.identity.toLowerCase(), {
+        member,
+        role: m.role,
+        project: t.project,
+        kind: m.kind,
+        ...(m.vendor ? { vendor: m.vendor } : {}),
+      });
     }
   }
   return out;
@@ -223,6 +231,11 @@ function TeamConfigPanel({
   stamp?: Date;
 }) {
   const [brief, setBrief] = useState<{ title: string; text: string }>();
+  const [workers, setWorkers] = useState<ApiWorkerResult>();
+  const hasApi = teams.some((t) => Object.values((t.effective ?? t.config).members).some((m) => m.kind === 'api'));
+  useEffect(() => {
+    if (hasApi) getWorkers().then(setWorkers, () => setWorkers(undefined));
+  }, [hasApi]);
   const showBrief = (project: string, member: string) =>
     getBrief(project, member).then(
       (text) => setBrief({ title: `${member}'s brief in ${project}`, text }),
@@ -263,7 +276,11 @@ function TeamConfigPanel({
                 </button>{' '}
                 <span className="meta">
                   as {m.identity} · {m.role}
-                  {m.kind !== 'cli' ? ` · ${m.kind}` : ''}
+                  {m.kind === 'api'
+                    ? ` · API worker${m.vendor ? ` (${m.vendor}${workers ? `, key ${workers.keys[m.vendor]}` : ''})` : ''}`
+                    : m.kind !== 'cli'
+                      ? ` · ${m.kind}`
+                      : ''}
                   {m.write ? ' · may write' : ''}
                   {m.tiers ? ` · ${m.tiers.join('/')}` : ''}
                   {t.config.lead === name ? ' · lead' : ''}
@@ -336,7 +353,9 @@ function Roster(props: {
                   {members.get(p.name.toLowerCase())
                     ? `${members.get(p.name.toLowerCase())!.member} (${members.get(p.name.toLowerCase())!.role}) · `
                     : ''}
-                  {KIND_LABEL[p.kind]}
+                  {members.get(p.name.toLowerCase())?.kind === 'api'
+                    ? `API worker (${members.get(p.name.toLowerCase())!.vendor ?? '?'}), run by the hub`
+                    : KIND_LABEL[p.kind]}
                   {p.agent ? ` · ${p.agent}${p.write ? ', may edit' : ', read-only'}` : ''}
                   {p.trust ? ` · trusted ${p.trust}` : p.remote ? ' · remote' : ''}
                 </span>

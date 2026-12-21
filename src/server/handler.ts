@@ -33,6 +33,7 @@
 //   GET  /api/teams/<project>        one, checked against today's policy             (team show <project>)
 //   GET  /api/teams/<project>/brief/<member>  a member's brief                      (team brief <project> <member>)
 //   GET  /api/teams/<project>/report?since=&by=  usage and today's budgets          (team report <project>)
+//   GET  /api/workers                API members, keys set or missing, waiting work    (worker)
 //   POST /api/teams        body: TeamInput with action check, init, save or apply (team check|init|save|apply)
 //   GET  /api/hub-policy             the hub policy (hub.json) and its problems     (hub policy)
 //   POST /api/hub-policy   body: { action: 'init' }                 (hub policy init)
@@ -89,6 +90,7 @@ import { roomCommand } from '../cli/commands/room.ts';
 import { runnerCommand } from '../cli/commands/runner.ts';
 import { hubPolicyCommand } from '../cli/commands/hub-policy.ts';
 import { teamCommand, type TeamInput } from '../cli/commands/team.ts';
+import { apiWorkerCommand } from '../cli/commands/api-worker.ts';
 import { hubRunnerCommand, KEY_ENV, runnerConfigCommand, type RunnerConfigInput } from '../cli/commands/hub-runner.ts';
 import { signInsCommand } from '../cli/commands/sign-ins.ts';
 import { taskCommand, type TaskInput } from '../cli/commands/tasks.ts';
@@ -266,6 +268,8 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
         return json(await identityCommand(env, input));
       }
       if (request.method === 'GET' && route === 'runner') return json(await runnerCommand(env, { apply: false }));
+      // A preview only: the app never calls a vendor's API.
+      if (request.method === 'GET' && route === 'workers') return json(await apiWorkerCommand(env, { apply: false }));
       if (request.method === 'GET' && route === 'teams') {
         const channel = url.searchParams.get('channel');
         return json(await teamCommand(env, { action: 'show', ...(channel ? { channel } : {}) }));
