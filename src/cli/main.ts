@@ -247,6 +247,7 @@ Commands:
   team show [project]    Applied configurations, or one checked against today's policy, with its history
       --channel <name>     Only the teams working in this channel
   team diff <project> <file>  What applying the file would change
+  team brief <project> <member>  A member's brief (rules, rule files, role, limits, team), as its agent gets it
   task list <channel>    The channel's task board (states as in A2A: submitted, working,
                          input-required, completed, failed, canceled, rejected)
       --state <state>      Only tasks in that state
@@ -1007,6 +1008,9 @@ async function main(argv: string[]): Promise<number> {
           ...(values.force ? { force: true } : {}),
           ...(values.goal ? { goal: values.goal } : {}),
           ...(action === 'show' && rest[1] ? { project: rest[1] } : {}),
+          ...(action === 'brief'
+            ? { ...(rest[1] ? { project: rest[1] } : {}), ...(rest[2] ? { member: rest[2] } : {}) }
+            : {}),
           ...(action === 'diff'
             ? { ...(rest[1] ? { project: rest[1] } : {}), ...(rest[2] ? { file: rest[2] } : {}) }
             : {}),

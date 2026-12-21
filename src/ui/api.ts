@@ -201,6 +201,12 @@ export const decideSignIn = (action: 'approve' | 'deny', requestId: string) =>
 export const getTeamsIn = (channel: string) =>
   request<TeamShowResult>(`/api/teams?channel=${encodeURIComponent(channel)}`).then((r) => r.applied ?? []);
 
+/** Same as `agent-handoff team brief <project> <member>`: the brief its agent gets. */
+export const getBrief = (project: string, member: string) =>
+  request<{ text: string }>(`/api/teams/${encodeURIComponent(project)}/brief/${encodeURIComponent(member)}`).then(
+    (r) => r.text,
+  );
+
 /** Same as `agent-handoff team check|init|save|apply`. */
 export const runTeam = <T extends TeamResult>(input: TeamInput) => post<T>('/api/teams', input);
 

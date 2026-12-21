@@ -31,6 +31,7 @@
 //   GET  /api/teams                  applied team configurations                     (team show)
 //   GET  /api/teams?channel=<name>   the configurations of the teams in a channel    (team show --channel)
 //   GET  /api/teams/<project>        one, checked against today's policy             (team show <project>)
+//   GET  /api/teams/<project>/brief/<member>  a member's brief                      (team brief <project> <member>)
 //   POST /api/teams        body: TeamInput with action check, init, save or apply (team check|init|save|apply)
 //   GET  /api/hub-policy             the hub policy (hub.json) and its problems     (hub policy)
 //   POST /api/hub-policy   body: { action: 'init' }                 (hub policy init)
@@ -274,6 +275,16 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
           return json({ error: 'action is check, init, save or apply.' }, 400);
         }
         return json(await teamCommand(env, body));
+      }
+      const briefRoute = /^teams\/([^/]+)\/brief\/([^/]+)$/.exec(route);
+      if (request.method === 'GET' && briefRoute) {
+        return json(
+          await teamCommand(env, {
+            action: 'brief',
+            project: decodeURIComponent(briefRoute[1]!),
+            member: decodeURIComponent(briefRoute[2]!),
+          }),
+        );
       }
       if (request.method === 'GET' && route.startsWith('teams/')) {
         return json(

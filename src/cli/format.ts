@@ -608,6 +608,9 @@ export function formatTeam(result: TeamResult): string {
           lines.push(`  Versions: ${result.history.map((h) => h.version).join(', ')}`);
       }
       break;
+    case 'brief':
+      lines.push(result.text.trimEnd());
+      break;
     case 'diff':
       lines.push(
         result.current

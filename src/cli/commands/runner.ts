@@ -18,6 +18,7 @@
 //   4. Everything an agent prints is redacted before it reaches the exchange.
 //   5. At most `max` agents per round, one at a time, each with a time limit.
 
+import { briefsFor, briefText } from '../../core/team/brief.ts';
 import { Exchange, type ExchangeMessage } from '../../core/exchange/exchange.ts';
 import {
   AGENT_ENV,
@@ -93,8 +94,11 @@ export interface RunnerInput {
 
 const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
 
-/** The prompt an agent gets: who it is, what came in, and how its answer goes back. */
-export function runnerPrompt(job: RunnerJob, body: { text: string; task?: ExchangeTask }): string {
+/**
+ * The prompt an agent gets: its brief when it is on a team working in the channel (charter
+ * first), then who it is, what came in (marked as data), and how its answer goes back.
+ */
+export function runnerPrompt(job: RunnerJob, body: { text: string; task?: ExchangeTask; brief?: string }): string {
   const origin = !job.remote
     ? job.from
     : job.trust
@@ -104,6 +108,7 @@ export function runnerPrompt(job: RunnerJob, body: { text: string; task?: Exchan
     ? [`Task #${body.task.id} from ${origin}: ${body.task.title}`, ...(body.task.text ? ['', body.task.text] : [])]
     : [`Message #${job.id} from ${origin}:`, '', body.text];
   return [
+    ...(body.brief ? [body.brief.trimEnd(), '', '# This piece of work', ''] : []),
     `You are ${job.identity}, working with other agents and the user through the agent-handoff exchange, channel "${job.channel}".`,
     '',
     '---',
@@ -202,6 +207,21 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
     };
   }
 
+  // The brief of each identity in each channel, once per round. A team problem never stops the work.
+  const briefs = new Map<string, Promise<string | undefined>>();
+  const briefOf = (identity: string, channel: string) => {
+    const key = `${identity.toLowerCase()} ${channel}`;
+    if (!briefs.has(key)) {
+      briefs.set(
+        key,
+        briefsFor(env, identity, { channel }).then(
+          (found) => (found.length ? found.map(briefText).join('\n---\n\n') : undefined),
+          () => undefined,
+        ),
+      );
+    }
+    return briefs.get(key)!;
+  };
   const done: RunnerJob[] = [];
   for (const job of jobs.slice(0, max)) {
     const result = strip(job);
@@ -214,7 +234,12 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
         continue;
       }
     }
-    const prompt = runnerPrompt(job, { text: job.message?.text ?? '', ...(job.task ? { task: job.task } : {}) });
+    const brief = await briefOf(job.identity, job.channel);
+    const prompt = runnerPrompt(job, {
+      text: job.message?.text ?? '',
+      ...(job.task ? { task: job.task } : {}),
+      ...(brief ? { brief } : {}),
+    });
     const { exitCode, stdout } = await run(
       job.command,
       job.args,

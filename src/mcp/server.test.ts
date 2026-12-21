@@ -40,8 +40,10 @@ describe('agent-handoff MCP server', () => {
       'ack_message',
       'claim_task',
       'export_handover',
+      'get_brief',
       'get_file',
       'get_handover_prompt',
+      'get_team',
       'list_agents',
       'list_channels',
       'list_file_versions',
@@ -50,6 +52,7 @@ describe('agent-handoff MCP server', () => {
       'list_tasks',
       'post_message',
       'post_task',
+      'propose_team_change',
       'put_file',
       'read_handover',
       'read_messages',
@@ -60,6 +63,13 @@ describe('agent-handoff MCP server', () => {
     ]);
     const prompt = await client.getPrompt({ name: 'handover', arguments: { dir: '/tmp/x' } });
     expect(JSON.stringify(prompt.messages)).toContain('write_handover');
+  });
+
+  it('asks a local agent which member it works as before giving a brief', async () => {
+    const unnamed = await call('get_brief', {});
+    expect(unnamed.isError).toBe(true);
+    const named = await call('get_brief', { member: 'Codex' });
+    expect(named.content[0]!.text).toBe('Codex is not a member of any team on this hub.');
   });
 
   it('lists projects across agents with redacted titles', async () => {

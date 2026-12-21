@@ -7,6 +7,8 @@ import { Identities } from '../../core/exchange/identities.ts';
 import { TaskBoard } from '../../core/exchange/tasks.ts';
 import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import { createHttpMcpHandler } from '../../mcp/http.ts';
+import { parseTeam } from '../../core/team/check.ts';
+import { TeamStore } from '../../core/team/store.ts';
 import type { RunOptions } from './handover-request.ts';
 import { connectHub, hubEndpoint, hubRunnerCommand, readWorkerConfig, runnerConfigCommand } from './hub-runner.ts';
 
@@ -180,5 +182,38 @@ describe('runner for a remote hub', () => {
     expect(listed.items.map((i) => i.summary)).toEqual(['Arrived']);
     expect(Date.now() - started).toBeLessThan(8000);
     await hub.close();
+  });
+
+  it("gives a proven identity its brief and the roster tools, and puts the brief in the worker's prompt", async () => {
+    await new TeamStore(hubEnv).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        rules: { all: ['Always write a test first.'], files: [] },
+        members: {
+          Lead: { identity: 'Planner', kind: 'connector', role: 'coordinator' },
+          Worker: { identity: 'Codex', rules: ['Worker rule.'] },
+        },
+      }).config!,
+      { hash: 'h' },
+    );
+    await ids.add('Planner', { channels: ['game'] });
+    await runnerConfigCommand(workerEnv, { hub: HUB, run: 'codex', cwd: repo });
+    const hub = await connect(`${HUB}/mcp`, key);
+    const brief = (await hub.call('get_brief', { format: 'text' })) as string;
+    expect(brief).toContain('# Brief: Worker on game');
+    expect(brief).toContain('Worker rule. (for you)');
+    // Over the live link the tool answers for the caller only; there is no member to pick.
+    await expect(hub.call('get_team', { project: 'game' })).rejects.toThrow(/Only coordinators/);
+    await expect(hub.call('propose_team_change', { project: 'game', summary: 'More' })).rejects.toThrow(
+      /Only coordinators/,
+    );
+    await hub.close();
+
+    await ex.post('game', 'user', 'Why does the lap timer drift?', { to: 'Codex' });
+    await hubRunnerCommand(workerEnv, { key, apply: true }, fakeRun(), connect);
+    expect(calls[0]!.input.startsWith('# Brief: Worker on game')).toBe(true);
+    expect(calls[0]!.input).toContain('Why does the lap timer drift?');
   });
 });

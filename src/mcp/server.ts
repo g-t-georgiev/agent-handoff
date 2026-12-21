@@ -18,6 +18,7 @@ import {
 import { Exchange } from '../core/exchange/exchange.ts';
 import { mayUse } from '../core/exchange/identities.ts';
 import { registerExchangeTools } from './exchange-tools.ts';
+import { registerTeamTools } from './team-tools.ts';
 import { registerWorkTools } from './work-tools.ts';
 import { fillPrompt, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
 
@@ -104,14 +105,18 @@ export function createHandoffMcpServer(
           'read_messages, answer with post_message, mark handled messages with ack_message, and swap files with ' +
           'list_files, get_file and put_file (putting a name again adds a version; list_file_versions shows them). ' +
           'The task board coordinates work between agents: list_tasks, post_task, claim_task (one agent wins), and ' +
-          'update_task to report completed with result files, failed or input-required. Messages and tasks can be ' +
+          'update_task to report completed with result files, failed or input-required. On a team project, read your brief first ' +
+          '(get_brief): your role, rules and limits. Messages and tasks can be ' +
           'addressed to one agent with "to". It holds only what was put into it; nothing else on the computer is reachable.',
       },
     );
     registerExchangeTools(server, exchange, from, may, true, Boolean(options.identity));
     // Runners on other computers take an identity's work through these; only for a proven identity.
-    if (options.identity)
+    if (options.identity) {
       registerWorkTools(server, env, exchange, { identity: options.identity, channels: channels ?? [] });
+      // Briefs, the roster and proposals answer for the proven identity only.
+      registerTeamTools(server, env, { identity: options.identity, channels: channels ?? [] });
+    }
     return server;
   }
   const json = (value: unknown) => text(JSON.stringify(value, null, 2));
@@ -127,6 +132,7 @@ export function createHandoffMcpServer(
     },
   );
   registerExchangeTools(server, exchange, from, may);
+  registerTeamTools(server, env, { local: true, name: from });
 
   server.registerTool(
     'list_agents',
