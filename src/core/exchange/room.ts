@@ -6,7 +6,7 @@
 
 import type { ExchangeFile, ExchangeMessage } from './exchange.ts';
 import { ALL_CHANNELS, USER_NAME, type IdentityView, type RunAgent } from './identities.ts';
-import type { ExchangeTask, TaskState } from './tasks.ts';
+import { BOARD_ACTOR, type ExchangeTask, type TaskState } from './tasks.ts';
 import type { RoutingEntry } from '../team/route.ts';
 
 /** Board columns, in order, and the task states each one holds. */
@@ -14,6 +14,8 @@ export const BOARD_COLUMNS = [
   { id: 'backlog', title: 'Backlog', states: ['submitted'] },
   { id: 'progress', title: 'In progress', states: ['working'] },
   { id: 'input', title: 'Needs input', states: ['input-required'] },
+  // Working tasks with an open review subtask (placed by boardOf, not by state).
+  { id: 'review', title: 'In review', states: [] },
   { id: 'done', title: 'Done', states: ['completed'] },
   { id: 'closed', title: 'Closed', states: ['failed', 'canceled', 'rejected'] },
 ] as const satisfies ReadonlyArray<{ id: string; title: string; states: readonly TaskState[] }>;
@@ -103,7 +105,10 @@ const isOpen = (task: ExchangeTask) => !['completed', 'failed', 'canceled', 'rej
 export function boardOf(tasks: ExchangeTask[]): Board {
   const board = Object.fromEntries(BOARD_COLUMNS.map((c) => [c.id, [] as ExchangeTask[]])) as Board;
   for (const task of tasks) {
-    const column = BOARD_COLUMNS.find((c) => (c.states as readonly TaskState[]).includes(task.state));
+    const column =
+      task.inReview !== undefined
+        ? BOARD_COLUMNS.find((c) => c.id === 'review')
+        : BOARD_COLUMNS.find((c) => (c.states as readonly TaskState[]).includes(task.state));
     if (column) board[column.id].push(task);
   }
   for (const column of BOARD_COLUMNS) board[column.id].sort((a, b) => b.updated.localeCompare(a.updated));
@@ -178,8 +183,10 @@ export function buildRoom(input: RoomInput): TeamRoom {
 
   const currentSince = new Map<Participant, string>();
   for (const task of input.tasks) {
-    find(task.from);
+    // The board itself (review tasks, moves it makes) is not a participant.
+    if (task.from !== BOARD_ACTOR) find(task.from);
     for (const event of task.history) {
+      if (event.by === BOARD_ACTOR) continue;
       const actor = find(event.by);
       actor.lastSeen = later(actor.lastSeen, event.time);
     }

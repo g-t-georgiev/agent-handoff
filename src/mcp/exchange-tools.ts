@@ -6,6 +6,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { checkChannel, EXCHANGE_LIMITS, Exchange, ExchangeError } from '../core/exchange/exchange.ts';
 import { TASK_STATES, TaskBoard } from '../core/exchange/tasks.ts';
+import type { LoadedTeam } from '../core/team/brief.ts';
+import { TeamError } from '../core/team/check.ts';
+import { prepareTask, retryFor } from '../core/team/tasks.ts';
 
 type Content =
   | { type: 'text'; text: string }
@@ -18,7 +21,8 @@ async function guard(run: () => Promise<ReturnType<typeof result>>) {
   try {
     return await run();
   } catch (error) {
-    const message = error instanceof ExchangeError ? error.message : 'The exchange could not do that.';
+    const message =
+      error instanceof ExchangeError || error instanceof TeamError ? error.message : 'The exchange could not do that.';
     return result([{ type: 'text', text: message }], true);
   }
 }
@@ -40,6 +44,8 @@ export function registerExchangeTools(
   may: (channel: string) => boolean = () => true,
   remote = false,
   verified = false,
+  /** The teams as the hub runs them today, for posting and reviewing on a team's channel. */
+  teams: () => Promise<LoadedTeam[]> = async () => [],
 ): void {
   const allowed = (name: string) => {
     if (!may(checkChannel(name))) throw new ExchangeError(`No access to channel ${name}.`);
@@ -246,20 +252,71 @@ export function registerExchangeTools(
           .describe(
             'On a team project: the tier (light, standard, heavy...) that fits the work. The model is chosen from it; pick the lowest tier that can do it.',
           ),
+        skill: z
+          .string()
+          .optional()
+          .describe('On a team project, for a task meant for nobody: offered to members with this skill'),
+        criteria: z
+          .array(z.string())
+          .optional()
+          .describe('Acceptance criteria: short checkable statements the reviewer checks'),
+        parent: z.number().int().positive().optional().describe('The task this one is part of'),
+        dependsOn: z
+          .array(z.number().int().positive())
+          .optional()
+          .describe('Tasks that must be completed first; until then nobody can take this one'),
+        reviewer: z
+          .string()
+          .optional()
+          .describe("Who approves the result; on a team project it defaults to the team's reviewer for the tier"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ channel: name, title, text, to, tier }) =>
-      guard(async () =>
-        json(
-          await board.post(allowed(name), actor(), {
-            title,
-            ...(text !== undefined ? { text } : {}),
-            ...(to !== undefined ? { to } : {}),
-            ...(tier !== undefined ? { tier } : {}),
+    ({ channel: name, title, text, to, tier, skill, criteria, parent, dependsOn, reviewer }) =>
+      guard(async () => {
+        const where = allowed(name);
+        const prepared = prepareTask(await teams(), where, {
+          title,
+          ...(text !== undefined ? { text } : {}),
+          ...(to !== undefined ? { to } : {}),
+          ...(tier !== undefined ? { tier } : {}),
+          ...(skill !== undefined ? { skill } : {}),
+          ...(criteria ? { criteria } : {}),
+          ...(parent !== undefined ? { parent } : {}),
+          ...(dependsOn ? { dependsOn } : {}),
+          ...(reviewer !== undefined ? { reviewer } : {}),
+        });
+        return json(await board.post(where, actor(), prepared));
+      }),
+  );
+
+  server.registerTool(
+    'review_task',
+    {
+      title: 'Review a task',
+      description:
+        'For the reviewer of a task in review (list_tasks shows inReview; you get a "Review #n" task): check the result files against the criteria, then approve, or reject with a note that says what to fix. Rejection sends it back to the agent that did it, or to a coordinator after too many attempts. Give the task or its review task id.',
+      inputSchema: {
+        channel,
+        id: taskId,
+        approve: z.boolean().describe('true to approve, false to reject'),
+        note: z.string().optional().describe('Why; needed when rejecting'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ channel: name, id, approve, note }) =>
+      guard(async () => {
+        const where = allowed(name);
+        const given = await board.get(where, id);
+        const task = given.reviewOf !== undefined ? await board.get(where, given.reviewOf) : given;
+        return json(
+          await board.review(where, actor(), id, {
+            approve,
+            ...(note !== undefined ? { note } : {}),
+            ...(approve ? {} : { retry: retryFor((await teams()) ?? {}, where, task) }),
           }),
-        ),
-      ),
+        );
+      }),
   );
 
   server.registerTool(

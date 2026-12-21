@@ -16,7 +16,7 @@
 import { redact } from '../redact.ts';
 import { EXCHANGE_LIMITS, Exchange, type ExchangeMessage } from './exchange.ts';
 import { directsWork, mayUse, USER_NAME, type Trust } from './identities.ts';
-import { TaskBoard, type ExchangeTask } from './tasks.ts';
+import { TaskBoard, type ExchangeTask, type Retry } from './tasks.ts';
 
 const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
 
@@ -69,6 +69,8 @@ export async function workFor(
   identity: { name: string; channels: string[] },
   trust: Map<string, Trust>,
   only?: string[],
+  /** Tasks meant for nobody that this identity is offered too (a team's skills: core/team/tasks.ts). */
+  offer?: (channel: string, task: ExchangeTask) => boolean,
 ): Promise<WorkItem[]> {
   const board = new TaskBoard(exchange);
   const wanted = only?.map((c) => c.trim().toLowerCase());
@@ -92,7 +94,9 @@ export async function workFor(
         message: m,
       });
     }
-    for (const t of await board.list(channel, { state: 'submitted', to: identity.name })) {
+    const open = await board.list(channel, { state: 'submitted' });
+    const mine = open.filter((t) => (same(t.to, identity.name) || (!t.to && offer?.(channel, t))) && !t.held?.length);
+    for (const t of mine) {
       const base = { from: t.from, remote: Boolean(t.remote), verified: Boolean(t.verified) };
       const level = trustOfWork(base, trust);
       items.push({
@@ -128,10 +132,14 @@ export async function reportWork(
   exitCode: number,
   printed: string,
   address: boolean,
+  /** What happens to a failed or rejected attempt (core/team/tasks.ts); without it a failure is final. */
+  retry?: (task: ExchangeTask, after: 'failed' | 'rejected') => Retry | undefined,
 ): Promise<WorkOutcome> {
   const board = new TaskBoard(exchange);
   const output = redact(printed.trim()).text;
   const failed = exitCode !== 0;
+  const task = job.kind === 'task' ? await board.get(job.channel, job.id) : undefined;
+  if (task?.reviewOf !== undefined && !failed) return reportReview(exchange, job, task, output, retry);
   const name =
     job.kind === 'task'
       ? `task-${job.id}-result.md`
@@ -146,12 +154,23 @@ export async function reportWork(
     const note = failed
       ? `${job.agent} stopped with exit code ${exitCode}. ${head}`.trim()
       : head || 'Done (no output).';
-    await board.update(job.channel, { name: job.identity }, job.id, {
+    const again = failed && task && task.reviewOf === undefined ? retry?.(task, 'failed') : undefined;
+    const after = await board.update(job.channel, { name: job.identity }, job.id, {
       state: failed ? 'failed' : 'completed',
       note: note.slice(0, 3900),
       ...(file ? { files: [file] } : {}),
+      ...(again ? { retry: again } : {}),
     });
-    return { exitCode, posted: failed ? 'task failed' : 'task completed', ...(file ? { file } : {}) };
+    const posted = failed
+      ? after.state === 'submitted'
+        ? `task failed; back to ${after.to ?? 'anyone'} for attempt ${(after.attempts ?? 1) + 1}`
+        : after.state === 'input-required'
+          ? 'task failed; a coordinator decides'
+          : 'task failed'
+      : after.inReview !== undefined
+        ? `task done, in review (task #${after.inReview})`
+        : 'task completed';
+    return { exitCode, posted, ...(file ? { file } : {}) };
   }
   const text = failed
     ? `${job.identity} could not answer (${job.agent} exit code ${exitCode}).${head ? `\n\n${head}` : ''}`
@@ -164,4 +183,47 @@ export async function reportWork(
   });
   await exchange.ack(job.channel, job.id, job.identity);
   return { exitCode, posted: `message ${posted.id}`, ...(file ? { file } : {}) };
+}
+
+/** The line a reviewing agent ends its answer with, when the runner woke it. */
+const VERDICT = /^\s*VERDICT:\s*(APPROVE|REJECT)\b/gim;
+
+/** What a reviewing agent printed: its verdict, given on the task it reviews. */
+async function reportReview(
+  exchange: Exchange,
+  job: { identity: string; agent: string; channel: string; id: number },
+  review: ExchangeTask,
+  output: string,
+  retry?: (task: ExchangeTask, after: 'failed' | 'rejected') => Retry | undefined,
+): Promise<WorkOutcome> {
+  const board = new TaskBoard(exchange);
+  const verdict = [...output.matchAll(VERDICT)].at(-1)?.[1]?.toUpperCase();
+  const file = output
+    ? (await exchange.put(job.channel, `task-${job.id}-review.md`, new TextEncoder().encode(`${output}\n`))).name
+    : undefined;
+  const reasons = output.replace(VERDICT, '').trim();
+  const note =
+    (reasons.length > 1500 ? `${reasons.slice(0, 1500)}...` : reasons) + (file ? ` (in full in ${file})` : '');
+  if (!verdict) {
+    await board.update(job.channel, { name: job.identity }, job.id, {
+      state: 'failed',
+      note: `${job.agent} gave no verdict (a last line VERDICT: APPROVE or VERDICT: REJECT). Review it by hand: task review ${job.channel} ${review.reviewOf}.`,
+      ...(file ? { files: [file] } : {}),
+    });
+    return { exitCode: 0, posted: 'review gave no verdict', ...(file ? { file } : {}) };
+  }
+  const approve = verdict === 'APPROVE';
+  const parent = await board.get(job.channel, review.reviewOf!);
+  const after = await board.review(job.channel, { name: job.identity }, job.id, {
+    approve,
+    note: note.trim() || (approve ? 'Approved.' : 'Rejected without reasons.'),
+    ...(!approve ? { retry: retry?.(parent, 'rejected') ?? {} } : {}),
+  });
+  return {
+    exitCode: 0,
+    posted: approve
+      ? `approved task #${after.id}`
+      : `rejected task #${after.id}${after.state === 'input-required' ? '; a coordinator decides' : `; back to ${after.to ?? 'anyone'}`}`,
+    ...(file ? { file } : {}),
+  };
 }

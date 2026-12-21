@@ -179,6 +179,9 @@ interface HubItem {
   summary: string;
   text?: string;
   tier?: string;
+  criteria?: string[];
+  reviewer?: string;
+  reviewOf?: number;
   /** The hub's routing decision for this worker's agent. */
   route?: RouteDecision;
 }
@@ -242,7 +245,16 @@ export async function hubRunnerCommand(
           text: item.text ?? item.summary,
           // The prompt needs the task's title and text; the rest stays on the hub.
           ...(item.kind === 'task'
-            ? { task: { id: item.id, title: item.summary, ...(item.text ? { text: item.text } : {}) } as ExchangeTask }
+            ? {
+                task: {
+                  id: item.id,
+                  title: item.summary,
+                  ...(item.text ? { text: item.text } : {}),
+                  ...(item.criteria ? { criteria: item.criteria } : {}),
+                  ...(item.reviewer ? { reviewer: item.reviewer } : {}),
+                  ...(item.reviewOf !== undefined ? { reviewOf: item.reviewOf } : {}),
+                } as ExchangeTask,
+              }
             : {}),
         });
       }

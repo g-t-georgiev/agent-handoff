@@ -1,9 +1,16 @@
 // `task`: the user's side of a channel's task board (core/exchange/tasks.ts).
-// The user acts as an admin: they may move any open task and reopen closed ones.
+// The user acts as an admin: they may move any open task and reopen closed ones,
+// and complete a task without its review.
+//
+// On a team's channel, post fills in the project and the reviewer and checks the
+// tier, skill and reviewer against the configuration (core/team/tasks.ts).
 
 import { Exchange, ExchangeError } from '../../core/exchange/exchange.ts';
 import { checkTaskState, TaskBoard, type ExchangeTask, type TaskState } from '../../core/exchange/tasks.ts';
 import type { Environment } from '../../core/index.ts';
+import { loadTeams } from '../../core/team/brief.ts';
+import { TeamError } from '../../core/team/check.ts';
+import { prepareTask, retryFor } from '../../core/team/tasks.ts';
 import { UsageError } from './errors.ts';
 
 /** The user at this computer, as the task board sees them. */
@@ -13,7 +20,10 @@ const TASK_USAGE = [
   'Use:',
   '  agent-handoff task list <channel> [--state <state>] [--to <agent>]',
   '  agent-handoff task show <channel> <id>',
-  '  agent-handoff task post <channel> "<title>" [--to <agent>] [--text "<details>"]',
+  '  agent-handoff task post <channel> "<title>" [--to <agent>] [--text "<details>"] [--tier <tier>] [--skill <skill>]',
+  '        [--criteria "<statement>"]... [--parent <id>] [--depends-on <id,id>] [--reviewer <agent>]',
+  '  agent-handoff task tree <channel> <id>',
+  '  agent-handoff task review <channel> <id> --approve [--note "<text>"] | --reject --note "<what to fix>"',
   '  agent-handoff task claim <channel> <id>',
   '  agent-handoff task done <channel> <id> [--note "<text>"] [--result <file in the channel>]...',
   '  agent-handoff task update <channel> <id> --state <state> [--note "<text>"] [--result <file>]...',
@@ -29,13 +39,43 @@ export interface TaskInput {
   text?: string;
   /** post: the tier, which picks the model per the team configuration. */
   tier?: string;
+  skill?: string;
+  criteria?: string[];
+  parent?: number | string;
+  /** Ids, as numbers or one comma-separated string. */
+  dependsOn?: Array<number | string> | string;
+  reviewer?: string;
+  /** review: the verdict. */
+  approve?: boolean;
+  reject?: boolean;
   note?: string;
   results?: string[];
 }
 
 export type TaskResult =
   | { action: 'list'; channel: string; tasks: ExchangeTask[] }
+  | { action: 'tree'; channel: string; root: ExchangeTask; tasks: ExchangeTask[] }
   | { action: string; task: ExchangeTask };
+
+/** A task and everything under it (by parent), root first, each before its subtasks. */
+export function treeOf(tasks: ExchangeTask[], root: number): ExchangeTask[] {
+  const out: ExchangeTask[] = [];
+  const visit = (id: number, depth: number) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task || out.includes(task) || depth > 20) return;
+    out.push(task);
+    for (const child of tasks.filter((t) => t.parent === id)) visit(child.id, depth + 1);
+  };
+  visit(root, 0);
+  return out;
+}
+
+const ids = (value: TaskInput['dependsOn']): number[] =>
+  (Array.isArray(value) ? value : value === undefined ? [] : [value])
+    .flatMap((v) => String(v).split(','))
+    .map((v) => v.trim().replace(/^#/, ''))
+    .filter(Boolean)
+    .map((v) => taskId(v));
 
 const taskId = (value: string | undefined): number => {
   const id = Number(value);
@@ -64,13 +104,41 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
       case 'post': {
         const title = args.join(' ');
         if (!title.trim()) throw new UsageError(`Give the task a title.\n${TASK_USAGE}`);
+        const teams = (await loadTeams(env)).teams;
+        const prepared = prepareTask(teams, channel, {
+          title,
+          ...(input.text !== undefined ? { text: input.text } : {}),
+          ...(input.to !== undefined ? { to: input.to } : {}),
+          ...(input.tier !== undefined ? { tier: input.tier } : {}),
+          ...(input.skill !== undefined ? { skill: input.skill } : {}),
+          ...(input.criteria?.length ? { criteria: input.criteria } : {}),
+          ...(input.parent !== undefined ? { parent: taskId(String(input.parent).replace(/^#/, '')) } : {}),
+          ...(input.dependsOn !== undefined ? { dependsOn: ids(input.dependsOn) } : {}),
+          ...(input.reviewer !== undefined ? { reviewer: input.reviewer } : {}),
+        });
+        return { action, task: await board.post(channel, USER_ACTOR, prepared) };
+      }
+      case 'tree': {
+        const id = taskId(args[0]);
+        const all = await board.list(channel);
+        const tasks = treeOf(all, id);
+        if (!tasks.length) throw new UsageError(`No task ${id} in ${channel}.`);
+        return { action, channel, root: tasks[0]!, tasks };
+      }
+      case 'review': {
+        if (Boolean(input.approve) === Boolean(input.reject)) {
+          throw new UsageError(`Give --approve or --reject.\n${TASK_USAGE}`);
+        }
+        const id = taskId(args[0]);
+        const given = await board.get(channel, id);
+        const parent = given.reviewOf !== undefined ? await board.get(channel, given.reviewOf) : given;
+        const teams = input.reject ? (await loadTeams(env).catch(() => undefined))?.teams : undefined;
         return {
           action,
-          task: await board.post(channel, USER_ACTOR, {
-            title,
-            ...(input.text !== undefined ? { text: input.text } : {}),
-            ...(input.to !== undefined ? { to: input.to } : {}),
-            ...(input.tier !== undefined ? { tier: input.tier } : {}),
+          task: await board.review(channel, USER_ACTOR, id, {
+            approve: Boolean(input.approve),
+            ...(input.note !== undefined ? { note: input.note } : {}),
+            ...(input.reject ? { retry: retryFor(teams ?? [], channel, parent) ?? {} } : {}),
           }),
         };
       }
@@ -96,6 +164,6 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
         throw new UsageError(TASK_USAGE);
     }
   } catch (error) {
-    throw error instanceof ExchangeError ? new UsageError(error.message) : error;
+    throw error instanceof ExchangeError || error instanceof TeamError ? new UsageError(error.message) : error;
   }
 }

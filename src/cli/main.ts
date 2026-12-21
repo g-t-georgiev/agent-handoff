@@ -73,6 +73,7 @@ import {
   formatInbox,
   formatTunnelChoices,
   formatTask,
+  formatTaskTree,
   formatTasks,
   formatIdentity,
   formatMcpClients,
@@ -258,6 +259,15 @@ Commands:
       --text <text>        Details
       --tier <name>        Its tier (light, standard, heavy...): the runner starts the model the team
                            configuration names for it, and refuses members not allowed that tier
+      --skill <skill>      Meant for nobody: offered to team members with this skill
+      --criteria <text>    An acceptance criterion the reviewer checks (repeatable)
+      --parent <id>        The task this one is part of
+      --depends-on <ids>   Tasks that must be completed first (comma-separated); until then it is held
+      --reviewer <agent>   Who approves it before it is done (default: the team's reviewer for the tier)
+  task tree <channel> <id>          A task and its subtasks, with holds and reviews
+  task review <channel> <id>        Approve a task in review, or reject it (back to its owner)
+      --approve | --reject
+      --note <text>        What to fix (needed with --reject)
   task claim <channel> <id>         Take a task yourself
   task done <channel> <id>          Mark a task completed
       --note <text>        A short note
@@ -416,6 +426,13 @@ async function main(argv: string[]): Promise<number> {
         goal: { type: 'string' },
         force: { type: 'boolean' },
         tier: { type: 'string' },
+        skill: { type: 'string' },
+        criteria: { type: 'string', multiple: true },
+        parent: { type: 'string' },
+        'depends-on': { type: 'string' },
+        reviewer: { type: 'string' },
+        approve: { type: 'boolean' },
+        reject: { type: 'boolean' },
         tailscale: { type: 'boolean', default: false },
         via: { type: 'string' },
         channel: { type: 'string' },
@@ -1047,10 +1064,19 @@ async function main(argv: string[]): Promise<number> {
           ...(values.to ? { to: values.to } : {}),
           ...(values.text !== undefined ? { text: values.text } : {}),
           ...(values.tier ? { tier: values.tier } : {}),
+          ...(values.skill ? { skill: values.skill } : {}),
+          ...(values.criteria?.length ? { criteria: values.criteria } : {}),
+          ...(values.parent ? { parent: values.parent } : {}),
+          ...(values['depends-on'] ? { dependsOn: values['depends-on'] } : {}),
+          ...(values.reviewer ? { reviewer: values.reviewer } : {}),
+          ...(values.approve ? { approve: true } : {}),
+          ...(values.reject ? { reject: true } : {}),
           ...(values.note !== undefined ? { note: values.note } : {}),
           ...(values.result?.length ? { results: values.result } : {}),
         });
-        print(result, (r) => ('tasks' in r ? formatTasks(r.tasks) : formatTask(r.task)));
+        print(result, (r) =>
+          'root' in r ? formatTaskTree(r.tasks) : 'tasks' in r ? formatTasks(r.tasks) : formatTask(r.task),
+        );
         return 0;
       }
       case 'serve': {

@@ -224,6 +224,7 @@ describe('mcp serve --http', () => {
       'post_task',
       'put_file',
       'read_messages',
+      'review_task',
       'update_task',
     ]);
     // Nothing that reads this computer.

@@ -28,6 +28,7 @@ import { TaskBoard } from '../core/exchange/tasks.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
 import { reportWork, workFor, type WorkItem } from '../core/exchange/work.ts';
 import { loadTeams } from '../core/team/brief.ts';
+import { offeredTo, retryFor } from '../core/team/tasks.ts';
 import { logRouting, routeWork, type RouteDecision } from '../core/team/route.ts';
 
 /** The longest wait_for_work holds a request (the server's idle limit is 60 s). */
@@ -59,6 +60,9 @@ const shown = (item: WorkItem) => ({
   ...(item.message ? { text: item.message.text } : {}),
   ...(item.task?.text ? { text: item.task.text } : {}),
   ...(item.task?.tier ? { tier: item.task.tier } : {}),
+  ...(item.task?.criteria ? { criteria: item.task.criteria } : {}),
+  ...(item.task?.reviewer ? { reviewer: item.task.reviewer } : {}),
+  ...(item.task?.reviewOf !== undefined ? { reviewOf: item.task.reviewOf } : {}),
 });
 
 export interface WorkList {
@@ -77,15 +81,16 @@ export function registerWorkTools(
   const me = caller.identity;
   const list = async (channel?: string, agent?: RunAgent): Promise<WorkList> => {
     const trust = await identities.trustByName();
+    // An invalid hub policy refuses tiered work rather than guessing a model.
+    const teams = await loadTeams(env).catch((error: Error) => error);
     const items = await workFor(
       exchange,
       { name: me, channels: caller.channels },
       trust,
       channel ? [channel] : undefined,
+      teams instanceof Error ? undefined : (c, task) => offeredTo(teams.teams, c, me, task),
     );
     if (!agent) return { identity: me, items: items.map(shown) };
-    // An invalid hub policy refuses tiered work rather than guessing a model.
-    const teams = await loadTeams(env).catch((error: Error) => error);
     return {
       identity: me,
       items: items.map((item) => {
@@ -224,14 +229,17 @@ export function registerWorkTools(
         // No `to` on replies to another runner-woken agent, so two agents never answer each other forever.
         const runnable = (await identities.runnable()).map((i) => i.name.toLowerCase());
         const address = !runnable.includes(from.toLowerCase());
+        // Logged first: a failed attempt may move the task to another tier.
+        await logRemoteRun({ channel: name, kind: what, id: which, agent, exitCode, alias, attempts }).catch(() => {});
+        const teams = await loadTeams(env).catch(() => undefined);
         const outcome = await reportWork(
           exchange,
           { identity: me, agent, channel: name, kind: what, id: which, from },
           exitCode,
           output,
           address,
+          (task, after) => retryFor(teams?.teams ?? [], name, task, after),
         );
-        await logRemoteRun({ channel: name, kind: what, id: which, agent, exitCode, alias, attempts }).catch(() => {});
         return text(outcome);
       }),
   );
