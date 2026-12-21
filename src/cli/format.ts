@@ -9,6 +9,8 @@ import type { ExchangeTask } from '../core/exchange/tasks.ts';
 import type { IdentityResult } from './commands/identities.ts';
 import type { IdentityView } from '../core/exchange/identities.ts';
 import type { RunnerResult } from './commands/runner.ts';
+import type { RoomResult } from './commands/room.ts';
+import { BOARD_COLUMNS } from '../core/exchange/room.ts';
 import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
@@ -483,5 +485,40 @@ export function formatRunner(result: RunnerResult): string {
   for (const skip of result.skipped) lines.push(`Skipped ${skip.identity} for ${at(skip)}: ${skip.why}`);
   if (!lines.length) lines.push(`Nothing to do (${result.identities} agent(s) with a run config).`);
   lines.push('', result.next);
+  return lines.join('\n');
+}
+
+const STATUS_LABEL = { working: 'working', waiting: 'has work waiting', idle: 'idle' } as const;
+
+/** Formats `agent-handoff room`: the list of rooms, or one room's participants, board and latest messages. */
+export function formatRoom(result: RoomResult): string {
+  if ('rooms' in result) {
+    if (!result.rooms.length) return 'No team rooms yet. Make one with: agent-handoff room create <name>';
+    return result.rooms
+      .map(
+        (r) =>
+          `${r.channel.padEnd(30)} ${r.openTasks} open task(s), ${r.working} in progress, ${r.messages} message(s)` +
+          (r.lastActivity ? `, last ${date(r.lastActivity)}` : ''),
+      )
+      .join('\n');
+  }
+  const { room } = result;
+  const lines = [`${result.created ? 'Created' : 'Room'} ${room.channel}`, '', 'Participants:'];
+  for (const p of room.participants) {
+    const doing = p.current ? `on #${p.current.id} ${p.current.title}` : STATUS_LABEL[p.status];
+    const how = p.kind === 'cli' ? `${p.kind}: ${p.agent}${p.write ? ', may edit' : ', read-only'}` : p.kind;
+    lines.push(`  ${p.name.padEnd(24)} ${how.padEnd(26)} ${doing}${p.lastSeen ? ` (last ${date(p.lastSeen)})` : ''}`);
+  }
+  lines.push('', 'Board:');
+  for (const column of BOARD_COLUMNS) {
+    const tasks = room.board[column.id];
+    lines.push(`  ${column.title} (${tasks.length})`, ...tasks.map((t) => `    ${taskLine(t)}`));
+  }
+  lines.push('', room.earlier ? `Latest messages (${room.earlier} earlier):` : 'Messages:');
+  if (!room.messages.length) lines.push('  None yet.');
+  for (const m of room.messages.slice(-20)) {
+    lines.push(`  #${m.id} ${date(m.time)} ${m.from}${m.to ? ` → ${m.to}` : ''}: ${m.text.split('\n')[0]}`);
+  }
+  if (room.messages.length > 20) lines.push(`  ...see all with: agent-handoff inbox ${room.channel}`);
   return lines.join('\n');
 }

@@ -130,6 +130,8 @@ In the app:
 3. Pick a project to see its sessions. Click a session to read its transcript.
 4. Tick the sessions you want, or none for all of them. Choose an output folder and press **Export**.
 
+The **Teams** tab shows each exchange channel as a team room: its participants and what each is doing, a task board, and the team chat, plus setup for agent identities (see [the guide](docs/GUIDE.md#6-live-link-an-exchange-for-claudeai-chatgpt-and-the-gemini-app)).
+
 The **Agents** tab lists every installed agent that can use MCP servers, and whether it is connected to agent-handoff (see [Letting agents use agent-handoff over MCP](#letting-agents-use-agent-handoff-over-mcp)). **Connect**, **Repair** and **Disconnect** first show the exact entry and file they would change; nothing is written until you press **Confirm**. On first start the app offers to connect the agents it found; **Not now** hides that offer for good.
 
 The export folder gets one subfolder per project:

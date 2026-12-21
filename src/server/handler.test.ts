@@ -142,3 +142,72 @@ describe('Meshy routes', () => {
     }
   });
 });
+
+describe('team room routes', () => {
+  it('creates a room, chats, runs the board and manages identities through the same commands as the CLI', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-rooms-'));
+    try {
+      const local = createApiHandler(resolveEnvironment({ homeDir: home, platform: 'linux' }));
+      const call = async (method: string, route: string, body?: unknown) => {
+        const res = await local(
+          new Request(`http://localhost/api/${route}`, {
+            method,
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+          }),
+        );
+        return { status: res!.status, body: (await res!.json()) as Record<string, any> };
+      };
+
+      expect((await call('GET', 'rooms')).body).toEqual({ rooms: [] });
+      const created = await call('POST', 'rooms', { name: 'racing-game' });
+      expect(created.body).toMatchObject({ created: true, room: { channel: 'racing-game', messages: [] } });
+      expect((await call('POST', 'rooms', { name: 'racing-game' })).status).toBe(400);
+      expect((await call('POST', 'rooms', { name: 'Bad Name!' })).status).toBe(400);
+      expect((await call('GET', 'rooms/nowhere')).status).toBe(404);
+
+      const added = await call('POST', 'identity', {
+        action: 'add',
+        name: 'Codex',
+        channels: 'racing-game',
+        key: true,
+        keyFile: path.join(home, 'should-not-exist.key'),
+      });
+      expect(added.body.key).toMatch(/^ahk_/);
+      expect(added.body.keyFile).toBeUndefined();
+      await expect(fs.stat(path.join(home, 'should-not-exist.key'))).rejects.toThrow();
+      expect((await call('GET', 'identities')).body.identities).toMatchObject([{ name: 'Codex', hasKey: true }]);
+
+      expect((await call('POST', 'send', { channel: 'racing-game', text: 'Hello team', to: 'Codex' })).status).toBe(
+        200,
+      );
+      const posted = await call('POST', 'task', {
+        action: 'post',
+        channel: 'racing-game',
+        args: ['Fix the lap timer'],
+        to: 'Codex',
+      });
+      expect(posted.body.task).toMatchObject({ id: 1, state: 'submitted', to: 'Codex' });
+      expect(
+        (await call('POST', 'task', { action: 'update', channel: 'racing-game', args: ['1'], state: 'nonsense' }))
+          .status,
+      ).toBe(400);
+
+      const room = (await call('GET', 'rooms/racing-game')).body.room;
+      expect(room.board.backlog).toMatchObject([{ id: 1, title: 'Fix the lap timer' }]);
+      expect(room.messages).toMatchObject([{ from: 'user', to: 'Codex', text: 'Hello team' }]);
+      expect(room.participants.map((p: { name: string }) => p.name)).toEqual(['user', 'Codex']);
+      expect(room.participants[1]).toMatchObject({ kind: 'key', status: 'waiting', openTasks: 1, unread: 1 });
+
+      expect((await call('POST', 'task', { action: 'done', channel: 'racing-game', args: ['1'] })).status).toBe(200);
+      expect((await call('GET', 'rooms')).body.rooms).toMatchObject([
+        { channel: 'racing-game', openTasks: 0, working: 0, messages: 1 },
+      ]);
+
+      const runner = await call('GET', 'runner');
+      expect(runner.body).toMatchObject({ applied: false, jobs: [] });
+      expect(Array.isArray((await call('GET', 'tunnels')).body)).toBe(true);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+});

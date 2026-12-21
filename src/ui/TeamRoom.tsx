@@ -1,0 +1,634 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getRoom,
+  runTask,
+  sendMessage,
+  type ExchangeMessage,
+  type ExchangeTask,
+  type Participant,
+  type TaskState,
+  type TeamRoom as Room,
+} from './api.ts';
+
+/** How often an open room refreshes while the page is visible. */
+const REFRESH_MS = 5000;
+
+const COLUMN_TITLES: Record<string, string> = {
+  backlog: 'Backlog',
+  progress: 'In progress',
+  input: 'Needs input',
+  done: 'Done',
+  closed: 'Closed',
+};
+
+const KIND_LABEL: Record<Participant['kind'], string> = {
+  you: 'you',
+  cli: 'CLI agent',
+  connector: 'web or cloud chat',
+  key: 'agent with a key',
+  identity: 'identity, not signed in',
+  unverified: 'unverified connector',
+  agent: 'local agent',
+};
+
+const STATUS_LABEL: Record<Participant['status'], string> = {
+  working: 'Working',
+  waiting: 'Work waiting',
+  idle: 'Idle',
+};
+
+const FINAL: readonly TaskState[] = ['completed', 'failed', 'canceled', 'rejected'];
+
+const time = (iso?: string) =>
+  iso ? new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '';
+
+function ago(iso?: string): string {
+  if (!iso) return 'never';
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
+/** A stable colour per name, so a participant looks the same on the board, in the roster and in the chat. */
+function hue(name: string): number {
+  let h = 0;
+  for (const c of name.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return h;
+}
+
+function Avatar({ name, small }: { name: string; small?: boolean }) {
+  const initials =
+    name
+      .replace(/\(unverified\)/, '')
+      .split(/[\s._-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join('') || '?';
+  return (
+    <span
+      className={small ? 'avatar small' : 'avatar'}
+      style={{ background: `hsl(${hue(name)} 55% 45%)` }}
+      aria-hidden="true"
+      title={name}
+    >
+      {initials}
+    </span>
+  );
+}
+
+const sameName = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+const displayName = (name: string) => (name === 'user' ? 'You' : name);
+
+/** Who wrote a chat line, and how far to trust it. */
+function trustOf(message: ExchangeMessage, participants: Participant[]): { label: string; className: string } {
+  if (message.from === 'user') return { label: 'you', className: 'trust you' };
+  const p = participants.find((x) => sameName(x.name, message.from));
+  if (p?.kind === 'unverified') return { label: 'unverified', className: 'trust warn' };
+  if (message.remote) return { label: p?.identity ? 'remote, verified' : 'remote', className: 'trust remote' };
+  if (p?.identity) return { label: 'verified', className: 'trust ok' };
+  return { label: 'local', className: 'trust' };
+}
+
+function Roster(props: {
+  participants: Participant[];
+  filter?: string;
+  onFilter: (name?: string) => void;
+  onOpenTask: (id: number) => void;
+}) {
+  return (
+    <aside className="roster" aria-label="Participants">
+      <h3>Participants</h3>
+      <ul>
+        {props.participants.map((p) => (
+          <li key={p.name} className={sameName(props.filter, p.name) ? 'selected' : undefined}>
+            <button
+              type="button"
+              className="who"
+              onClick={() => props.onFilter(sameName(props.filter, p.name) ? undefined : p.name)}
+              title={sameName(props.filter, p.name) ? 'Show every task' : `Show only ${displayName(p.name)}'s tasks`}
+            >
+              <Avatar name={p.name} />
+              <span className="who-text">
+                <span className="name">{displayName(p.name)}</span>
+                <span className="meta">
+                  {KIND_LABEL[p.kind]}
+                  {p.agent ? ` · ${p.agent}${p.write ? ', may edit' : ', read-only'}` : ''}
+                  {p.remote ? ' · remote' : ''}
+                </span>
+              </span>
+              <span className={`dot ${p.status}`} title={STATUS_LABEL[p.status]} />
+            </button>
+            <div className="doing meta">
+              {p.current ? (
+                <button type="button" className="link" onClick={() => props.onOpenTask(p.current!.id)}>
+                  #{p.current.id} {p.current.title}
+                </button>
+              ) : (
+                STATUS_LABEL[p.status]
+              )}
+              {p.openTasks ? ` · ${p.openTasks} open` : ''}
+              {p.unread ? ` · ${p.unread} unread` : ''}
+              {p.kind !== 'you' ? ` · seen ${ago(p.lastSeen)}` : ''}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+function TaskCard({ task, onOpen }: { task: ExchangeTask; onOpen: () => void }) {
+  const holder = task.owner ?? task.to;
+  return (
+    <li>
+      <button type="button" className="card" onClick={onOpen}>
+        <span className="card-title">
+          <span className="meta">#{task.id}</span> {task.title}
+        </span>
+        <span className="card-foot">
+          {holder ? (
+            <>
+              <Avatar name={holder} small />
+              <span className="meta">{displayName(holder)}</span>
+            </>
+          ) : (
+            <span className="meta">Anyone</span>
+          )}
+          {task.remote ? <span className="trust remote">remote</span> : null}
+          {task.files.length ? <span className="meta">{task.files.length} file(s)</span> : null}
+          <span className="meta right">{ago(task.updated)}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function NewTask(props: { channel: string; participants: Participant[]; onDone: (task?: ExchangeTask) => void }) {
+  const [title, setTitle] = useState('');
+  const [to, setTo] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    runTask({
+      action: 'post',
+      channel: props.channel,
+      args: [title],
+      ...(to ? { to } : {}),
+      ...(text.trim() ? { text } : {}),
+    }).then(
+      (r) => props.onDone('task' in r ? r.task : undefined),
+      (e: Error) => {
+        setError(e.message);
+        setBusy(false);
+      },
+    );
+  };
+  return (
+    <form className="new-task" onSubmit={submit} aria-label="New task">
+      <input
+        required
+        autoFocus
+        placeholder="Task title"
+        value={title}
+        maxLength={200}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <label>
+        For{' '}
+        <select value={to} onChange={(e) => setTo(e.target.value)}>
+          <option value="">Anyone who takes it</option>
+          {props.participants
+            .filter((p) => p.kind !== 'you')
+            .map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
+            ))}
+        </select>
+      </label>
+      <textarea placeholder="Details (optional)" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+      {error ? <p className="error">{error}</p> : null}
+      <div className="row-actions">
+        <button type="submit" className="primary" disabled={busy || !title.trim()}>
+          {busy ? 'Posting…' : 'Post task'}
+        </button>
+        <button type="button" onClick={() => props.onDone()}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Board(props: { room: Room; filter?: string; onOpen: (id: number) => void; onChanged: () => void }) {
+  const [adding, setAdding] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
+  const matches = (t: ExchangeTask) =>
+    !props.filter || sameName(t.owner, props.filter) || sameName(t.to, props.filter) || sameName(t.from, props.filter);
+  return (
+    <section className="board" aria-label="Task board">
+      <div className="board-head">
+        <h3>Board{props.filter ? ` · ${displayName(props.filter)}` : ''}</h3>
+        <label className="check">
+          <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show closed
+        </label>
+        <button type="button" className="primary" onClick={() => setAdding(true)} disabled={adding}>
+          New task
+        </button>
+      </div>
+      {adding ? (
+        <NewTask
+          channel={props.room.channel}
+          participants={props.room.participants}
+          onDone={(task) => {
+            setAdding(false);
+            if (task) {
+              props.onChanged();
+              props.onOpen(task.id);
+            }
+          }}
+        />
+      ) : null}
+      <div className="columns">
+        {Object.entries(props.room.board)
+          .filter(([id]) => showClosed || id !== 'closed')
+          .map(([id, tasks]) => {
+            const shown = tasks.filter(matches);
+            return (
+              <div key={id} className={`column col-${id}`}>
+                <h4>
+                  {COLUMN_TITLES[id] ?? id} <span className="meta">{shown.length}</span>
+                </h4>
+                <ul>
+                  {shown.map((t) => (
+                    <TaskCard key={t.id} task={t} onOpen={() => props.onOpen(t.id)} />
+                  ))}
+                </ul>
+                {!shown.length ? <p className="empty meta">Nothing here.</p> : null}
+              </div>
+            );
+          })}
+      </div>
+    </section>
+  );
+}
+
+function TaskDrawer(props: { room: Room; task: ExchangeTask; onClose: () => void; onChanged: () => void }) {
+  const { task } = props;
+  const [note, setNote] = useState('');
+  const [results, setResults] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<string>();
+  const open = !FINAL.includes(task.state);
+
+  const act = (label: string, input: { action: 'claim' | 'done' | 'update'; state?: TaskState }) => {
+    setBusy(label);
+    setError(undefined);
+    runTask({
+      action: input.action,
+      channel: props.room.channel,
+      args: [String(task.id)],
+      ...(input.state ? { state: input.state } : {}),
+      ...(note.trim() ? { note } : {}),
+      ...(input.action === 'done' && results.size ? { results: [...results] } : {}),
+    }).then(
+      () => {
+        setBusy(undefined);
+        setNote('');
+        setResults(new Set());
+        props.onChanged();
+      },
+      (e: Error) => {
+        setBusy(undefined);
+        setError(e.message);
+      },
+    );
+  };
+
+  return (
+    <aside className="drawer" role="dialog" aria-label={`Task ${task.id}`}>
+      <div className="drawer-head">
+        <h3>
+          <span className="meta">#{task.id}</span> {task.title}
+        </h3>
+        <button type="button" onClick={props.onClose} aria-label="Close">
+          ✕
+        </button>
+      </div>
+      <p className="meta">
+        <span className={`state-pill ${task.state}`}>{task.state}</span> · posted by {displayName(task.from)}{' '}
+        {time(task.time)}
+        {task.to ? ` · for ${displayName(task.to)}` : ' · for anyone'}
+        {task.owner ? ` · taken by ${displayName(task.owner)}` : ''}
+        {task.remote ? ' · from a remote agent' : ''}
+      </p>
+      {task.text ? <p className="task-text">{task.text}</p> : null}
+
+      <h4>History</h4>
+      <ol className="history">
+        {task.history.map((e, i) => (
+          <li key={i}>
+            <Avatar name={e.by} small />
+            <span>
+              <strong>{displayName(e.by)}</strong> → {e.state} <span className="meta">{time(e.time)}</span>
+              {e.note ? <span className="note">{e.note}</span> : null}
+              {e.files?.length ? (
+                <span className="meta"> · {e.files.map((f) => `${f.name} v${f.version}`).join(', ')}</span>
+              ) : null}
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      {task.files.length ? (
+        <>
+          <h4>Result files</h4>
+          <ul className="files">
+            {task.files.map((f) => (
+              <li key={`${f.name}@${f.version}`}>
+                {f.name} <span className="meta">version {f.version}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      <h4>{open ? 'Move it' : 'Reopen it'}</h4>
+      <textarea
+        rows={2}
+        placeholder={open ? 'A note for the history (needed for "Needs input")' : 'Why it is reopened (optional)'}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      {open && props.room.files.length ? (
+        <details className="results-pick">
+          <summary>Attach result files (for Done)</summary>
+          {props.room.files.map((f) => (
+            <label key={f.name} className="check">
+              <input
+                type="checkbox"
+                checked={results.has(f.name)}
+                onChange={() => {
+                  const next = new Set(results);
+                  if (next.has(f.name)) next.delete(f.name);
+                  else next.add(f.name);
+                  setResults(next);
+                }}
+              />{' '}
+              {f.name} <span className="meta">v{f.version}</span>
+            </label>
+          ))}
+        </details>
+      ) : null}
+      {error ? <p className="error">{error}</p> : null}
+      <div className="row-actions wrap">
+        {open ? (
+          <>
+            {task.state === 'submitted' ? (
+              <button type="button" disabled={!!busy} onClick={() => act('claim', { action: 'claim' })}>
+                {busy === 'claim' ? 'Taking…' : 'Take it myself'}
+              </button>
+            ) : null}
+            <button type="button" className="primary" disabled={!!busy} onClick={() => act('done', { action: 'done' })}>
+              {busy === 'done' ? 'Saving…' : 'Mark done'}
+            </button>
+            <button
+              type="button"
+              disabled={!!busy || !note.trim()}
+              title={note.trim() ? undefined : 'Write the question in the note first'}
+              onClick={() => act('input', { action: 'update', state: 'input-required' })}
+            >
+              Needs input
+            </button>
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => act('failed', { action: 'update', state: 'failed' })}
+            >
+              Failed
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={!!busy}
+              onClick={() => act('cancel', { action: 'update', state: 'canceled' })}
+            >
+              Cancel task
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="primary"
+            disabled={!!busy}
+            onClick={() => act('reopen', { action: 'update', state: 'submitted' })}
+          >
+            {busy === 'reopen' ? 'Reopening…' : 'Reopen'}
+          </button>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function Chat(props: { room: Room; onSent: () => void }) {
+  const { room } = props;
+  const [text, setText] = useState('');
+  const [to, setTo] = useState('');
+  const [replyTo, setReplyTo] = useState<ExchangeMessage>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const list = useRef<HTMLOListElement>(null);
+  const lastId = room.messages.at(-1)?.id;
+  const others = room.participants.filter((p) => p.kind !== 'you');
+
+  useEffect(() => {
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [lastId, room.channel]);
+
+  // "@Name ..." at the start addresses the message to that participant.
+  const onText = (value: string) => {
+    setText(value);
+    const mention = /^@(\S+)\s/.exec(value);
+    const match = mention && others.find((p) => sameName(p.name, mention[1]));
+    if (match) setTo(match.name);
+  };
+
+  const send = () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    setError(undefined);
+    sendMessage({
+      channel: room.channel,
+      text,
+      ...(to ? { to } : {}),
+      ...(replyTo ? { replyTo: replyTo.id } : {}),
+    }).then(
+      () => {
+        setBusy(false);
+        setText('');
+        setTo('');
+        setReplyTo(undefined);
+        props.onSent();
+      },
+      (e: Error) => {
+        setBusy(false);
+        setError(e.message);
+      },
+    );
+  };
+
+  return (
+    <section className="chat" aria-label="Team chat">
+      <h3>Team chat</h3>
+      <ol className="chat-lines" ref={list}>
+        {room.earlier ? <li className="meta center">{room.earlier} earlier message(s) not shown</li> : null}
+        {room.messages.map((m) => {
+          const trust = trustOf(m, room.participants);
+          return (
+            <li key={m.id} className={m.from === 'user' ? 'line mine' : 'line'}>
+              <Avatar name={m.from} small />
+              <div className="bubble">
+                <div className="line-head">
+                  <strong>{displayName(m.from)}</strong>
+                  <span className={trust.className}>{trust.label}</span>
+                  {m.to ? <span className="meta">→ {displayName(m.to)}</span> : null}
+                  <span className="meta right">
+                    #{m.id} · {time(m.time)}
+                  </span>
+                </div>
+                {m.replyTo ? <div className="meta">re #{m.replyTo}</div> : null}
+                <p>{m.text}</p>
+                <div className="line-foot meta">
+                  {m.ackedBy?.length ? `Seen by ${m.ackedBy.map(displayName).join(', ')} · ` : ''}
+                  <button type="button" className="link" onClick={() => setReplyTo(m)}>
+                    Reply
+                  </button>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+        {!room.messages.length ? <li className="meta center">No messages yet. Say hello to the team.</li> : null}
+      </ol>
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        {replyTo ? (
+          <p className="meta">
+            Replying to #{replyTo.id} from {displayName(replyTo.from)}{' '}
+            <button type="button" className="link" onClick={() => setReplyTo(undefined)}>
+              cancel
+            </button>
+          </p>
+        ) : null}
+        <label className="meta">
+          To{' '}
+          <select value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="">Everyone (wakes nobody)</option>
+            {others.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+                {p.kind === 'cli' ? ' (the runner wakes it)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <textarea
+          rows={3}
+          placeholder="Write a message. Start with @Name to address it. Enter sends, Shift+Enter adds a line."
+          value={text}
+          onChange={(e) => onText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        {error ? <p className="error">{error}</p> : null}
+        <button type="submit" className="primary" disabled={busy || !text.trim()}>
+          {busy ? 'Sending…' : 'Send'}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+/** One team room: participants on the left, the board in the middle, the chat on the right. Refreshes every few seconds. */
+export function TeamRoom({ channel }: { channel: string }) {
+  const [room, setRoom] = useState<Room>();
+  const [error, setError] = useState<string>();
+  const [openId, setOpenId] = useState<number>();
+  const [filter, setFilter] = useState<string>();
+  const [updated, setUpdated] = useState<Date>();
+
+  const load = useMemo(
+    () => () =>
+      getRoom(channel).then(
+        (r) => {
+          setRoom(r);
+          setError(undefined);
+          setUpdated(new Date());
+        },
+        (e: Error) => setError(e.message),
+      ),
+    [channel],
+  );
+
+  useEffect(() => {
+    setRoom(undefined);
+    setOpenId(undefined);
+    setFilter(undefined);
+    void load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  if (!room) return error ? <p className="error">{error}</p> : <p>Loading {channel}…</p>;
+  const tasks = Object.values(room.board).flat();
+  const open = openId === undefined ? undefined : tasks.find((t) => t.id === openId);
+  const openCount = tasks.filter((t) => !FINAL.includes(t.state)).length;
+  const working = room.board.progress.length;
+
+  return (
+    <div className="room">
+      <header className="room-head">
+        <h2>{room.channel}</h2>
+        <span className="meta">
+          {room.participants.length} participants · {openCount} open task(s) · {working} in progress ·{' '}
+          {room.files.length} file(s)
+        </span>
+        <span className="meta right">
+          {error ? <span className="error">Not refreshed: {error}</span> : `Updated ${updated?.toLocaleTimeString()}`}{' '}
+          <button type="button" onClick={() => void load()}>
+            Refresh
+          </button>
+        </span>
+      </header>
+      <div className="room-grid">
+        <Roster participants={room.participants} filter={filter} onFilter={setFilter} onOpenTask={setOpenId} />
+        <Board room={room} filter={filter} onOpen={setOpenId} onChanged={() => void load()} />
+        <Chat room={room} onSent={() => void load()} />
+      </div>
+      {open ? (
+        <TaskDrawer room={room} task={open} onClose={() => setOpenId(undefined)} onChanged={() => void load()} />
+      ) : null}
+    </div>
+  );
+}
