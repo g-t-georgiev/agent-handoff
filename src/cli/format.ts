@@ -15,6 +15,8 @@ import type { TunnelChoice } from './commands/tunnel.ts';
 import type { MeshyImportResult } from './commands/meshy.ts';
 import type { SignInsResult } from './commands/sign-ins.ts';
 import type { WorkerConfig } from './commands/hub-runner.ts';
+import type { HubPolicyResult } from './commands/hub-policy.ts';
+import type { ConfigNote } from '../core/team/check.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -491,6 +493,49 @@ export function formatSignIns(result: SignInsResult): string {
   }
   lines.push('', 'Approve only a request you or a teammate just started: its label is on their sign-in page.');
   lines.push('agent-handoff mcp approve <label>   agent-handoff mcp deny <label>');
+  return lines.join('\n');
+}
+
+/** Formats configuration notes: errors, what the hub narrows, warnings. */
+export function formatNotes(notes: ConfigNote[]): string[] {
+  const label = { error: 'Error', narrowed: 'Narrowed', warning: 'Warning' } as const;
+  return notes.map((n) => `  ${label[n.level]}: ${n.path}: ${n.message}`);
+}
+
+/** Formats `agent-handoff hub policy`. */
+export function formatHubPolicy(result: HubPolicyResult): string {
+  const lines: string[] = [];
+  if (result.action === 'init')
+    lines.push(`Wrote a starter hub policy to ${result.file}. Edit it to add models for other vendors.`);
+  else if (result.action === 'check')
+    lines.push(result.ok ? `${result.file} is a valid hub policy.` : `${result.file} is not a valid hub policy:`);
+  else if (!result.exists)
+    lines.push(
+      `No hub policy yet (${result.file}); the defaults apply. Write a starter with: agent-handoff hub policy init`,
+    );
+  else
+    lines.push(
+      result.ok
+        ? `Hub policy in ${result.file}:`
+        : `Hub policy in ${result.file} is invalid; team configurations are refused until it is fixed:`,
+    );
+  lines.push(...formatNotes(result.notes));
+  const p = result.policy;
+  if (p) {
+    const models = Object.entries(p.models);
+    lines.push(models.length ? '  Models:' : '  Models: none yet (projects cannot name a tier until there are some)');
+    for (const [alias, m] of models) {
+      lines.push(
+        `    ${alias.padEnd(16)} ${m.vendor} ${m.id}${m.effort ? `, ${m.effort} effort` : ''}${m.fallback ? `, falls back to ${m.fallback}` : ''}`,
+      );
+    }
+    lines.push(`  Vendors allowed: ${p.allow.vendors?.join(', ') ?? 'all'}`);
+    lines.push(`  Aliases allowed: ${p.allow.aliases?.join(', ') ?? 'all defined'}`);
+    lines.push(
+      `  Ceilings: ${p.ceilings.daily ? `${p.ceilings.daily.tokens} tokens a day` : 'no daily limit'}, ${p.ceilings.perTask ? `${p.ceilings.perTask} tokens per task` : 'no per-task limit'}`,
+    );
+    lines.push(`  New identities start as: ${p.defaultTrust}`);
+  }
   return lines.join('\n');
 }
 

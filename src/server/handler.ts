@@ -28,6 +28,8 @@
 //   GET  /api/identities             (identity list)
 //   POST /api/identity     body: IdentityInput, no keyFile          (identity ...)
 //   GET  /api/runner                 what the runner would wake: a preview, never applied here
+//   GET  /api/hub-policy             the hub policy (hub.json) and its problems     (hub policy)
+//   POST /api/hub-policy   body: { action: 'init' }                 (hub policy init)
 //   GET  /api/runner-config          this computer's runner settings for a hub, and whether a key is set
 //   POST /api/runner-config body: RunnerConfigInput                  (runner config ...)
 //   GET  /api/runner/hub             what a runner here would take from the hub: a preview, never applied
@@ -79,6 +81,7 @@ import { sendCommand } from '../cli/commands/exchange.ts';
 import { identityCommand, type IdentityInput } from '../cli/commands/identities.ts';
 import { roomCommand } from '../cli/commands/room.ts';
 import { runnerCommand } from '../cli/commands/runner.ts';
+import { hubPolicyCommand } from '../cli/commands/hub-policy.ts';
 import { hubRunnerCommand, KEY_ENV, runnerConfigCommand, type RunnerConfigInput } from '../cli/commands/hub-runner.ts';
 import { signInsCommand } from '../cli/commands/sign-ins.ts';
 import { taskCommand, type TaskInput } from '../cli/commands/tasks.ts';
@@ -256,6 +259,13 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
         return json(await identityCommand(env, input));
       }
       if (request.method === 'GET' && route === 'runner') return json(await runnerCommand(env, { apply: false }));
+      if (request.method === 'GET' && route === 'hub-policy') return json(await hubPolicyCommand(env));
+      if (request.method === 'POST' && route === 'hub-policy') {
+        // Only a starter can be written from the app; checking a file needs a path, so it stays on the CLI.
+        const body = await readJson<{ action?: string }>(request);
+        if (body.action !== 'init') return json({ error: 'Only { action: "init" } is accepted here.' }, 400);
+        return json(await hubPolicyCommand(env, { action: 'init' }));
+      }
       if (request.method === 'GET' && route === 'runner-config') {
         // Only whether the key is set: the key itself never leaves the process.
         return json({ ...(await runnerConfigCommand(env)), keySet: Boolean(process.env[KEY_ENV]?.trim()) });

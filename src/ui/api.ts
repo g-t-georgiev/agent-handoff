@@ -35,6 +35,7 @@ import type { IdentityInput, IdentityResult } from '../cli/commands/identities.t
 import type { RunnerResult } from '../cli/commands/runner.ts';
 import type { SignInsResult } from '../cli/commands/sign-ins.ts';
 import type { HubRunnerResult, RunnerConfigInput, WorkerConfig } from '../cli/commands/hub-runner.ts';
+import type { HubPolicyResult } from '../cli/commands/hub-policy.ts';
 import type { TaskInput, TaskResult } from '../cli/commands/tasks.ts';
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 
@@ -192,6 +193,12 @@ export const getSignIns = () => request<SignInsResult>('/api/sign-ins');
 /** Same as `agent-handoff mcp approve|deny <label>`. */
 export const decideSignIn = (action: 'approve' | 'deny', requestId: string) =>
   post<SignInsResult>('/api/sign-ins', { action, request: requestId });
+
+/** Same as `agent-handoff hub policy --json`. */
+export const getHubPolicy = () => request<HubPolicyResult>('/api/hub-policy');
+
+/** Same as `agent-handoff hub policy init`. */
+export const initHubPolicy = () => post<HubPolicyResult>('/api/hub-policy', { action: 'init' });
 
 /** Same as `agent-handoff runner config --json`, plus whether the app has a key for the hub. */
 export const getRunnerConfig = () =>

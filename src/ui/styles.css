@@ -1107,6 +1107,34 @@ label.inline {
   margin-bottom: 8px;
 }
 
+.policy-models {
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.policy-models th,
+.policy-models td {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 12px 4px 0;
+  text-align: left;
+}
+
+.policy-models th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.policy-facts,
+.notes {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+
+.note.error {
+  color: var(--danger);
+}
+
 @media (max-width: 1200px) {
   .room-grid {
     grid-template-columns: minmax(0, 1fr);
