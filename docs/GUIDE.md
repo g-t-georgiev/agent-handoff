@@ -293,6 +293,27 @@ Usage in connectors (claude.ai, ChatGPT, the Gemini app, Claude Code on the web)
 - **Whose work.** The user's own, a trusted peer's, and that of verified identities on the same team (a coordinator in a web chat, say). Other remote work is skipped.
 - **Accounting.** Usage is exact, from the API's response; cost is estimated from the price table in hub policy. Budgets, heartbeats, activity lines ("reading notes.md", "writing drift.md"), the routing log and retries work as for CLI members. The board shows the run as "claude API" and so on.
 
+**Path claims.** A member that changes files claims the repository paths it is about to change, with `claim_paths` (globs allowed: `src/ui/**`), for a task it is working on. A claim that overlaps another agent's, in any of the team's channels, is refused with who holds it; one outside the member's `paths` is refused too. Overlap is judged on what comes before the first glob character, so `src/*.ts` and `src/ui/App.tsx` count as overlapping. A claim ends when its task is done, failed, cancelled or back in the queue, or with `release_paths`. `task paths <channel>` lists them, and `task paths <channel> <id> --release` frees one. Task cards in the app show what each task claims. Claims stop two agents editing the same files at the same time; they do not merge work.
+
+**Standups.** `team standup <project> [--since <date>]` lists what was done since yesterday, what is in progress (with its latest step) and in review, what is blocked (needs input, failed, waits on another task, or its run stopped beating), work a budget stopped, and today's tokens against the budget. `--post` sends it to the team's first channel for the lead. Coordinators get it with `get_standup`; the app has a **Standup** button in a team room. `hub serve --standup 09:00` posts every team's standup once a day at that UTC time (or as soon as the hub is up after it).
+
+**Notifications.** Hub policy can name webhooks the hub tells when it needs you:
+
+```json
+"notify": [
+  { "name": "slack", "urlEnv": "SLACK_WEBHOOK_URL", "format": "slack" },
+  { "name": "phone", "url": "https://ntfy.sh/my-team-topic", "format": "ntfy", "events": ["input-required", "sign-in"] }
+]
+```
+
+- **Events:** a task needs input, a budget stopped work, a sign-in waits for approval, a standup was posted. Each is sent at most once a day per task (per project for budgets and standups).
+- **Formats:** `slack` and `discord` (incoming webhooks), `ntfy` (plain text), and `json` (the line plus the event, project, channel, and task id and title).
+- **What is sent:** one line with the task's id and title, never its text, notes or files.
+- **Addresses** must be https (http only on localhost). A webhook address is a secret: put it in an environment variable and name it with `urlEnv`. Addresses are never logged or shown; failures report the target's name or host.
+- `hub notify test` (or **Send test** under Models and policy in the app) sends a test notice to each target.
+
+**Audit trail.** The hub records who did what in `audit.jsonl` in its data folder: tasks posted, state changes, reviews, each model run (agent, model, tier, outcome), budget refusals, path claims, configurations applied, sign-in requests, standups and notices sent. Entries hold ids, titles shortened to 60 characters, and one line each; never task text or file contents. `team audit [<project>] [--since <date>] [--action task.review,run] [--actor <name>]` lists them newest first, and a team room's configuration panel has an **Audit trail** section.
+
 **In the app: New team and Team settings.** Teams → **New team** walks through the same steps: the project folder and name (the draft comes from `team init`), members (from the hub's identities, or a new identity with its key shown once), rules and rule files, tiers and budgets from the hub's aliases, review per tier, and a preview of the generated `team.json` beside the result of `team check`. The JSON can be edited by hand there. **Start team** writes `.agent-handoff/team.json` in the project folder, applies it and posts the goal. **Team settings** in a team room opens the same form for the applied configuration, shows what would change, and saves and applies only after a confirm. The app writes a team configuration nowhere but a file named `team.json` in a folder named `.agent-handoff`.
 
 In the app, each team room lists the configuration of the teams working in it: members by name, the identity each works as, role, tiers and write access, and who is not in the room yet. Participants show their member name and role. No agent tool applies a configuration; changing one stays with the operator.

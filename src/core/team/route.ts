@@ -18,6 +18,7 @@ import type { Exchange } from '../exchange/exchange.ts';
 import type { RunAgent } from '../exchange/identities.ts';
 import type { LoadedTeam } from './brief.ts';
 import { memberOf } from './brief.ts';
+import { audit } from '../exchange/audit.ts';
 import type { HubPolicy, Vendor } from './schema.ts';
 
 /** The vendor of each CLI agent the runner starts. */
@@ -163,6 +164,15 @@ export async function logRouting(
         mode: 0o600,
       },
     );
+  });
+  await audit(exchange.dataDir, {
+    actor: entry.identity,
+    action: 'run',
+    channel,
+    kind: entry.kind,
+    id: entry.id,
+    ...(entry.project ? { project: entry.project } : {}),
+    text: `${entry.agent} ran ${entry.kind} #${entry.id}${entry.model ? ` on ${entry.model}` : ''}${entry.tier ? ` (tier ${entry.tier})` : ''}${entry.fellBackFrom ? ` after ${entry.fellBackFrom}` : ''}: ${entry.outcome}, exit ${entry.exitCode}`,
   });
 }
 

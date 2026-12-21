@@ -127,6 +127,47 @@
       "description": "Trust for new identities; owner is never a default",
       "type": "string",
       "enum": ["remote", "peer"]
+    },
+    "notify": {
+      "default": [],
+      "description": "Webhooks told when work needs the operator: a task id and title, never contents",
+      "maxItems": 10,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "A name for the target, shown instead of its address",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "url": {
+            "description": "The webhook address; it may hold a token, so prefer urlEnv",
+            "type": "string",
+            "format": "uri"
+          },
+          "urlEnv": {
+            "description": "The environment variable the webhook address is read from at send time",
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "format": {
+            "default": "json",
+            "description": "json: {text, event, project, channel, task}; slack: {text}; discord: {content}; ntfy: plain text",
+            "type": "string",
+            "enum": ["json", "slack", "discord", "ntfy"]
+          },
+          "events": {
+            "description": "Only these events; all when left out",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["input-required", "budget", "sign-in", "standup"]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "required": ["version"],

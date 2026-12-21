@@ -74,6 +74,7 @@ import {
   formatTunnelChoices,
   formatTask,
   formatTaskTree,
+  formatClaims,
   formatTasks,
   formatIdentity,
   formatMcpClients,
@@ -224,6 +225,8 @@ Commands:
       --listen <address>   Address to listen on (default: 127.0.0.1)
       --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
       --workers            Also run the API workers (agent-handoff worker --apply) every --interval s (30)
+      --standup <HH:MM>    Post every team's standup daily at this UTC time, and tell the operator
+  hub notify test        Send a test notice to each webhook in hub policy (notify)
   hub policy             Show the hub policy (hub.json): model aliases, allowed vendors, budget ceilings,
                          the trust new identities start with
   hub policy check <file>  Check a hub policy file before it replaces hub.json
@@ -253,6 +256,10 @@ Commands:
   team brief <project> <member>  A member's brief (rules, rule files, role, limits, team), as its agent gets it
   team report <project> [--since <date>] [--by member|tier|model|day]
                               Tokens and cost of the runs in a project, and today's budgets
+  team standup <project> [--since <date>] [--post]
+                              Done, in progress, in review and blocked work; --post sends it to the team
+  team audit [<project>] [--since <date>] [--action <a,b>] [--actor <name>] [--limit <n>]
+                              Who assigned, ran, reviewed, refused and changed what, newest first
   task list <channel>    The channel's task board (states as in A2A: submitted, working,
                          input-required, completed, failed, canceled, rejected)
       --state <state>      Only tasks in that state
@@ -470,6 +477,11 @@ async function main(argv: string[]): Promise<number> {
         confirm: { type: 'boolean', default: false },
         watch: { type: 'boolean', default: false },
         workers: { type: 'boolean', default: false },
+        release: { type: 'boolean', default: false },
+        standup: { type: 'string' },
+        post: { type: 'boolean', default: false },
+        action: { type: 'string' },
+        actor: { type: 'string' },
         interval: { type: 'string' },
         max: { type: 'string' },
         timeout: { type: 'string' },
@@ -877,10 +889,26 @@ async function main(argv: string[]): Promise<number> {
           print(result, formatHubPolicy);
           return result.ok ? 0 : 1;
         }
+        if (rest[0] === 'notify') {
+          if (rest[1] !== 'test') throw new UsageError('Usage: agent-handoff hub notify test');
+          const { notifyTestCommand } = await import('./commands/hub-policy.ts');
+          const result = await notifyTestCommand(env);
+          print(result, (r) =>
+            r.deliveries.map((d) => `${d.ok ? 'Sent' : 'Not sent'} to ${d.target}: ${d.detail}`).join('\n'),
+          );
+          return result.deliveries.every((d) => d.ok) ? 0 : 1;
+        }
         if (rest[0] !== 'serve')
           throw new UsageError(
-            'Usage: agent-handoff hub serve [--tailscale | --public-url <url>] [--workers] | hub policy',
+            'Usage: agent-handoff hub serve [--tailscale | --public-url <url>] [--workers] [--standup <HH:MM>] | hub policy | hub notify test',
           );
+        if (values.standup) {
+          // A standup for every team, posted daily at this UTC time.
+          const at = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(values.standup);
+          if (!at) throw new UsageError('--standup is a UTC time such as 09:00.');
+          const { standupsDue } = await import('./hub-standup.ts');
+          void standupsDue(env, Number(at[1]), Number(at[2]), (line) => process.stderr.write(`${line}\n`));
+        }
         if (values.workers) {
           // The hub's API workers, in the same process: a round every --interval seconds.
           const { apiWorkerCommand } = await import('./commands/api-worker.ts');
@@ -1073,13 +1101,24 @@ async function main(argv: string[]): Promise<number> {
           ...(values.apply ? { apply: true } : {}),
           ...(values.repo ? { repo: values.repo } : {}),
           ...(action === 'show' && values.channel ? { channel: values.channel } : {}),
-          ...(action === 'report'
+          ...(action === 'report' || action === 'standup' || action === 'audit'
             ? {
                 ...(rest[1] ? { project: rest[1] } : {}),
                 ...(values.since ? { since: values.since } : {}),
                 ...(values.by ? { by: values.by } : {}),
               }
             : {}),
+          ...(action === 'standup' && values.post ? { post: true } : {}),
+          ...(action === 'audit' && values.action
+            ? {
+                actions: values.action
+                  .split(',')
+                  .map((a) => a.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+          ...(action === 'audit' && values.actor ? { actor: values.actor } : {}),
+          ...(action === 'audit' && values.limit ? { limit: Number(values.limit) } : {}),
         });
         print(result, formatTeam);
         return 'ok' in result && result.ok === false ? 1 : 0;
@@ -1119,9 +1158,16 @@ async function main(argv: string[]): Promise<number> {
           ...(values.reject ? { reject: true } : {}),
           ...(values.note !== undefined ? { note: values.note } : {}),
           ...(values.result?.length ? { results: values.result } : {}),
+          ...(values.release ? { release: true } : {}),
         });
         print(result, (r) =>
-          'root' in r ? formatTaskTree(r.tasks) : 'tasks' in r ? formatTasks(r.tasks) : formatTask(r.task),
+          'claims' in r
+            ? formatClaims(r.claims, r.released)
+            : 'root' in r
+              ? formatTaskTree(r.tasks)
+              : 'tasks' in r
+                ? formatTasks(r.tasks)
+                : formatTask(r.task),
         );
         return 0;
       }

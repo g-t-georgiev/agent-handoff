@@ -43,6 +43,9 @@ import {
   type AppliedTeam,
 } from '../../core/team/store.ts';
 import { UsageError } from './errors.ts';
+import { buildStandup, postStandup, type Standup } from '../../core/team/standup.ts';
+import { AUDIT_ACTIONS, readAudit, type AuditEntry } from '../../core/exchange/audit.ts';
+import type { LoadedTeam } from '../../core/team/brief.ts';
 
 export const TEAM_USAGE = [
   'Use:',
@@ -56,6 +59,8 @@ export const TEAM_USAGE = [
   '  agent-handoff team diff <project> <file>    What applying the file would change',
   "  agent-handoff team brief <project> <member> A member's brief, as its agent gets it",
   '  agent-handoff team report <project> [--since <date>] [--by member|tier|model|day]  Usage and budgets',
+  '  agent-handoff team standup <project> [--since <date>] [--post]  Done, in progress, in review, blocked',
+  '  agent-handoff team audit [<project>] [--since <date>] [--action <a,b>] [--actor <name>] [--limit <n>]',
 ].join('\n');
 
 export interface TeamInput {
@@ -84,6 +89,27 @@ export interface TeamInput {
   since?: string;
   /** report: how to group the usage (default: member). */
   by?: string;
+  /** standup: post it to the team's channel and tell the operator. */
+  post?: boolean;
+  /** audit: only these actions. */
+  actions?: string[];
+  /** audit: only this actor. */
+  actor?: string;
+  /** audit: at most this many entries, newest first (default 200). */
+  limit?: number;
+}
+
+export interface TeamStandupResult {
+  action: 'standup';
+  standup: Standup;
+  /** The message id, when posted. */
+  posted?: number;
+}
+
+export interface TeamAuditResult {
+  action: 'audit';
+  project?: string;
+  entries: AuditEntry[];
 }
 
 export const REPORT_BY = ['member', 'tier', 'model', 'day'] as const;
@@ -190,6 +216,8 @@ export interface TeamDiffResult {
 }
 
 export type TeamResult =
+  | TeamStandupResult
+  | TeamAuditResult
   | TeamReportResult
   | TeamCheckResult
   | TeamApplyResult
@@ -473,6 +501,41 @@ export async function teamCommand(env: Environment, input: TeamInput = {}): Prom
           ...(current ? { current: current.version } : {}),
           changes: diffConfig(current?.config, parsed.config),
         };
+      }
+      case 'standup': {
+        if (!input.project) throw new UsageError(TEAM_USAGE);
+        const since = input.since ? new Date(input.since) : undefined;
+        if (since && Number.isNaN(since.getTime())) throw new UsageError(`--since: not a date: ${input.since}`);
+        const { teams } = await loadTeams(env);
+        const team = teams.find((t) => t.applied.project === input.project);
+        if (!team) throw new UsageError(`No applied configuration for ${input.project}.`);
+        const exchange = new Exchange(env);
+        const standup = await buildStandup(exchange, team, since ? { since } : {});
+        const posted = input.post ? await postStandup(exchange, team, standup) : undefined;
+        return { action, standup, ...(posted !== undefined ? { posted } : {}) };
+      }
+      case 'audit': {
+        const since = input.since ? new Date(input.since) : undefined;
+        if (since && Number.isNaN(since.getTime())) throw new UsageError(`--since: not a date: ${input.since}`);
+        const limit = input.limit ?? 200;
+        if (!Number.isInteger(limit) || limit < 1 || limit > 10_000) throw new UsageError('--limit is 1 to 10000.');
+        const bad = (input.actions ?? []).filter((a) => !(AUDIT_ACTIONS as readonly string[]).includes(a));
+        if (bad.length) throw new UsageError(`--action is one of ${AUDIT_ACTIONS.join(', ')}.`);
+        let channels: string[] | undefined;
+        if (input.project) {
+          const team = (await loadTeams(env).catch(() => ({ teams: [] as LoadedTeam[] }))).teams.find(
+            (t) => t.applied.project === input.project,
+          );
+          channels = team?.effective.channels ?? [];
+        }
+        const entries = await readAudit(env.dataDir, {
+          ...(since ? { since: since.toISOString() } : {}),
+          ...(input.actions?.length ? { actions: input.actions } : {}),
+          ...(input.actor ? { actor: input.actor } : {}),
+          ...(input.project ? { project: input.project, channels: channels! } : {}),
+          limit,
+        });
+        return { action, ...(input.project ? { project: input.project } : {}), entries };
       }
       case 'report': {
         if (!input.project) throw new UsageError(TEAM_USAGE);

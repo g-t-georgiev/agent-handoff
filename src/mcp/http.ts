@@ -33,6 +33,7 @@ import { eventStreamResponse } from '../core/exchange/event-stream.ts';
 import { ALL_CHANNELS, Identities, KEY_PREFIX, mayUse, type Caller } from '../core/exchange/identities.ts';
 import { sharedWatcher, type ExchangeEvent, type ExchangeWatcher } from '../core/exchange/watch.ts';
 import { OAuthServer, type ApprovalRequest } from './oauth.ts';
+import { audit } from '../core/exchange/audit.ts';
 import { createHandoffMcpServer } from './server.ts';
 
 /** Environment variable holding an optional static bearer token. */
@@ -128,7 +129,23 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
     resource,
     stateFile: path.join(stateDir, 'oauth.json'),
     ...(options.allowRedirectHosts ? { extraRedirectHosts: options.allowRedirectHosts } : {}),
-    onApprovalRequest: options.onApprovalRequest,
+    onApprovalRequest: (request) => {
+      // The label and client only; the code is never written anywhere.
+      void audit(
+        options.env.dataDir,
+        {
+          actor: request.clientName.slice(0, 100),
+          action: 'sign-in',
+          text: `sign-in ${request.label} from "${request.clientName.slice(0, 80)}" waits for approval (returns to ${request.redirectHost})`,
+        },
+        {
+          event: 'sign-in',
+          key: `sign-in ${request.label}`,
+          text: `a sign-in (${request.label}) waits for approval: agent-handoff mcp approve ${request.label}`,
+        },
+      );
+      options.onApprovalRequest(request);
+    },
     ...(options.fetch ? { fetch: options.fetch } : {}),
     now,
   });

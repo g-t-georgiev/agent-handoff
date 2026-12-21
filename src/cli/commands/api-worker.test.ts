@@ -68,8 +68,14 @@ function anthropic(bodies: unknown[]) {
 describe('API workers', () => {
   it('needs a vendor for an API member, with a model in a tier it may run', () => {
     const notes = (t: unknown) =>
-      checkTeam(parseTeam(t).config!, { version: 1, models: {}, allow: {}, ceilings: {}, defaultTrust: 'remote' })
-        .notes;
+      checkTeam(parseTeam(t).config!, {
+        version: 1,
+        models: {},
+        allow: {},
+        ceilings: {},
+        defaultTrust: 'remote',
+        notify: [],
+      }).notes;
     expect(notes({ ...team, members: { R: { identity: 'R', kind: 'api' } } })).toContainEqual(
       expect.objectContaining({ level: 'error', path: 'members.R.vendor' }),
     );

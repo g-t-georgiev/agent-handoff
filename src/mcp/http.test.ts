@@ -214,6 +214,7 @@ describe('mcp serve --http', () => {
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(tools).toEqual([
       'ack_message',
+      'claim_paths',
       'claim_task',
       'get_file',
       'list_channels',
@@ -224,6 +225,7 @@ describe('mcp serve --http', () => {
       'post_task',
       'put_file',
       'read_messages',
+      'release_paths',
       'review_task',
       'update_task',
     ]);

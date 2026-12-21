@@ -11,6 +11,7 @@ import type { Environment } from '../../core/index.ts';
 import { loadTeams } from '../../core/team/brief.ts';
 import { TeamError } from '../../core/team/check.ts';
 import { prepareTask, retryFor } from '../../core/team/tasks.ts';
+import { activeClaims, releasePaths, type AreaClaim } from '../../core/team/areas.ts';
 import { UsageError } from './errors.ts';
 
 /** The user at this computer, as the task board sees them. */
@@ -28,6 +29,7 @@ const TASK_USAGE = [
   '  agent-handoff task done <channel> <id> [--note "<text>"] [--result <file in the channel>]...',
   '  agent-handoff task update <channel> <id> --state <state> [--note "<text>"] [--result <file>]...',
   '  agent-handoff task progress <channel> <id> [--step <n>] [--steps <n>] [--percent <n>] [--note "<text>"]',
+  "  agent-handoff task paths <channel> [<id> --release]   Paths agents claimed for their tasks; --release frees a task's",
 ].join('\n');
 
 export interface TaskInput {
@@ -55,9 +57,12 @@ export interface TaskInput {
   percent?: number | string;
   note?: string;
   results?: string[];
+  /** paths: let go of a task's claim. */
+  release?: boolean;
 }
 
 export type TaskResult =
+  | { action: 'paths'; channel: string; claims: AreaClaim[]; released?: string[] }
   | { action: 'list'; channel: string; tasks: ExchangeTask[] }
   | { action: 'tree'; channel: string; root: ExchangeTask; tasks: ExchangeTask[] }
   | { action: string; task: ExchangeTask };
@@ -169,6 +174,20 @@ export async function taskCommand(env: Environment, input: TaskInput): Promise<T
       }
       case 'claim':
         return { action, task: await board.claim(channel, USER_ACTOR, taskId(args[0]), input.note) };
+      case 'paths': {
+        const exchange = new Exchange(env);
+        if (args[0] !== undefined) {
+          if (!input.release) throw new UsageError('task paths <channel> <id> needs --release.');
+          const { released } = await releasePaths(exchange, {
+            channel,
+            identity: USER_ACTOR.name,
+            task: taskId(args[0]),
+            admin: true,
+          });
+          return { action, channel, claims: await activeClaims(exchange, [channel]), released };
+        }
+        return { action, channel, claims: await activeClaims(exchange, [channel]) };
+      }
       case 'done':
       case 'update': {
         let state: TaskState = 'completed';

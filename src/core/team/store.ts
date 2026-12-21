@@ -16,6 +16,7 @@ import type { Environment } from '../env.ts';
 import { locked } from '../exchange/exchange.ts';
 import { redact } from '../redact.ts';
 import { DEFAULT_POLICY, parseJson, parsePolicy, TeamError, type ConfigNote } from './check.ts';
+import { audit } from '../exchange/audit.ts';
 import type { HubPolicy, TeamConfig } from './schema.ts';
 
 export const policyFile = (env: Environment) => path.join(env.dataDir, 'hub.json');
@@ -194,6 +195,12 @@ export class TeamStore {
       const temp = path.join(dir, `active.json.${process.pid}.tmp`);
       await fs.writeFile(temp, text, { mode: 0o600 });
       await fs.rename(temp, path.join(dir, 'active.json'));
+      await audit(this.env.dataDir, {
+        actor: 'user',
+        action: 'config.apply',
+        project: config.project,
+        text: `version ${applied.version} applied${input.source ? ` from ${path.basename(input.source)}` : ''} (${Object.keys(config.members).length} members)`,
+      });
       return applied;
     });
   }

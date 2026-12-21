@@ -13,6 +13,7 @@ import type { Environment } from '../../core/index.ts';
 import { parseJson, parsePolicy, type ConfigNote } from '../../core/team/check.ts';
 import type { HubPolicy } from '../../core/team/schema.ts';
 import { policyFile, readPolicy } from '../../core/team/store.ts';
+import { notifyOperator, type Delivery, type NotifyOptions } from '../../core/team/notify.ts';
 import { UsageError } from './errors.ts';
 
 /** What `hub policy init` writes: Claude aliases by size, room for the other vendors. */
@@ -27,6 +28,7 @@ export const STARTER_POLICY: HubPolicy = {
   allow: {},
   ceilings: { daily: { tokens: 5_000_000 }, perTask: 2_000_000 },
   defaultTrust: 'remote',
+  notify: [],
 };
 
 export interface HubPolicyInput {
@@ -45,7 +47,30 @@ export interface HubPolicyResult {
   ok: boolean;
 }
 
-export const HUB_POLICY_USAGE = 'Usage: agent-handoff hub policy [show | check <file> | init]';
+export const HUB_POLICY_USAGE = 'Usage: agent-handoff hub policy [show | check <file> | init] | hub notify test';
+
+export interface NotifyTestResult {
+  /** One line per target: its name or host, and whether it took the notice. */
+  deliveries: Delivery[];
+}
+
+/** `hub notify test`: sends a test notice to every target in hub policy. */
+export async function notifyTestCommand(env: Environment, options: NotifyOptions = {}): Promise<NotifyTestResult> {
+  const state = await readPolicy(env);
+  if (!state.policy) throw new UsageError(`Hub policy in ${state.file} is invalid; fix it first (hub policy).`);
+  if (!state.policy.notify.length) {
+    throw new UsageError(
+      'No notification targets yet: add "notify": [{ "urlEnv": "SLACK_WEBHOOK_URL", "format": "slack" }] to hub.json.',
+    );
+  }
+  // Every target gets one, whatever events it takes (force).
+  const deliveries = await notifyOperator(
+    env.dataDir,
+    { event: 'standup', text: 'a test notice from agent-handoff; notifications work.', key: 'test' },
+    { ...options, force: true },
+  );
+  return { deliveries };
+}
 
 export async function hubPolicyCommand(env: Environment, input: HubPolicyInput = {}): Promise<HubPolicyResult> {
   const action = input.action ?? 'show';
