@@ -39,7 +39,7 @@ export {
   type ProjectGroupDefinition,
 } from './groups.ts';
 export { folderKey, linksFile, readLinks, removeLink, setLink } from './links.ts';
-export { resolveEnvironment, type Environment, type EnvironmentOptions } from './env.ts';
+export { DATA_DIR_ENV, resolveEnvironment, type Environment, type EnvironmentOptions } from './env.ts';
 export { exportBundle, renderSessionMarkdown, type ExportOptions, type ExportResult } from './export/bundle.ts';
 export {
   bundleDir,
