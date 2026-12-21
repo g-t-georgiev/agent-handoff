@@ -79,6 +79,7 @@ import {
   formatMcpClients,
   formatSignIns,
   formatRunner,
+  formatApiWorker,
   formatRunnerConfig,
   formatHubPolicy,
   formatTeam,
@@ -222,6 +223,7 @@ Commands:
       --public-url <url>   Or the https address in front of it
       --listen <address>   Address to listen on (default: 127.0.0.1)
       --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
+      --workers            Also run the API workers (agent-handoff worker --apply) every --interval s (30)
   hub policy             Show the hub policy (hub.json): model aliases, allowed vendors, budget ceilings,
                          the trust new identities start with
   hub policy check <file>  Check a hub policy file before it replaces hub.json
@@ -303,6 +305,13 @@ Commands:
       --timeout <minutes>  Stop an agent after this long (default 20)
       --hub <url>          Take one identity's work from a hub on another computer instead, with
                            its key in AGENT_HANDOFF_KEY; run settings come from runner config
+  worker                 Run the hub's API workers (team members with "kind": "api") on work addressed
+                         to them; keys from ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY
+                         (a preview unless --apply; shows each key only as set or missing)
+      --apply              Call the vendors' APIs (billed per token)
+      --watch              With --apply: keep going, checking every --interval seconds (default 30)
+      --channel <name>     Only this channel
+      --max <n>            At most n pieces of work per round (default 5)
   runner hub             The same, with the hub address saved by runner config
   runner config          Show or set how this computer runs the agent for a hub (runner.json)
       --hub <url>          The hub's address
@@ -460,6 +469,7 @@ async function main(argv: string[]): Promise<number> {
         'from-remote': { type: 'boolean', default: false },
         confirm: { type: 'boolean', default: false },
         watch: { type: 'boolean', default: false },
+        workers: { type: 'boolean', default: false },
         interval: { type: 'string' },
         max: { type: 'string' },
         timeout: { type: 'string' },
@@ -868,7 +878,25 @@ async function main(argv: string[]): Promise<number> {
           return result.ok ? 0 : 1;
         }
         if (rest[0] !== 'serve')
-          throw new UsageError('Usage: agent-handoff hub serve [--tailscale | --public-url <url>] | hub policy');
+          throw new UsageError(
+            'Usage: agent-handoff hub serve [--tailscale | --public-url <url>] [--workers] | hub policy',
+          );
+        if (values.workers) {
+          // The hub's API workers, in the same process: a round every --interval seconds.
+          const { apiWorkerCommand } = await import('./commands/api-worker.ts');
+          const every = Math.max(5, Number(values.interval ?? 30) || 30) * 1000;
+          void (async () => {
+            for (;;) {
+              try {
+                const result = await apiWorkerCommand(env, { apply: true });
+                if (result.jobs.length) process.stderr.write(`${formatApiWorker(result)}\n`);
+              } catch (error) {
+                process.stderr.write(`API workers: ${(error as Error).message}\n`);
+              }
+              await new Promise((resolve) => setTimeout(resolve, every));
+            }
+          })();
+        }
         const port = values.port ? Number(values.port) : DEFAULT_MCP_HTTP_PORT;
         if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
         const { runHub } = await import('./hub-run.ts');
@@ -1096,6 +1124,33 @@ async function main(argv: string[]): Promise<number> {
           'root' in r ? formatTaskTree(r.tasks) : 'tasks' in r ? formatTasks(r.tasks) : formatTask(r.task),
         );
         return 0;
+      }
+      case 'worker':
+      case 'workers': {
+        const { apiWorkerCommand } = await import('./commands/api-worker.ts');
+        if (values.watch && !values.apply) throw new UsageError('--watch needs --apply.');
+        const interval = values.interval ? Number(values.interval) : 30;
+        if (!(interval >= 5)) throw new UsageError('--interval is at least 5 seconds.');
+        const channels = values.channel
+          ?.split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        const once = () =>
+          apiWorkerCommand(env, {
+            apply: values.apply,
+            ...(channels?.length ? { channels } : {}),
+            ...(values.max ? { max: Number(values.max) } : {}),
+          });
+        if (!values.watch) {
+          print(await once(), formatApiWorker);
+          return 0;
+        }
+        process.stderr.write(`Running API workers every ${interval} s; Ctrl+C stops.\n`);
+        for (;;) {
+          const result = await once();
+          if (result.jobs.length || values.json) print(result, formatApiWorker);
+          await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+        }
       }
       case 'serve': {
         const port = values.port ? Number(values.port) : DEFAULT_PORT;

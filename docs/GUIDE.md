@@ -280,6 +280,19 @@ Heartbeats, activity and check-ins live in `<channel>/pulse.json`, a small file 
 
 Usage in connectors (claude.ai, ChatGPT, the Gemini app, Claude Code on the web) is not visible to the hub, so it is in no report and counts against no budget.
 
+**API workers.** A member with `"kind": "api"` and a `vendor` (`claude`, `openai` or `google`) is worked by the hub itself, through the vendor's API, with no person and no runner:
+
+```json
+"Researcher": { "identity": "researcher", "kind": "api", "vendor": "claude", "skills": ["research", "writing"] }
+```
+
+- **Keys** come only from the hub's environment: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`. They are read when a call is made and never stored, logged or printed; `agent-handoff worker` and the app show only "set" or "missing". API use is billed per token by the vendor, apart from any chat subscription.
+- **Running them.** `agent-handoff worker` previews the work waiting for API members; `--apply` works on it, and `--apply --watch` keeps going. On an always-on host, `hub serve --workers` runs the same rounds inside the hub (every `--interval` seconds, 30 by default).
+- **What they can do.** Only the exchange: read the channel's messages, list its tasks and files, read a file, write a file, and report progress steps. There is no shell, repository or web, so they suit research, writing, planning, summaries and reviewing files in the exchange, not changing code. What a worker writes is redacted like everything posted. At most 16 model calls per piece of work.
+- **Models.** A task's tier picks the vendor's model as for any member (with fallbacks when the vendor says a model is not available). A task without a tier runs on `standard` when it has a model for the vendor, else on the first such tier the member may run. `team check` refuses an API member without a vendor, or with no tier naming a model for it.
+- **Whose work.** The user's own, a trusted peer's, and that of verified identities on the same team (a coordinator in a web chat, say). Other remote work is skipped.
+- **Accounting.** Usage is exact, from the API's response; cost is estimated from the price table in hub policy. Budgets, heartbeats, activity lines ("reading notes.md", "writing drift.md"), the routing log and retries work as for CLI members. The board shows the run as "claude API" and so on.
+
 **In the app: New team and Team settings.** Teams → **New team** walks through the same steps: the project folder and name (the draft comes from `team init`), members (from the hub's identities, or a new identity with its key shown once), rules and rule files, tiers and budgets from the hub's aliases, review per tier, and a preview of the generated `team.json` beside the result of `team check`. The JSON can be edited by hand there. **Start team** writes `.agent-handoff/team.json` in the project folder, applies it and posts the goal. **Team settings** in a team room opens the same form for the applied configuration, shows what would change, and saves and applies only after a confirm. The app writes a team configuration nowhere but a file named `team.json` in a folder named `.agent-handoff`.
 
 In the app, each team room lists the configuration of the teams working in it: members by name, the identity each works as, role, tiers and write access, and who is not in the room yet. Participants show their member name and role. No agent tool applies a configuration; changing one stays with the operator.

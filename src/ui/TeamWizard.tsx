@@ -3,8 +3,10 @@ import {
   getHubPolicy,
   getIdentities,
   getProjects,
+  getWorkers,
   runIdentity,
   runTeam,
+  type ApiWorkerResult,
   type AppliedView,
   type TeamApplyResult,
   type TeamCheckResult,
@@ -17,6 +19,8 @@ import { ConfirmButton, KeyOnce } from './TeamSetup.tsx';
 // the same team commands the CLI runs (team init, check, save, apply).
 
 const VENDORS = ['claude', 'openai', 'google'] as const;
+/** Where the hub reads each vendor's key (core/workers/vendors.ts); the app only shows set or missing. */
+const API_KEY_ENV_UI = { claude: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GEMINI_API_KEY' } as const;
 const KINDS = [
   ['cli', 'CLI agent'],
   ['api', 'API worker'],
@@ -30,6 +34,8 @@ interface MemberForm {
   name: string;
   identity: string;
   kind: string;
+  /** API members: whose API. */
+  vendor: string;
   role: string;
   write: boolean;
   tiers: string[];
@@ -94,6 +100,7 @@ function toForm(config: Record<string, any>, folder: string): Form {
       name,
       identity: m.identity ?? name,
       kind: m.kind ?? 'cli',
+      vendor: m.vendor ?? '',
       role: m.role ?? 'worker',
       write: Boolean(m.write),
       tiers: m.tiers ?? [],
@@ -134,6 +141,7 @@ function toConfig(form: Form): Record<string, unknown> {
         {
           identity: m.identity.trim() || m.name.trim(),
           kind: m.kind,
+          ...(m.kind === 'api' && m.vendor ? { vendor: m.vendor } : {}),
           role: m.role,
           ...(m.kind === 'cli' && m.write ? { write: true } : {}),
           ...(m.tiers.filter((t) => tiers[t]).length ? { tiers: m.tiers.filter((t) => tiers[t]) } : {}),
@@ -174,6 +182,13 @@ export function TeamWizard(props: { editing?: AppliedView; onDone: (channel?: st
       : toForm({ channels: [], members: {} }, ''),
   );
   const [aliases, setAliases] = useState<Array<{ alias: string; vendor: string }>>([]);
+  const [keys, setKeys] = useState<ApiWorkerResult['keys']>();
+  useEffect(() => {
+    getWorkers().then(
+      (r) => setKeys(r.keys),
+      () => setKeys(undefined),
+    );
+  }, []);
   const [identities, setIdentities] = useState<Array<{ name: string; channels: string[] }>>([]);
   const [folders, setFolders] = useState<string[]>([]);
   const [error, setError] = useState<string>();
@@ -395,6 +410,25 @@ export function TeamWizard(props: { editing?: AppliedView; onDone: (channel?: st
                     onChange={() => set({ lead: m.name })}
                   />{' '}
                   Lead
+                </label>
+              ) : null}
+              {m.kind === 'api' ? (
+                <label>
+                  Vendor{' '}
+                  <select value={m.vendor} onChange={(e) => setMember(i, { vendor: e.target.value })}>
+                    <option value="">choose</option>
+                    {VENDORS.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>{' '}
+                  {m.vendor && keys ? (
+                    <span className={`meta${keys[m.vendor as keyof typeof keys] === 'missing' ? ' error' : ''}`}>
+                      {API_KEY_ENV_UI[m.vendor as keyof typeof API_KEY_ENV_UI]} {keys[m.vendor as keyof typeof keys]} on
+                      the hub
+                    </span>
+                  ) : null}
                 </label>
               ) : null}
               {m.kind === 'cli' ? (
@@ -742,6 +776,7 @@ function blankMember(identity: string): MemberForm {
     name: identity,
     identity,
     kind: 'cli',
+    vendor: '',
     role: 'worker',
     write: false,
     tiers: [],
