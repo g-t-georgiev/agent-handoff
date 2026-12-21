@@ -77,11 +77,13 @@ import {
   formatIdentity,
   formatMcpClients,
   formatRunner,
+  formatRoom,
 } from './format.ts';
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
 import { taskCommand } from './commands/tasks.ts';
 import { identityCommand, mcpClientsCommand } from './commands/identities.ts';
 import { runnerCommand } from './commands/runner.ts';
+import { roomCommand } from './commands/room.ts';
 import { tunnelChoices } from './commands/tunnel.ts';
 
 const VERSION = '0.3.0';
@@ -214,6 +216,9 @@ Commands:
   share <file or bundle> --channel <name>
                          Publish a file (text redacted) or a handover bundle (as a zip) to the exchange.
                          Sharing a name again adds a version; nothing is overwritten
+  room [channel]         The team rooms (one per channel), or one room: participants, board, latest messages
+      --keep <n>           How many of the latest messages to include (default 300)
+  room create <name>     A new, empty team room
   task list <channel>    The channel's task board (states as in A2A: submitted, working,
                          input-required, completed, failed, canceled, rejected)
       --state <state>      Only tasks in that state
@@ -332,6 +337,7 @@ async function main(argv: string[]): Promise<number> {
         type: { type: 'string' },
         for: { type: 'string' },
         since: { type: 'string' },
+        keep: { type: 'string' },
         limit: { type: 'string' },
         project: { type: 'string', multiple: true },
         session: { type: 'string', multiple: true },
@@ -847,6 +853,19 @@ async function main(argv: string[]): Promise<number> {
           if (result.jobs.length || values.json) print(result, formatRunner);
           await new Promise((resolve) => setTimeout(resolve, interval * 1000));
         }
+      }
+      case 'room':
+      case 'rooms': {
+        const keep = values.keep === undefined ? undefined : Number(values.keep);
+        print(
+          await roomCommand(env, {
+            ...(rest[0] ? { action: rest[0] } : {}),
+            ...(rest[1] ? { name: rest[1] } : {}),
+            ...(keep !== undefined ? { keep } : {}),
+          }),
+          formatRoom,
+        );
+        return 0;
       }
       case 'task':
       case 'tasks': {

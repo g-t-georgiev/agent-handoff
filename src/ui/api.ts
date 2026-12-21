@@ -27,6 +27,14 @@ import type {
   ProjectGroupDefinition,
   SessionDetail,
 } from '../core/index.ts';
+import type { ExchangeMessage } from '../core/exchange/exchange.ts';
+import type { IdentityView } from '../core/exchange/identities.ts';
+import type { Participant, RoomSummary, TeamRoom } from '../core/exchange/room.ts';
+import type { ExchangeTask, TaskState } from '../core/exchange/tasks.ts';
+import type { IdentityInput, IdentityResult } from '../cli/commands/identities.ts';
+import type { RunnerResult } from '../cli/commands/runner.ts';
+import type { TaskInput, TaskResult } from '../cli/commands/tasks.ts';
+import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 
 const post = <T>(path: string, body: unknown) =>
   request<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -149,3 +157,34 @@ export const getMeshyTasks = (input: MeshyTasksInput = {}) => {
 /** Same as `agent-handoff meshy export`. */
 export const runMeshyExport = (input: MeshyExportInput) =>
   post<MeshyExportResult & { zip?: string }>('/api/meshy/export', input);
+
+/** Same as `agent-handoff room --json`. */
+export const getRooms = () => request<{ rooms: RoomSummary[] }>('/api/rooms');
+
+/** Same as `agent-handoff room <channel> --json`. */
+export const getRoom = (channel: string) =>
+  request<{ room: TeamRoom }>(`/api/rooms/${encodeURIComponent(channel)}`).then((r) => r.room);
+
+/** Same as `agent-handoff room create <name>`. */
+export const createRoom = (name: string) => post<{ room: TeamRoom; created: boolean }>('/api/rooms', { name });
+
+/** Same as `agent-handoff send <channel> <text> [--to] [--reply-to]`. */
+export const sendMessage = (input: { channel: string; text: string; to?: string; replyTo?: number }) =>
+  post<ExchangeMessage>('/api/send', input);
+
+/** Same as `agent-handoff task <action> <channel> ...`. */
+export const runTask = (input: TaskInput) => post<TaskResult>('/api/task', input);
+
+/** Same as `agent-handoff identity list --json`. */
+export const getIdentities = () => request<IdentityResult>('/api/identities');
+
+/** Same as `agent-handoff identity <action> ...`. A new key comes back once, in `key`. */
+export const runIdentity = (input: Omit<IdentityInput, 'keyFile'>) => post<IdentityResult>('/api/identity', input);
+
+/** Same as `agent-handoff runner --json` (a preview; the app never starts agents). */
+export const getRunnerPreview = () => request<RunnerResult>('/api/runner');
+
+/** Same as `agent-handoff tunnel list --json`. */
+export const getTunnels = () => request<Array<TunnelChoice & { installed: boolean }>>('/api/tunnels');
+
+export type { ExchangeMessage, ExchangeTask, IdentityView, Participant, RoomSummary, TaskState, TeamRoom };

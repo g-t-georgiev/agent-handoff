@@ -166,6 +166,15 @@ Web apps can't be woken from outside: they still act only when you prompt them.
 
 **Versioned files.** Putting a file under a name that exists adds a new version; nothing is overwritten. `list_files` and `inbox` show the latest version, `list_file_versions` lists them all, and `get_file` takes a version. An agent changing a file someone else may be changing passes the version it read as `baseVersion`: the put is refused if another version came in meanwhile. A task's result files are pinned to the version they had when the task was completed.
 
+**In the app: the Teams tab.** Every channel is a team room. `agent-handoff room` lists them in the terminal, and `room <channel>` shows one; the app's **Teams** tab shows the same:
+
+- **Participants:** you, every identity that may use the room, and everyone who posted, each with what they do now (the task they work on, work waiting, or idle), how they take part (CLI agent, web or cloud chat, agent with a key, unverified connector) and when they were last seen. Click one to see only their tasks.
+- **Board:** the room's tasks in columns by state (Backlog, In progress, Needs input, Done, and Closed on request). **New task** posts one; a card opens the task with its history and result files, where you can take it, mark it done, ask for input, fail, cancel or reopen it.
+- **Team chat:** the room's messages, with who wrote each and how far it is trusted (you, verified, remote, unverified). Pick a participant in **To**, or start with @Name, to address a message; that wakes a CLI agent the next time the runner runs. Messages to everyone wake nobody.
+- **Team setup:** add identities (a new key is shown once, with Copy), change their rooms, set what the runner starts for them, make new keys, remove them, and choose what connectors without an identity reach. It also shows what the runner would wake now and which tunnel tools are installed. The app does not start the runner or the tunnel: run `agent-handoff runner --apply --watch` and `agent-handoff tunnel` in a terminal.
+
+The room refreshes every 5 seconds while it is open.
+
 **Put it online with one command:**
 
 1. Install Tailscale once (`winget install --id Tailscale.Tailscale`), open it and sign in with a free account.

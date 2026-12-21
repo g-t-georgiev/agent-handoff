@@ -20,6 +20,15 @@
 //   GET  /api/mcp/status    agent-handoff's own server, per agent
 //   POST /api/mcp/install   body: McpInstallInput (adds or repairs agent-handoff's own MCP server)
 //   POST /api/mcp/uninstall body: McpInstallInput (removes it)
+//   GET  /api/rooms                  team rooms (room)
+//   GET  /api/rooms/<channel>        one room: participants, board, messages (room <channel>)
+//   POST /api/rooms        body: { name }            (room create)
+//   POST /api/send         body: { channel, text, to?, replyTo? }   (send)
+//   POST /api/task         body: TaskInput                          (task ...)
+//   GET  /api/identities             (identity list)
+//   POST /api/identity     body: IdentityInput, no keyFile          (identity ...)
+//   GET  /api/runner                 what the runner would wake: a preview, never applied here
+//   GET  /api/tunnels                which tunnel tools are installed (tunnel list)
 //
 // Writes happen only when the body says `apply: true`; the UI always asks first.
 
@@ -58,6 +67,12 @@ import {
   type McpInstallInput,
   type McpRemoveInput,
 } from '../cli/commands/index.ts';
+import { sendCommand } from '../cli/commands/exchange.ts';
+import { identityCommand, type IdentityInput } from '../cli/commands/identities.ts';
+import { roomCommand } from '../cli/commands/room.ts';
+import { runnerCommand } from '../cli/commands/runner.ts';
+import { taskCommand, type TaskInput } from '../cli/commands/tasks.ts';
+import { tunnelChoices } from '../cli/commands/tunnel.ts';
 import type { Environment } from '../core/index.ts';
 import { MeshyError } from '../core/meshy/client.ts';
 
@@ -194,6 +209,34 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
       if (request.method === 'POST' && route === 'mcp/uninstall') {
         return json(await mcpUninstallCommand(env, await readJson<McpInstallInput>(request)));
       }
+      if (request.method === 'GET' && route === 'rooms') return json(await roomCommand(env));
+      if (request.method === 'GET' && route.startsWith('rooms/')) {
+        return json(await roomCommand(env, { action: decodeURIComponent(route.slice('rooms/'.length)) }));
+      }
+      if (request.method === 'POST' && route === 'rooms') {
+        const { name } = await readJson<{ name?: string }>(request);
+        return json(await roomCommand(env, { action: 'create', ...(name ? { name } : {}) }));
+      }
+      if (request.method === 'POST' && route === 'send') {
+        return json(
+          await sendCommand(
+            env,
+            await readJson<{ channel?: string; text?: string; to?: string; replyTo?: number }>(request),
+          ),
+        );
+      }
+      if (request.method === 'POST' && route === 'task') {
+        return json(await taskCommand(env, await readJson<TaskInput>(request)));
+      }
+      if (request.method === 'GET' && route === 'identities')
+        return json(await identityCommand(env, { action: 'list' }));
+      if (request.method === 'POST' && route === 'identity') {
+        // A key goes back to the page, shown once; the API never writes key files to a path it is given.
+        const { keyFile: _keyFile, ...input } = await readJson<IdentityInput>(request);
+        return json(await identityCommand(env, input));
+      }
+      if (request.method === 'GET' && route === 'runner') return json(await runnerCommand(env, { apply: false }));
+      if (request.method === 'GET' && route === 'tunnels') return json(tunnelChoices());
       return json({ error: `No route for ${request.method} ${url.pathname}` }, 404);
     } catch (error) {
       return errorResponse(error);

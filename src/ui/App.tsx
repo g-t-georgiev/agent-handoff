@@ -18,9 +18,10 @@ import { ImportButton, LinkControls } from './ClaudeAi.tsx';
 import { GroupControls } from './GroupControls.tsx';
 import { MeshyPanel } from './MeshyPanel.tsx';
 import { McpPanel } from './McpPanel.tsx';
+import { TeamsPanel } from './TeamsPanel.tsx';
 
-type View = 'sessions' | 'agents' | 'mcp' | 'meshy';
-const VIEWS: readonly View[] = ['sessions', 'agents', 'mcp', 'meshy'];
+type View = 'sessions' | 'teams' | 'agents' | 'mcp' | 'meshy';
+const VIEWS: readonly View[] = ['sessions', 'teams', 'agents', 'mcp', 'meshy'];
 const BANNER_KEY = 'agent-handoff:connect-banner-dismissed';
 
 function viewFromHash(): View {
@@ -390,6 +391,9 @@ export function App() {
           <button type="button" className={view === 'sessions' ? 'active' : ''} onClick={() => setView('sessions')}>
             Sessions
           </button>
+          <button type="button" className={view === 'teams' ? 'active' : ''} onClick={() => setView('teams')}>
+            Teams
+          </button>
           <button type="button" className={view === 'agents' ? 'active' : ''} onClick={() => setView('agents')}>
             Agents
           </button>
@@ -417,6 +421,7 @@ export function App() {
       {view === 'agents' ? <AgentsPanel connections={connections} error={statusError} onChanged={loadStatus} /> : null}
       {view === 'mcp' ? <McpPanel agents={agents} onChanged={loadStatus} /> : null}
       {view === 'meshy' ? <MeshyPanel /> : null}
+      {view === 'teams' ? <TeamsPanel /> : null}
       {view === 'sessions' ? (
         <main className="layout">
           <aside>
