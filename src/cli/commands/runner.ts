@@ -21,6 +21,8 @@
 import { briefsFor, briefText, loadTeams } from '../../core/team/brief.ts';
 import { offeredTo, retryFor, teamIn } from '../../core/team/tasks.ts';
 import { PulseStore } from '../../core/exchange/pulse.ts';
+import { audit } from '../../core/exchange/audit.ts';
+import { taskOf } from '../../core/team/notify.ts';
 import { runWithEvents, startHeartbeat, type RunResult } from './run-activity.ts';
 import {
   addUsage,
@@ -250,6 +252,25 @@ export async function budgetRefusal(
   if (!over) return undefined;
   const team = teamIn(teams, work.channel, work.task?.project);
   if (team && notify) {
+    await audit(
+      exchange.dataDir,
+      {
+        actor: 'agent-handoff',
+        action: 'budget',
+        project: team.applied.project,
+        channel: work.channel,
+        kind: work.kind,
+        id: work.id,
+        text: `${work.kind} #${work.id} for ${work.identity} not started: ${over}`,
+      },
+      {
+        event: 'budget',
+        ...(work.task ? { task: taskOf(work.task) } : {}),
+        // Once a day per member and project, not per task: one budget, one notice.
+        key: `budget ${team.applied.project} ${over.split(' ')[0]}`,
+        text: `work stopped for budget: ${over}`,
+      },
+    );
     const what = work.task ? `Task #${work.id} (${work.task.title})` : `Message #${work.id}`;
     await noticeOnce(
       exchange,

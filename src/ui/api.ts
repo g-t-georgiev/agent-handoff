@@ -36,18 +36,30 @@ import type { RunnerResult } from '../cli/commands/runner.ts';
 import type { SignInsResult } from '../cli/commands/sign-ins.ts';
 import type { HubRunnerResult, RunnerConfigInput, WorkerConfig } from '../cli/commands/hub-runner.ts';
 import type { HubPolicyResult } from '../cli/commands/hub-policy.ts';
-import type { TeamReportResult, AppliedView, TeamInput, TeamResult, TeamShowResult } from '../cli/commands/team.ts';
+import type {
+  TeamAuditResult,
+  TeamStandupResult,
+  TeamReportResult,
+  AppliedView,
+  TeamInput,
+  TeamResult,
+  TeamShowResult,
+} from '../cli/commands/team.ts';
 export type { AppliedView };
 export type {
   TeamApplyResult,
   TeamCheckResult,
   TeamInitResult,
+  TeamAuditResult,
   TeamReportResult,
   TeamSaveResult,
+  TeamStandupResult,
 } from '../cli/commands/team.ts';
 import type { TaskInput, TaskResult } from '../cli/commands/tasks.ts';
 import type { ApiWorkerResult } from '../cli/commands/api-worker.ts';
 export type { ApiWorkerResult };
+import type { NotifyTestResult } from '../cli/commands/hub-policy.ts';
+export type { NotifyTestResult };
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 
 const post = <T>(path: string, body: unknown) =>
@@ -218,6 +230,25 @@ export const getBrief = (project: string, member: string) =>
 /** Same as `agent-handoff team report <project> --by <by> --json`: usage and today's budgets. */
 export const getTeamReport = (project: string, by: TeamReportResult['by'] = 'member') =>
   request<TeamReportResult>(`/api/teams/${encodeURIComponent(project)}/report?by=${by}`);
+
+/** Same as `agent-handoff team standup <project>`; post: also `--post`. */
+export const getStandup = (project: string, postIt = false) =>
+  postIt
+    ? post<TeamStandupResult>(`/api/teams/${encodeURIComponent(project)}/standup`, {})
+    : request<TeamStandupResult>(`/api/teams/${encodeURIComponent(project)}/standup`);
+
+/** Same as `agent-handoff team audit <project> --action <a> --limit <n>`. */
+export const getAudit = (project?: string, action?: string, limit = 100) => {
+  const q = new URLSearchParams({
+    limit: String(limit),
+    ...(project ? { project } : {}),
+    ...(action ? { action } : {}),
+  });
+  return request<TeamAuditResult>(`/api/audit?${q.toString()}`);
+};
+
+/** Same as `agent-handoff hub notify test`. */
+export const testNotify = () => post<NotifyTestResult>('/api/hub-notify-test', {});
 
 /** Same as `agent-handoff worker --json` (a preview): API members and whether each vendor's key is set. */
 export const getWorkers = () => request<ApiWorkerResult>('/api/workers');

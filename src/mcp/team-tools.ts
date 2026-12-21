@@ -5,6 +5,7 @@
 //                         applied them, role, tiers, budget, review duties, team
 //   get_team              a project's roster; coordinators only
 //   get_usage             a project's usage and today's budgets; coordinators only
+//   get_standup           done, in progress, in review and blocked work; coordinators only
 //   propose_team_change   a task for the operator with the change attached;
 //                         coordinators only. No tool applies configuration.
 //
@@ -20,7 +21,7 @@ import { mayUse } from '../core/exchange/identities.ts';
 import { briefsFor, briefText, rosterFor } from '../core/team/brief.ts';
 import { TeamError } from '../core/team/check.ts';
 import { proposeTeamChange } from '../core/team/propose.ts';
-import { REPORT_BY, teamCommand, type TeamReportResult } from '../cli/commands/team.ts';
+import { REPORT_BY, teamCommand, type TeamReportResult, type TeamStandupResult } from '../cli/commands/team.ts';
 
 const text = (value: unknown, isError = false) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -134,6 +135,35 @@ export function registerTeamTools(server: McpServer, env: Environment, caller: T
           ...(args.by ? { by: args.by } : {}),
         })) as TeamReportResult;
         return text(report);
+      }),
+  );
+
+  server.registerTool(
+    'get_standup',
+    {
+      title: 'Get the standup',
+      description:
+        "A project's standup: what was done since yesterday (or since a date), what is in progress and in review, what is blocked and why, and budget refusals. Coordinators only. Use it to plan the day and unblock work.",
+      inputSchema: {
+        project,
+        since: z.string().max(40).optional().describe('From this date (default: the last 24 hours)'),
+        ...(remote
+          ? {}
+          : {
+              member: z.string().max(40).optional().describe('The member you work as; left out locally, any project'),
+            }),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (args: { project: string; since?: string; member?: string }) =>
+      guard(async () => {
+        await rosterFor(env, args.project, remote ? caller.identity : args.member);
+        const result = (await teamCommand(env, {
+          action: 'standup',
+          project: args.project,
+          ...(args.since ? { since: args.since } : {}),
+        })) as TeamStandupResult;
+        return text(result.standup);
       }),
   );
 

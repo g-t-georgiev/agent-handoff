@@ -38,11 +38,13 @@ describe('agent-handoff MCP server', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'ack_message',
+      'claim_paths',
       'claim_task',
       'export_handover',
       'get_brief',
       'get_file',
       'get_handover_prompt',
+      'get_standup',
       'get_team',
       'get_usage',
       'list_agents',
@@ -58,6 +60,7 @@ describe('agent-handoff MCP server', () => {
       'read_handover',
       'read_messages',
       'read_session',
+      'release_paths',
       'request_handover',
       'review_task',
       'update_task',

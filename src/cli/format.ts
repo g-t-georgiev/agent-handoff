@@ -20,6 +20,7 @@ import type { ConfigNote } from '../core/team/check.ts';
 import type { ConfigChange } from '../core/team/diff.ts';
 import type { TeamReportResult, TeamResult } from './commands/team.ts';
 import type { ApiWorkerResult } from './commands/api-worker.ts';
+import type { AreaClaim } from '../core/team/areas.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -657,6 +658,18 @@ export function formatTeam(result: TeamResult): string {
     case 'report':
       lines.push(...formatReport(result));
       break;
+    case 'standup':
+      lines.push(result.standup.text);
+      if (result.posted !== undefined) lines.push('', `Posted as message #${result.posted}.`);
+      break;
+    case 'audit':
+      if (!result.entries.length) lines.push('Nothing in the audit trail yet.');
+      for (const e of result.entries) {
+        lines.push(
+          `${e.time.slice(0, 16).replace('T', ' ')}  ${e.action.padEnd(13)} ${e.actor.padEnd(16)} ${e.channel ? `${e.channel} ` : ''}${e.text}`,
+        );
+      }
+      break;
     case 'diff':
       lines.push(
         result.current
@@ -745,6 +758,16 @@ export function formatRunnerConfig(result: { config: WorkerConfig; file: string;
     '',
     'Then, with the identity key in AGENT_HANDOFF_KEY: agent-handoff runner hub --apply --watch',
   ].join('\n');
+}
+
+/** Formats `agent-handoff task paths`. */
+export function formatClaims(claims: AreaClaim[], released?: string[]): string {
+  const lines: string[] = [];
+  if (released) lines.push(released.length ? `Released ${released.join(', ')}.` : 'That task held no claim.');
+  if (!claims.length) lines.push('No paths are claimed.');
+  for (const c of claims)
+    lines.push(`  #${c.task} ${c.identity}: ${c.paths.join(', ')}  (since ${c.time.slice(0, 16).replace('T', ' ')})`);
+  return lines.join('\n');
 }
 
 /** Formats `agent-handoff worker`. */

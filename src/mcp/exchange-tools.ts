@@ -8,6 +8,7 @@ import { checkChannel, EXCHANGE_LIMITS, Exchange, ExchangeError } from '../core/
 import { TASK_STATES, TaskBoard } from '../core/exchange/tasks.ts';
 import type { LoadedTeam } from '../core/team/brief.ts';
 import { TeamError } from '../core/team/check.ts';
+import { claimPaths, releasePaths } from '../core/team/areas.ts';
 import { prepareTask, retryFor } from '../core/team/tasks.ts';
 
 type Content =
@@ -329,6 +330,50 @@ export function registerExchangeTools(
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     ({ channel: name, id, note }) => guard(async () => json(await board.claim(allowed(name), actor(), id, note))),
+  );
+
+  server.registerTool(
+    'claim_paths',
+    {
+      title: 'Claim repository paths',
+      description:
+        "Before changing files for a task you are working on, claim the paths (globs allowed, such as src/ui/**), so no other agent edits them at the same time. Refused when they overlap another agent's claim, or lie outside the paths your configuration allows. Finishing or failing the task releases them.",
+      inputSchema: {
+        channel,
+        id: taskId,
+        paths: z
+          .array(z.string().max(200))
+          .min(1)
+          .max(20)
+          .describe('Repository paths, relative, such as src/ui/** or docs/guide.md'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ channel: name, id, paths }) =>
+      guard(async () =>
+        json(
+          await claimPaths(exchange, await teams(), {
+            channel: allowed(name),
+            identity: actor().name,
+            task: id,
+            paths,
+          }),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'release_paths',
+    {
+      title: 'Release claimed paths',
+      description: 'Lets go of the paths you claimed for a task, before it is finished, so others may change them.',
+      inputSchema: { channel, id: taskId },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ channel: name, id }) =>
+      guard(async () =>
+        json(await releasePaths(exchange, { channel: allowed(name), identity: actor().name, task: id })),
+      ),
   );
 
   server.registerTool(

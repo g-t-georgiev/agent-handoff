@@ -14,7 +14,11 @@ import {
   type TeamRoom as Room,
   type RoutingEntry,
   type Run,
+  getAudit,
+  getStandup,
   getTeamReport,
+  type TeamAuditResult,
+  type TeamStandupResult,
   getWorkers,
   type ApiWorkerResult,
   type TeamReportResult,
@@ -219,6 +223,113 @@ function Usage({ project, stamp }: { project: string; stamp?: Date }) {
   );
 }
 
+/** A team's standup (team standup), with a button to post it to the team. */
+function StandupPanel({
+  projects,
+  onClose,
+  onPosted,
+}: {
+  projects: string[];
+  onClose: () => void;
+  onPosted: () => void;
+}) {
+  const [project, setProject] = useState(projects[0]!);
+  const [standup, setStandup] = useState<TeamStandupResult>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    getStandup(project).then(setStandup, (e: Error) => setError(e.message));
+  }, [project]);
+  return (
+    <div className="brief" role="dialog" aria-label="Standup">
+      <div className="row-actions">
+        <strong>Standup</strong>
+        {projects.length > 1 ? (
+          <select value={project} onChange={(e) => setProject(e.target.value)}>
+            {projects.map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        ) : null}
+        <button
+          type="button"
+          disabled={!standup || busy}
+          title="Post it in the channel for the lead, and tell the operator's webhooks the counts"
+          onClick={() => {
+            setBusy(true);
+            getStandup(project, true).then(
+              (r) => {
+                setStandup(r);
+                setBusy(false);
+                onPosted();
+              },
+              (e: Error) => {
+                setError(e.message);
+                setBusy(false);
+              },
+            );
+          }}
+        >
+          {standup?.posted !== undefined ? `Posted (#${standup.posted})` : 'Post to the team'}
+        </button>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      {error ? <p className="error">{error}</p> : null}
+      {standup ? <pre>{standup.standup.text}</pre> : <p className="meta">Loading…</p>}
+    </div>
+  );
+}
+
+/** A project's audit trail (team audit), newest first. */
+function AuditPanel({ project, stamp }: { project: string; stamp?: Date }) {
+  const [open, setOpen] = useState(false);
+  const [action, setAction] = useState('');
+  const [entries, setEntries] = useState<TeamAuditResult['entries']>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    if (!open) return;
+    getAudit(project, action || undefined, 100).then(
+      (r) => {
+        setEntries(r.entries);
+        setError(undefined);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, [open, project, action, stamp]);
+  return (
+    <details className="audit" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="meta">Audit trail</summary>
+      <label className="meta">
+        Show{' '}
+        <select value={action} onChange={(e) => setAction(e.target.value)}>
+          <option value="">everything</option>
+          <option value="task.post,task.state">task changes</option>
+          <option value="task.review">reviews</option>
+          <option value="run">runs and models</option>
+          <option value="budget">budget refusals</option>
+          <option value="paths.claim,paths.release">path claims</option>
+          <option value="config.apply">configuration</option>
+          <option value="notify,standup,sign-in">notices</option>
+        </select>
+      </label>
+      {error ? <p className="error">{error}</p> : null}
+      {entries && !entries.length ? <p className="meta">Nothing yet.</p> : null}
+      {entries?.length ? (
+        <ol className="audit-list">
+          {entries.map((e, i) => (
+            <li key={`${e.time}-${i}`}>
+              <span className="meta">{new Date(e.time).toLocaleString()}</span>{' '}
+              <span className="tier-pill">{e.action}</span> <strong>{displayName(e.actor)}</strong> {e.text}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </details>
+  );
+}
+
 function TeamConfigPanel({
   teams,
   participants,
@@ -290,6 +401,7 @@ function TeamConfigPanel({
             ))}
           </ul>
           <Usage project={t.project} {...(stamp ? { stamp } : {})} />
+          <AuditPanel project={t.project} {...(stamp ? { stamp } : {})} />
           {onEdit ? (
             <button type="button" className="link" onClick={() => onEdit(t)}>
               Team settings
@@ -414,7 +526,9 @@ function RunLine({ run }: { run: Run }) {
   );
 }
 
-function TaskCard({ task, run, onOpen }: { task: ExchangeTask; run?: Run; onOpen: () => void }) {
+type Claim = NonNullable<Room['claims']>[number];
+
+function TaskCard({ task, run, claim, onOpen }: { task: ExchangeTask; run?: Run; claim?: Claim; onOpen: () => void }) {
   const holder = task.owner ?? task.to;
   const percent = percentOf(task);
   return (
@@ -429,6 +543,11 @@ function TaskCard({ task, run, onOpen }: { task: ExchangeTask; run?: Run; onOpen
           </span>
         ) : null}
         {run ? <RunLine run={run} /> : null}
+        {claim ? (
+          <span className="claim meta" title={`Claimed by ${claim.identity}: no other agent changes these`}>
+            claims {claim.paths.join(', ')}
+          </span>
+        ) : null}
         <span className="card-foot">
           {holder ? (
             <>
@@ -647,6 +766,9 @@ function Board(props: {
                       key={t.id}
                       task={t}
                       run={props.room.runs?.find((r) => r.kind === 'task' && r.id === t.id && !r.ended)}
+                      {...(props.room.claims?.find((c) => c.task === t.id)
+                        ? { claim: props.room.claims.find((c) => c.task === t.id)! }
+                        : {})}
                       onOpen={() => props.onOpen(t.id)}
                     />
                   ))}
@@ -833,6 +955,18 @@ function TaskDrawer(props: {
       ) : null}
 
       <Progress task={task} run={props.room.runs?.find((r) => r.kind === 'task' && r.id === task.id)} />
+      {props.room.claims?.some((c) => c.task === task.id) ? (
+        <>
+          <h4>Claimed paths</h4>
+          {props.room.claims
+            .filter((c) => c.task === task.id)
+            .map((c) => (
+              <p key={c.identity} className="meta">
+                {displayName(c.identity)}, since {ago(c.time)}: <code>{c.paths.join(', ')}</code>
+              </p>
+            ))}
+        </>
+      ) : null}
       <ModelRuns runs={(props.room.routing ?? []).filter((r) => r.kind === 'task' && r.id === task.id)} />
       <h4>History</h4>
       <ol className="history">
@@ -1112,6 +1246,7 @@ export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?
   const [filter, setFilter] = useState<string>();
   const [updated, setUpdated] = useState<Date>();
   const [teams, setTeams] = useState<AppliedView[]>([]);
+  const [standupOpen, setStandupOpen] = useState(false);
 
   const load = useMemo(
     () => () =>
@@ -1163,11 +1298,23 @@ export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?
           ) : (
             `${live ? 'Live, updated' : 'Updated'} ${updated?.toLocaleTimeString()}`
           )}{' '}
+          {teams.length ? (
+            <button type="button" onClick={() => setStandupOpen(true)}>
+              Standup
+            </button>
+          ) : null}{' '}
           <button type="button" onClick={() => void load()}>
             Refresh
           </button>
         </span>
       </header>
+      {standupOpen ? (
+        <StandupPanel
+          projects={teams.map((t) => t.project)}
+          onClose={() => setStandupOpen(false)}
+          onPosted={() => void load()}
+        />
+      ) : null}
       <div className="room-grid">
         <Roster
           participants={room.participants}

@@ -92,6 +92,8 @@ export interface TeamRoom {
   routing?: RoutingEntry[];
   /** Agents running now, and runs that ended in the last hour (core/exchange/pulse.ts). */
   runs?: Run[];
+  /** Repository paths agents claimed for the tasks they work on (core/team/areas.ts). */
+  claims?: Array<{ identity: string; task: number; paths: string[]; time: string }>;
 }
 
 /** A channel in the list of team rooms. */
@@ -147,6 +149,7 @@ export interface RoomInput {
   keep?: number;
   /** What is running now (core/exchange/pulse.ts). */
   pulse?: Pulse;
+  claims?: TeamRoom['claims'];
   /** The time to judge heartbeats and check-ins against (tests). */
   now?: number;
 }
@@ -266,6 +269,7 @@ export function buildRoom(input: RoomInput): TeamRoom {
     earlier,
     files: input.files,
     ...(input.pulse && Object.keys(input.pulse.runs).length ? { runs: Object.values(input.pulse.runs) } : {}),
+    ...(input.claims?.length ? { claims: input.claims } : {}),
   };
 }
 

@@ -1424,3 +1424,21 @@ label.inline {
   text-align: right;
   white-space: nowrap;
 }
+
+.claim {
+  display: block;
+  font-size: 0.8em;
+  margin: 0.15rem 0;
+}
+.audit-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.3rem 0;
+  max-height: 20rem;
+  overflow: auto;
+  font-size: 0.85em;
+}
+.audit-list li {
+  padding: 0.2rem 0;
+  border-bottom: 1px solid var(--border, #333);
+}

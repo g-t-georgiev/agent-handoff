@@ -135,7 +135,7 @@ export function briefText(brief: Brief): string {
   );
   out.push(
     brief.write
-      ? `You may change files${brief.paths ? `, only under ${brief.paths.join(', ')}` : ''}; follow the rules below on how changes reach the project.`
+      ? `You may change files${brief.paths ? `, only under ${brief.paths.join(', ')}` : ''}; follow the rules below on how changes reach the project. Before changing files for a task, claim them with claim_paths: a claim that overlaps another agent's is refused, and finishing the task releases it.`
       : 'You do not change files: you read, answer and report.',
   );
   out.push('');

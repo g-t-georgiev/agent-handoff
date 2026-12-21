@@ -10,6 +10,8 @@ import {
   getSignIns,
   getTunnels,
   initHubPolicy,
+  testNotify,
+  type NotifyTestResult,
   runIdentity,
   saveRunnerConfig,
   type IdentityView,
@@ -163,6 +165,81 @@ function SignInRequests() {
  * Hub policy (hub.json): the operator's ceiling for every project. Shown here; the
  * operator edits the file, and only a starter can be written from the app.
  */
+/** The webhooks told when work needs the operator, with a test button (hub notify test). */
+function NotifyTargets({
+  targets,
+}: {
+  targets: Array<{ name?: string; url?: string; urlEnv?: string; format: string; events?: string[] }>;
+}) {
+  const [result, setResult] = useState<NotifyTestResult>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  // An address may hold a token: only its host is shown.
+  const where = (t: (typeof targets)[number]) => {
+    if (t.name) return t.name;
+    if (t.urlEnv) return `address in ${t.urlEnv}`;
+    try {
+      return new URL(t.url!).host;
+    } catch {
+      return 'invalid address';
+    }
+  };
+  return (
+    <>
+      <h4>Notifications</h4>
+      {targets.length ? (
+        <>
+          <ul className="policy-facts">
+            {targets.map((t, i) => (
+              <li key={i}>
+                {where(t)}{' '}
+                <span className="meta">
+                  ({t.format}; {t.events?.join(', ') ?? 'every event'})
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(undefined);
+              testNotify().then(
+                (r) => {
+                  setResult(r);
+                  setBusy(false);
+                },
+                (e: Error) => {
+                  setError(e.message);
+                  setBusy(false);
+                },
+              );
+            }}
+          >
+            Send test
+          </button>
+          {result ? (
+            <ul className="policy-facts">
+              {result.deliveries.map((d) => (
+                <li key={d.target} className={d.ok ? undefined : 'error'}>
+                  {d.ok ? 'Sent' : 'Not sent'} to {d.target}: {d.detail}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {error ? <p className="error">{error}</p> : null}
+        </>
+      ) : (
+        <p className="meta">
+          None yet. Add webhooks under <code>notify</code> in hub.json (Slack, Discord, ntfy or plain JSON) to hear when
+          a task needs input, a budget stops work, a sign-in waits, or a standup is posted.
+        </p>
+      )}
+    </>
+  );
+}
+
 function HubPolicySection() {
   const [state, setState] = useState<Awaited<ReturnType<typeof getHubPolicy>>>();
   const [error, setError] = useState<string>();
@@ -235,6 +312,7 @@ function HubPolicySection() {
                 </li>
                 <li>New identities start as: {p.defaultTrust}</li>
               </ul>
+              <NotifyTargets targets={p.notify} />
             </>
           ) : null}
           {!state.exists ? (

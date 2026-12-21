@@ -262,8 +262,11 @@ export function locked<T>(dir: string, run: () => Promise<T>): Promise<T> {
 
 export class Exchange {
   readonly root: string;
+  /** agent-handoff's data folder: the audit trail and hub policy live there. */
+  readonly dataDir: string;
   constructor(env: Environment, root = exchangeDir(env)) {
     this.root = path.resolve(root);
+    this.dataDir = env.dataDir;
   }
 
   /** The folder of a channel (checked; it may not exist yet). */

@@ -34,6 +34,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { redact } from '../redact.ts';
+import { audit, type AuditAction } from './audit.ts';
+import { taskOf } from '../team/notify.ts';
+
+const shortTitle = (title: string) => (title.length > 60 ? `${title.slice(0, 60)}...` : title);
 import { checkAgentName, EXCHANGE_LIMITS, Exchange, ExchangeError } from './exchange.ts';
 
 /** Task states, as in A2A. */
@@ -351,12 +355,44 @@ export class TaskBoard {
   }
 
   /** Posts a task. */
-  post(channel: string, actor: Actor, input: TaskInput): Promise<ExchangeTask> {
-    return this.exchange.withLock(channel, async () => {
+  async post(channel: string, actor: Actor, input: TaskInput): Promise<ExchangeTask> {
+    const task = await this.exchange.withLock(channel, async () => {
       const line = await this.taskLine(channel, actor, input);
       await this.append(channel, line);
       return this.get(channel, line.id);
     });
+    await this.record(
+      channel,
+      actor,
+      task,
+      'task.post',
+      `posted #${task.id} "${shortTitle(task.title)}"${task.to ? ` for ${task.to}` : ''}`,
+    );
+    return task;
+  }
+
+  /** Writes a change to the audit trail; a task that now needs input also tells the operator. */
+  private async record(channel: string, actor: Actor, task: ExchangeTask, action: AuditAction, text: string) {
+    const needsInput = task.state === 'input-required' && action !== 'task.post';
+    await audit(
+      this.exchange.dataDir,
+      {
+        actor: actor.name.slice(0, 100),
+        action,
+        channel,
+        kind: 'task',
+        id: task.id,
+        ...(task.project ? { project: task.project } : {}),
+        text,
+      },
+      needsInput
+        ? {
+            event: 'input-required',
+            task: taskOf(task),
+            text: `task #${task.id} "${shortTitle(task.title)}" needs input (channel ${channel})`,
+          }
+        : undefined,
+    );
   }
 
   /** Checks a task and gives it the next id (call inside the channel lock). */
@@ -430,7 +466,24 @@ export class TaskBoard {
    * Moves a task to a new state, optionally with a note and result files
    * (names of files in the channel; their latest version is pinned).
    */
-  update(
+  async update(
+    channel: string,
+    actor: Actor,
+    id: number,
+    input: { state: TaskState; note?: string; files?: string[]; retry?: Retry },
+  ): Promise<ExchangeTask> {
+    const task = await this.updateNow(channel, actor, id, input);
+    const what =
+      task.inReview !== undefined && input.state === 'completed'
+        ? `done, in review (#${task.inReview})`
+        : task.state !== input.state
+          ? `${input.state}, then ${task.state}${task.state === 'submitted' && task.to ? ` for ${task.to}` : ''}`
+          : task.state;
+    await this.record(channel, actor, task, 'task.state', `#${task.id} ${what}`);
+    return task;
+  }
+
+  private updateNow(
     channel: string,
     actor: Actor,
     id: number,
@@ -529,7 +582,24 @@ export class TaskBoard {
    * The reviewer's verdict on a task in review (give the task or its review subtask).
    * Approval completes the task; rejection needs a note and sends it back per `retry`.
    */
-  review(
+  async review(
+    channel: string,
+    actor: Actor,
+    id: number,
+    input: { approve: boolean; note?: string; retry?: Retry },
+  ): Promise<ExchangeTask> {
+    const task = await this.reviewNow(channel, actor, id, input);
+    await this.record(
+      channel,
+      actor,
+      task,
+      'task.review',
+      `#${task.id} ${input.approve ? 'approved' : `rejected, then ${task.state}${task.state === 'submitted' && task.to ? ` for ${task.to}` : ''}`}`,
+    );
+    return task;
+  }
+
+  private reviewNow(
     channel: string,
     actor: Actor,
     id: number,

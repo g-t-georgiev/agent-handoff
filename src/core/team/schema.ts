@@ -67,6 +67,35 @@ export const modelAliasSchema = z
   })
   .strict();
 
+/** What the operator can be told about (core/team/notify.ts). */
+export const NOTIFY_EVENTS = ['input-required', 'budget', 'sign-in', 'standup'] as const;
+export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
+
+export const notifyTargetSchema = z
+  .object({
+    name: key('target name').optional().describe('A name for the target, shown instead of its address'),
+    url: z
+      .string()
+      .url()
+      .refine((u) => u.startsWith('https://') || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(u), {
+        message: 'an https address (or http on localhost)',
+      })
+      .optional()
+      .describe('The webhook address; it may hold a token, so prefer urlEnv'),
+    urlEnv: z
+      .string()
+      .regex(/^[A-Z][A-Z0-9_]{0,63}$/, 'an environment variable name, such as SLACK_WEBHOOK_URL')
+      .optional()
+      .describe('The environment variable the webhook address is read from at send time'),
+    format: z
+      .enum(['json', 'slack', 'discord', 'ntfy'])
+      .default('json')
+      .describe('json: {text, event, project, channel, task}; slack: {text}; discord: {content}; ntfy: plain text'),
+    events: z.array(z.enum(NOTIFY_EVENTS)).optional().describe('Only these events; all when left out'),
+  })
+  .strict()
+  .refine((t) => Boolean(t.url) !== Boolean(t.urlEnv), { message: 'give url or urlEnv, one of them' });
+
 export const hubPolicySchema = z
   .object({
     $schema: z.string().optional(),
@@ -96,6 +125,11 @@ export const hubPolicySchema = z
       .enum(['remote', 'peer'])
       .default('remote')
       .describe('Trust for new identities; owner is never a default'),
+    notify: z
+      .array(notifyTargetSchema)
+      .max(10)
+      .default([])
+      .describe('Webhooks told when work needs the operator: a task id and title, never contents'),
   })
   .strict();
 
