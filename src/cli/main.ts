@@ -288,6 +288,10 @@ Commands:
   task progress <channel> <id>      Report where a task stands, shown on the board
       --step <n> --steps <n> --percent <n> --note <text>
   task comment <channel> <id> --text <text>   Comment on a task; @name tells that participant
+  brief                  Work waiting for web-chat members (kind "connector")
+      --notify             Also tell the people who run those chats (hub notification targets)
+  brief <project> <member>   The brief to paste into that member's chat: charter and task
+      --task <id>          That task (the oldest one waiting by default); --channel <name> if needed
   person invite <project> <member>  A one-time link for a person on the team (kind "person")
       --hours <n>          How long the link works (72)
       --url <address>      The hub's address, if hub serve has not recorded it
@@ -487,6 +491,8 @@ async function main(argv: string[]): Promise<number> {
         workers: { type: 'boolean', default: false },
         release: { type: 'boolean', default: false },
         hours: { type: 'string' },
+        task: { type: 'string' },
+        notify: { type: 'boolean', default: false },
         standup: { type: 'string' },
         post: { type: 'boolean', default: false },
         action: { type: 'string' },
@@ -911,6 +917,11 @@ async function main(argv: string[]): Promise<number> {
           throw new UsageError(
             'Usage: agent-handoff hub serve [--tailscale | --public-url <url>] [--workers] [--standup <HH:MM>] | hub policy | hub notify test',
           );
+        {
+          // Tell the people who run web chats when work waits for them (once a day per task).
+          const { chatNotices } = await import('./hub-standup.ts');
+          void chatNotices(env, (line) => process.stderr.write(`${line}\n`));
+        }
         if (values.standup) {
           // A standup for every team, posted daily at this UTC time.
           const at = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(values.standup);
@@ -1098,6 +1109,32 @@ async function main(argv: string[]): Promise<number> {
           if (result.jobs.length || values.json) print(result, formatRunner);
           await new Promise((resolve) => setTimeout(resolve, interval * 1000));
         }
+      }
+      case 'brief': {
+        const { briefCommand } = await import('./commands/brief.ts');
+        const result = await briefCommand(env, {
+          ...(rest[0] ? { project: rest[0] } : {}),
+          ...(rest[1] ? { member: rest[1] } : {}),
+          ...(values.task ? { task: values.task } : {}),
+          ...(values.channel ? { channel: values.channel } : {}),
+          ...(values.notify ? { notify: true } : {}),
+        });
+        if (values.json) print(result, () => '');
+        else if (result.action === 'brief') {
+          // The brief alone on stdout, ready to paste or pipe; the person's notes on stderr.
+          process.stdout.write(result.text);
+          for (const note of result.notes) process.stderr.write(`\n${note}`);
+          process.stderr.write('\n');
+        } else {
+          const lines = result.waiting.map(
+            (w) =>
+              `${w.member} (${w.project}): #${w.task.id} ${w.task.title} in ${w.channel}${w.task.tier ? ` · ${w.task.tier}` : ''}${w.task.review !== undefined ? ` · review of #${w.task.review}` : ''}`,
+          );
+          process.stdout.write(
+            `${lines.length ? lines.join('\n') : 'Nothing waits for a web chat.'}${result.told ? `\nTold someone about ${result.told.length} of them.` : ''}\n`,
+          );
+        }
+        return 0;
       }
       case 'team':
       case 'teams': {

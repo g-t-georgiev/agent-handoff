@@ -5,6 +5,7 @@ import {
   getRoom,
   getTeamsIn,
   invitePerson,
+  getWorkBrief,
   getBrief,
   type AppliedView,
   runTask,
@@ -59,6 +60,9 @@ const STATUS_LABEL: Record<Participant['status'], string> = {
   idle: 'Idle',
   offline: 'Offline: its runner stopped checking in',
 };
+
+/** A web chat works only when a person prompts it, so its waiting work waits for them. */
+const CHAT_WAITING = 'Waiting for you: open a task for its brief';
 
 const FINAL: readonly TaskState[] = ['completed', 'failed', 'canceled', 'rejected'];
 
@@ -509,6 +513,10 @@ function Roster(props: {
   stamp?: Date;
 }) {
   const members = membersOf(props.teams);
+  const statusLabel = (p: Participant) =>
+    p.status === 'waiting' && members.get(p.name.toLowerCase())?.kind === 'connector'
+      ? CHAT_WAITING
+      : STATUS_LABEL[p.status];
   return (
     <aside className="roster" aria-label="Participants">
       <h3>Participants</h3>
@@ -538,12 +546,14 @@ function Roster(props: {
                     ? `API worker (${members.get(p.name.toLowerCase())!.vendor ?? '?'}), run by the hub`
                     : members.get(p.name.toLowerCase())?.kind === 'person'
                       ? 'person on the team'
-                      : KIND_LABEL[p.kind]}
+                      : members.get(p.name.toLowerCase())?.kind === 'connector'
+                        ? KIND_LABEL.connector
+                        : KIND_LABEL[p.kind]}
                   {p.agent ? ` · ${p.agent}${p.write ? ', may edit' : ', read-only'}` : ''}
                   {p.trust ? ` · trusted ${p.trust}` : p.remote ? ' · remote' : ''}
                 </span>
               </span>
-              <span className={`dot ${p.status}`} title={STATUS_LABEL[p.status]} />
+              <span className={`dot ${p.status}`} title={statusLabel(p)} />
             </button>
             <div className="doing meta">
               {p.current ? (
@@ -551,7 +561,7 @@ function Roster(props: {
                   #{p.current.id} {p.current.title}
                 </button>
               ) : (
-                STATUS_LABEL[p.status]
+                statusLabel(p)
               )}
               {p.openTasks ? ` · ${p.openTasks} open` : ''}
               {p.unread ? ` · ${p.unread} unread` : ''}
@@ -856,11 +866,12 @@ function Board(props: {
 }
 
 /** A task's progress reports and what its agent is doing now. */
-function Progress({ task, run }: { task: ExchangeTask; run?: Run }) {
+function Progress({ task, run, chat }: { task: ExchangeTask; run?: Run; chat?: boolean }) {
   if (!task.progress?.length && !run) return null;
   return (
     <>
       <h4>Progress</h4>
+      {chat ? <p className="meta">Progress as reported by the agent: a web chat reports only what it posts.</p> : null}
       {run ? (
         <p className="meta">
           {displayName(run.identity)} ({run.agent}) <RunLine run={run} />
@@ -974,8 +985,84 @@ function Comments({ task, channel, onChanged }: { task: ExchangeTask; channel: s
   );
 }
 
+/** For a task waiting for a web chat: the model to pick and a button that copies the brief to paste. */
+/** For a task meant for nobody: the first web chat of its team with the task's skill (the hub checks tiers). */
+function offeredChat(task: ExchangeTask, channel: string, teams: AppliedView[]) {
+  if (!task.skill) return undefined;
+  for (const t of teams) {
+    const config = t.effective ?? t.config;
+    if (!config.channels.includes(channel) || (task.project && task.project !== t.project)) continue;
+    for (const [member, m] of Object.entries(config.members)) {
+      if (
+        m.kind === 'connector' &&
+        m.skills?.includes(task.skill) &&
+        m.identity.toLowerCase() !== task.reviewer?.toLowerCase()
+      ) {
+        return { member, role: m.role, project: t.project, kind: m.kind };
+      }
+    }
+  }
+  return undefined;
+}
+
+function ChatBrief({ task, channel, teams }: { task: ExchangeTask; channel: string; teams: AppliedView[] }) {
+  const member = task.to ? membersOf(teams).get(task.to.toLowerCase()) : offeredChat(task, channel, teams);
+  const [brief, setBrief] = useState<Awaited<ReturnType<typeof getWorkBrief>>>();
+  const [show, setShow] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string>();
+  const waiting = task.state === 'submitted' && !task.held?.length;
+  useEffect(() => {
+    setBrief(undefined);
+    setCopied(false);
+    if (!member || member.kind !== 'connector' || !waiting) return;
+    getWorkBrief(member.project, member.member, task.id, channel).then(setBrief, (e: Error) => setError(e.message));
+  }, [member?.project, member?.member, member?.kind, task.id, channel, waiting]);
+  if (!member || member.kind !== 'connector' || !waiting) return null;
+  const copy = () =>
+    navigator.clipboard.writeText(brief!.text).then(
+      () => setCopied(true),
+      () => {
+        setShow(true);
+        setError('The browser did not allow copying; select the brief below and copy it.');
+      },
+    );
+  return (
+    <>
+      <h4>For {member.member}&apos;s web chat</h4>
+      <p className="meta">
+        A web chat works only when someone prompts it. Open {member.member}&apos;s chat, pick the model below, and paste
+        the brief. With the agent-handoff connector it claims and finishes the task itself; without, return its answer
+        as the notes below say.
+      </p>
+      {brief ? (
+        <>
+          <ul className="policy-facts">
+            {brief.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+          <div className="row-actions">
+            <button type="button" className="primary" onClick={() => void copy()}>
+              {copied ? 'Copied' : 'Copy brief'}
+            </button>
+            <button type="button" className="link" onClick={() => setShow(!show)}>
+              {show ? 'Hide the brief' : 'Show the brief'}
+            </button>
+          </div>
+          {show ? <pre className="brief-text">{brief.text}</pre> : null}
+        </>
+      ) : error ? null : (
+        <p className="meta">Preparing the brief…</p>
+      )}
+      {error ? <p className="error">{error}</p> : null}
+    </>
+  );
+}
+
 function TaskDrawer(props: {
   room: Room;
+  teams: AppliedView[];
   task: ExchangeTask;
   onOpen: (id: number) => void;
   onClose: () => void;
@@ -1086,7 +1173,11 @@ function TaskDrawer(props: {
         </p>
       ) : null}
 
-      <Progress task={task} run={props.room.runs?.find((r) => r.kind === 'task' && r.id === task.id)} />
+      <Progress
+        task={task}
+        run={props.room.runs?.find((r) => r.kind === 'task' && r.id === task.id)}
+        chat={!!task.to && membersOf(props.teams).get(task.to.toLowerCase())?.kind === 'connector'}
+      />
       {props.room.claims?.some((c) => c.task === task.id) ? (
         <>
           <h4>Claimed paths</h4>
@@ -1129,6 +1220,7 @@ function TaskDrawer(props: {
         </>
       ) : null}
 
+      <ChatBrief task={task} channel={props.room.channel} teams={props.teams} />
       <Comments task={task} channel={props.room.channel} onChanged={props.onChanged} />
 
       {task.inReview !== undefined || (task.reviewOf !== undefined && open) ? (
@@ -1477,6 +1569,7 @@ export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?
       {open ? (
         <TaskDrawer
           room={room}
+          teams={teams}
           task={open}
           onOpen={setOpenId}
           onClose={() => setOpenId(undefined)}

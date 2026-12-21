@@ -57,6 +57,8 @@ const file = (dataDir: string) => path.join(dataDir, 'audit.jsonl');
 
 /** Notification options for tests; in use, process.env and fetch. */
 let notifyOptions: NotifyOptions = {};
+/** The options notices are sent with (tests set them). */
+export const currentNotifyOptions = () => notifyOptions;
 export const setNotifyOptions = (options: NotifyOptions) => {
   notifyOptions = options;
 };

@@ -68,7 +68,7 @@ export const modelAliasSchema = z
   .strict();
 
 /** What the operator can be told about (core/team/notify.ts). */
-export const NOTIFY_EVENTS = ['input-required', 'budget', 'sign-in', 'standup'] as const;
+export const NOTIFY_EVENTS = ['input-required', 'budget', 'sign-in', 'standup', 'brief'] as const;
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
 
 export const notifyTargetSchema = z
@@ -151,6 +151,13 @@ export const memberSchema = z
     paths: z.array(repoPath).max(50).optional().describe('Where it may change files; checked after each run'),
     write: z.boolean().default(false).describe('May change files (CLI members, for trusted work)'),
     mayPost: z.boolean().default(false).describe('People: may create tasks in the team app'),
+    notify: z
+      .array(key('target name'))
+      .max(5)
+      .optional()
+      .describe(
+        'Web chats: the hub notification targets told when work waits for it (all that take "brief" when left out)',
+      ),
     tiers: z.array(key('tier')).max(10).optional().describe('Tiers it may run; all of the project tiers when left out'),
     rules: z.array(rule).max(50).default([]),
     budget: z.object({ daily: dailyBudget.optional() }).strict().optional(),

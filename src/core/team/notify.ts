@@ -27,6 +27,8 @@ export interface Notice {
   task?: { id: number; title: string };
   /** Sent once per UTC day per key; default: event, channel and task. */
   key?: string;
+  /** Only the targets with these names (a web chat's member.notify). */
+  targets?: string[];
 }
 
 export interface Delivery {
@@ -117,7 +119,9 @@ export async function notifyOperator(
   options: NotifyOptions = {},
 ): Promise<Delivery[]> {
   const targets = (await targetsIn(dataDir)).filter(
-    (t) => options.force || !t.events || t.events.includes(notice.event),
+    (t) =>
+      (options.force || !t.events || t.events.includes(notice.event)) &&
+      (!notice.targets || (t.name !== undefined && notice.targets.includes(t.name))),
   );
   if (!targets.length) return [];
   const key = notice.key ?? `${notice.event} ${notice.channel ?? ''} ${notice.task ? notice.task.id : ''}`.trim();
