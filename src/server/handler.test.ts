@@ -143,6 +143,27 @@ describe('Meshy routes', () => {
   });
 });
 
+describe('events route', () => {
+  it('streams exchange events to local pages only', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-events-'));
+    try {
+      const local = createApiHandler(resolveEnvironment({ homeDir: home, platform: 'linux' }));
+      const blocked = await local(
+        new Request('http://localhost/api/events', { headers: { origin: 'https://attacker.example' } }),
+      );
+      expect(blocked!.status).toBe(403);
+      const abort = new AbortController();
+      const res = await local(new Request('http://localhost/api/events', { signal: abort.signal }));
+      expect(res!.headers.get('content-type')).toContain('text/event-stream');
+      const { value } = await res!.body!.getReader().read();
+      expect(new TextDecoder().decode(value)).toContain('event: ready');
+      abort.abort();
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('team room routes', () => {
   it('creates a room, chats, runs the board and manages identities through the same commands as the CLI', async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-rooms-'));

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useExchangeEvents } from './events.ts';
 import { getIdentities, getRunnerPreview, getTunnels, runIdentity, type IdentityView } from './api.ts';
 
 type Tunnels = Awaited<ReturnType<typeof getTunnels>>;
@@ -226,6 +227,10 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
     getTunnels().then(setTunnels, (e: Error) => setError(e.message));
   };
   useEffect(load, []);
+  // Identities changed elsewhere (the CLI, another tab): show them.
+  useExchangeEvents((event) => {
+    if (event.type === 'identities') load();
+  });
 
   const act = (input: Record<string, unknown>, done?: string) => {
     setBusy(true);

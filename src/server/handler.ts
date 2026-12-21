@@ -29,9 +29,12 @@
 //   POST /api/identity     body: IdentityInput, no keyFile          (identity ...)
 //   GET  /api/runner                 what the runner would wake: a preview, never applied here
 //   GET  /api/tunnels                which tunnel tools are installed (tunnel list)
+//   GET  /api/events                 exchange changes as Server-Sent Events (names only, never contents)
 //
 // Writes happen only when the body says `apply: true`; the UI always asks first.
 
+import { eventStreamResponse } from '../core/exchange/event-stream.ts';
+import { sharedWatcher } from '../core/exchange/watch.ts';
 import {
   agentsCommand,
   exportCommand,
@@ -134,6 +137,9 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
     try {
       const route = url.pathname.slice('/api/'.length);
       if (request.method === 'GET' && route === 'health') return json({ ok: true });
+      if (request.method === 'GET' && route === 'events') {
+        return eventStreamResponse(sharedWatcher(env), { signal: request.signal });
+      }
       if (request.method === 'GET' && route === 'agents') return json(await agentsCommand(env));
       if (request.method === 'GET' && route === 'projects') return json(await projectsCommand(env));
       if (request.method === 'GET' && route.startsWith('sessions/')) {

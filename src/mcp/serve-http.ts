@@ -1,8 +1,8 @@
-// Bun-only entry point for `agent-handoff mcp serve --http`.
+// Bun-only entry point for `agent-handoff mcp serve --http`, `tunnel` and `hub serve`.
 
 import { createHttpMcpHandler, type HttpServerOptions } from './http.ts';
 
-/** Starts the HTTP MCP server. Resolves to the handler's addresses. */
+/** Starts the HTTP MCP server. Resolves to the handler's addresses and a way to stop it. */
 export function startHttpMcpServer(options: HttpServerOptions) {
   const handler = createHttpMcpHandler(options);
   const server = Bun.serve({
@@ -10,7 +10,9 @@ export function startHttpMcpServer(options: HttpServerOptions) {
     port: options.port,
     // MCP requests are small; refuse anything large.
     maxRequestBodySize: 4 * 1024 * 1024,
+    // Event streams send a keep-alive every 20 s; allow that much quiet and some.
+    idleTimeout: 60,
     fetch: (request) => handler.handle(request),
   });
-  return { ...handler, port: server.port };
+  return { ...handler, port: server.port, stop: () => server.stop(true) };
 }

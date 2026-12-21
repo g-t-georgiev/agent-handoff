@@ -6,8 +6,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { resolveEnvironment, type Environment } from '../core/index.ts';
+import { Exchange } from '../core/exchange/exchange.ts';
 import { Identities } from '../core/exchange/identities.ts';
-import { createHttpMcpHandler, type HttpServerOptions } from './http.ts';
+import { ExchangeWatcher } from '../core/exchange/watch.ts';
+import { createHttpMcpHandler, MAX_EVENT_STREAMS, type HttpServerOptions } from './http.ts';
 import type { ApprovalRequest } from './oauth.ts';
 
 const PORT = 8765;
@@ -354,6 +356,75 @@ describe('mcp serve --http', () => {
     );
     expect(page.status).toBe(200);
     expect(approvals.at(-1)?.clientName).toBe('Claude');
+  });
+
+  it('answers /health without sign-in and without contents', async () => {
+    const res = await call(make(), `${LOCAL}/health`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, version: 'test' });
+    expect((await call(make(), `http://attacker.example:${PORT}/health`)).status).toBe(421);
+  });
+
+  it("streams events only after sign-in, narrowed to the caller's channels", async () => {
+    const watcher = new ExchangeWatcher(env, 60_000);
+    const h = make({ watcher });
+    expect((await call(h, `${LOCAL}/events`)).status).toBe(401);
+    expect((await call(h, `${LOCAL}/events`, { headers: { authorization: 'Bearer ahk_not-a-key' } })).status).toBe(401);
+
+    const ex = new Exchange(env);
+    await ex.ensureChannel('game');
+    await ex.ensureChannel('docs');
+    const { key } = await new Identities(env).add('Codex', { channels: ['game'], key: true });
+    const abort = new AbortController();
+    const res = await call(h, `${LOCAL}/events`, {
+      headers: { authorization: `Bearer ${key}` },
+      signal: abort.signal,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let seen = '';
+    const until = async (text: string) => {
+      while (!seen.includes(text)) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        seen += decoder.decode(value);
+      }
+    };
+    await until('event: ready');
+    await watcher.check(); // baseline
+    await ex.post('docs', 'user', 'private');
+    await ex.ensureChannel('other');
+    await ex.post('game', 'user', 'hello');
+    await watcher.check();
+    await until('"channel":"game"');
+    expect(seen).not.toContain('docs');
+    expect(seen).not.toContain('other');
+    expect(seen).not.toContain('hello');
+
+    // A rights change ends the stream; the key holder sees only that it ended.
+    await new Identities(env).add('Gemini', { channels: ['docs'] });
+    await watcher.check();
+    await until('never');
+    expect(seen).not.toContain('identities');
+    expect(watcher.listening).toBe(0);
+    abort.abort();
+  });
+
+  it('limits open event streams per client', async () => {
+    const watcher = new ExchangeWatcher(env, 60_000);
+    const token = 'y'.repeat(40);
+    const h = make({ watcher, staticToken: token });
+    const abort = new AbortController();
+    const open = () =>
+      call(h, `${LOCAL}/events`, { headers: { authorization: `Bearer ${token}` }, signal: abort.signal });
+    for (let i = 0; i < MAX_EVENT_STREAMS; i++) expect((await open()).status).toBe(200);
+    expect((await open()).status).toBe(429);
+    abort.abort();
+    expect(watcher.listening).toBe(0);
+    expect((await open()).status).toBe(200);
+    abort.abort();
   });
 
   it('refuses other hosts and origins, and limits the request rate', async () => {
