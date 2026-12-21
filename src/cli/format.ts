@@ -17,6 +17,8 @@ import type { SignInsResult } from './commands/sign-ins.ts';
 import type { WorkerConfig } from './commands/hub-runner.ts';
 import type { HubPolicyResult } from './commands/hub-policy.ts';
 import type { ConfigNote } from '../core/team/check.ts';
+import type { ConfigChange } from '../core/team/diff.ts';
+import type { TeamResult } from './commands/team.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
 import type {
@@ -500,6 +502,103 @@ export function formatSignIns(result: SignInsResult): string {
 export function formatNotes(notes: ConfigNote[]): string[] {
   const label = { error: 'Error', narrowed: 'Narrowed', warning: 'Warning' } as const;
   return notes.map((n) => `  ${label[n.level]}: ${n.path}: ${n.message}`);
+}
+
+const shortValue = (value: unknown) => {
+  const text = JSON.stringify(value);
+  return text.length > 70 ? `${text.slice(0, 67)}...` : text;
+};
+
+/** Formats configuration changes. */
+export function formatChanges(changes: ConfigChange[]): string[] {
+  if (!changes.length) return ['  No changes.'];
+  return changes.map((c) =>
+    c.change === 'added'
+      ? `  + ${c.path}: ${shortValue(c.to)}`
+      : c.change === 'removed'
+        ? `  - ${c.path}`
+        : `  ~ ${c.path}: ${shortValue(c.from)} -> ${shortValue(c.to)}`,
+  );
+}
+
+/** Formats `agent-handoff team ...`. */
+export function formatTeam(result: TeamResult): string {
+  const lines: string[] = [];
+  switch (result.action) {
+    case 'check':
+      lines.push(
+        result.ok
+          ? `${result.file} is valid for this hub${result.notes.length ? ', with notes:' : '.'}`
+          : `${result.file} cannot be applied:`,
+      );
+      lines.push(...formatNotes(result.notes));
+      break;
+    case 'apply':
+      if (!result.ok) {
+        lines.push(`${result.file} cannot be applied:`, ...formatNotes(result.notes));
+        break;
+      }
+      if (result.unchanged) {
+        lines.push(`${result.project} is at this file already (version ${result.current}).`);
+        break;
+      }
+      lines.push(
+        result.applied
+          ? `Applied ${result.project} as version ${result.version}.`
+          : `Applying would make ${result.project} version ${(result.current ?? 0) + 1}${result.current ? ` (now ${result.current})` : ''}:`,
+      );
+      lines.push(...formatChanges(result.changes));
+      if (result.files.length)
+        lines.push(`  Rules files: ${result.files.map((f) => `${f.name} (${f.chars} chars)`).join(', ')}`);
+      if (result.notes.length) lines.push('  Notes:', ...formatNotes(result.notes).map((l) => `  ${l}`));
+      if (!result.applied) lines.push('', 'Run again with --apply to store it.');
+      break;
+    case 'show':
+      if (result.teams) {
+        if (!result.teams.length)
+          lines.push(
+            'No team configurations applied on this hub yet. Apply one with: agent-handoff team apply <file> --apply',
+          );
+        for (const t of result.teams) {
+          lines.push(
+            `${t.project}  version ${t.version}, applied ${t.appliedAt.slice(0, 16).replace('T', ' ')}, ${t.members} members, channels ${t.channels.join(', ')}`,
+          );
+        }
+        break;
+      }
+      if (result.team) {
+        const t = result.team;
+        lines.push(
+          `${t.project}: version ${t.version}, applied ${t.appliedAt.slice(0, 16).replace('T', ' ')}${t.source ? ` from ${t.source}` : ''}`,
+        );
+        lines.push(`  Channels: ${t.config.channels.join(', ')}${t.config.lead ? `; lead ${t.config.lead}` : ''}`);
+        lines.push('  Members:');
+        // As the hub runs it today: narrowed by hub policy (write off for connectors, and so on).
+        for (const [name, m] of Object.entries((result.effective ?? t.config).members)) {
+          lines.push(
+            `    ${name} as ${m.identity}: ${m.role}, ${m.kind}${m.write ? ', may write' : ''}${m.tiers ? `, tiers ${m.tiers.join('/')}` : ''}${m.skills.length ? `, skills ${m.skills.join(', ')}` : ''}`,
+          );
+        }
+        if (t.files.length) lines.push(`  Rules files: ${t.files.map((f) => f.name).join(', ')}`);
+        if (result.notes?.length)
+          lines.push(
+            `  Against today's hub policy${result.ok ? '' : ' (it would not apply now)'}:`,
+            ...formatNotes(result.notes).map((l) => `  ${l}`),
+          );
+        if (result.history && result.history.length > 1)
+          lines.push(`  Versions: ${result.history.map((h) => h.version).join(', ')}`);
+      }
+      break;
+    case 'diff':
+      lines.push(
+        result.current
+          ? `Changes to ${result.project} version ${result.current}:`
+          : `${result.project} has no applied configuration; everything is new:`,
+      );
+      lines.push(...formatChanges(result.changes));
+      break;
+  }
+  return lines.join('\n');
 }
 
 /** Formats `agent-handoff hub policy`. */

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useExchangeEvents, usePolling } from './events.ts';
 import {
   getRoom,
+  getTeamsIn,
+  type AppliedView,
   runTask,
   sendMessage,
   type ExchangeMessage,
@@ -95,15 +97,86 @@ function trustOf(message: ExchangeMessage, participants: Participant[]): { label
   return { label: 'local', className: 'trust' };
 }
 
+/** Member name and role by identity, from the teams configured for this room. */
+type MemberOf = Map<string, { member: string; role: string; project: string }>;
+
+function membersOf(teams: AppliedView[]): MemberOf {
+  const out: MemberOf = new Map();
+  for (const t of teams) {
+    for (const [member, m] of Object.entries((t.effective ?? t.config).members)) {
+      out.set(m.identity.toLowerCase(), { member, role: m.role, project: t.project });
+    }
+  }
+  return out;
+}
+
+/**
+ * The team configurations applied for this room (team show --channel): who is on
+ * the team as which member, with what role and tiers. Changed only by the hub's
+ * operator with team apply.
+ */
+function TeamConfigPanel({ teams, participants }: { teams: AppliedView[]; participants: Participant[] }) {
+  if (!teams.length) {
+    return (
+      <details className="team-config">
+        <summary className="meta">No team configuration</summary>
+        <p className="meta">
+          Roles, rules, tiers and budgets come from the project&apos;s <code>.agent-handoff/team.json</code>, applied on
+          the hub with <code>agent-handoff team apply &lt;file&gt; --apply</code>.
+        </p>
+      </details>
+    );
+  }
+  const present = new Set(participants.map((p) => p.name.toLowerCase()));
+  return (
+    <>
+      {teams.map((t) => (
+        <details key={t.project} className="team-config" open>
+          <summary>
+            <strong>{t.project}</strong>{' '}
+            <span className="meta">
+              version {t.version}, applied {ago(t.appliedAt)}
+            </span>
+          </summary>
+          <ul>
+            {Object.entries((t.effective ?? t.config).members).map(([name, m]) => (
+              <li key={name}>
+                <span className="name">{name}</span>{' '}
+                <span className="meta">
+                  as {m.identity} · {m.role}
+                  {m.kind !== 'cli' ? ` · ${m.kind}` : ''}
+                  {m.write ? ' · may write' : ''}
+                  {m.tiers ? ` · ${m.tiers.join('/')}` : ''}
+                  {t.config.lead === name ? ' · lead' : ''}
+                  {present.has(m.identity.toLowerCase()) ? '' : ' · not here yet'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {t.config.rules.all.length || t.files.length ? (
+            <p className="meta">
+              {t.config.rules.all.length} rule(s)
+              {t.files.length ? `, plus ${t.files.map((f) => f.name).join(', ')}` : ''}
+            </p>
+          ) : null}
+        </details>
+      ))}
+    </>
+  );
+}
+
 function Roster(props: {
   participants: Participant[];
+  teams: AppliedView[];
   filter?: string;
   onFilter: (name?: string) => void;
   onOpenTask: (id: number) => void;
 }) {
+  const members = membersOf(props.teams);
   return (
     <aside className="roster" aria-label="Participants">
       <h3>Participants</h3>
+      <TeamConfigPanel teams={props.teams} participants={props.participants} />
       <ul>
         {props.participants.map((p) => (
           <li key={p.name} className={sameName(props.filter, p.name) ? 'selected' : undefined}>
@@ -117,6 +190,9 @@ function Roster(props: {
               <span className="who-text">
                 <span className="name">{displayName(p.name)}</span>
                 <span className="meta">
+                  {members.get(p.name.toLowerCase())
+                    ? `${members.get(p.name.toLowerCase())!.member} (${members.get(p.name.toLowerCase())!.role}) · `
+                    : ''}
                   {KIND_LABEL[p.kind]}
                   {p.agent ? ` · ${p.agent}${p.write ? ', may edit' : ', read-only'}` : ''}
                   {p.trust ? ` · trusted ${p.trust}` : p.remote ? ' · remote' : ''}
@@ -581,17 +657,22 @@ export function TeamRoom({ channel }: { channel: string }) {
   const [openId, setOpenId] = useState<number>();
   const [filter, setFilter] = useState<string>();
   const [updated, setUpdated] = useState<Date>();
+  const [teams, setTeams] = useState<AppliedView[]>([]);
 
   const load = useMemo(
     () => () =>
-      getRoom(channel).then(
-        (r) => {
-          setRoom(r);
-          setError(undefined);
-          setUpdated(new Date());
-        },
-        (e: Error) => setError(e.message),
-      ),
+      Promise.all([
+        getRoom(channel).then(
+          (r) => {
+            setRoom(r);
+            setError(undefined);
+            setUpdated(new Date());
+          },
+          (e: Error) => setError(e.message),
+        ),
+        // A configuration problem never hides the room.
+        getTeamsIn(channel).then(setTeams, () => setTeams([])),
+      ]),
     [channel],
   );
 
@@ -634,7 +715,13 @@ export function TeamRoom({ channel }: { channel: string }) {
         </span>
       </header>
       <div className="room-grid">
-        <Roster participants={room.participants} filter={filter} onFilter={setFilter} onOpenTask={setOpenId} />
+        <Roster
+          participants={room.participants}
+          teams={teams}
+          filter={filter}
+          onFilter={setFilter}
+          onOpenTask={setOpenId}
+        />
         <Board room={room} filter={filter} onOpen={setOpenId} onChanged={() => void load()} />
         <Chat room={room} onSent={() => void load()} />
       </div>

@@ -80,6 +80,7 @@ import {
   formatRunner,
   formatRunnerConfig,
   formatHubPolicy,
+  formatTeam,
   formatRoom,
 } from './format.ts';
 import { inboxCommand, sendCommand, shareCommand } from './commands/exchange.ts';
@@ -235,6 +236,13 @@ Commands:
   room [channel]         The team rooms (one per channel), or one room: participants, board, latest messages
       --keep <n>           How many of the latest messages to include (default 300)
   room create <name>     A new, empty team room
+  team check <file>      Check a project team configuration (.agent-handoff/team.json) against this hub:
+                         errors, what hub policy narrows, warnings
+  team apply <file>      What applying it would change; with --apply, store it as the project's active
+                         configuration (a new version). --repo <dir>: where its rules files are read
+  team show [project]    Applied configurations, or one checked against today's policy, with its history
+      --channel <name>     Only the teams working in this channel
+  team diff <project> <file>  What applying the file would change
   task list <channel>    The channel's task board (states as in A2A: submitted, working,
                          input-required, completed, failed, canceled, rejected)
       --state <state>      Only tasks in that state
@@ -397,6 +405,7 @@ async function main(argv: string[]): Promise<number> {
         'public-url': { type: 'string' },
         listen: { type: 'string' },
         hub: { type: 'string' },
+        repo: { type: 'string' },
         tailscale: { type: 'boolean', default: false },
         via: { type: 'string' },
         channel: { type: 'string' },
@@ -974,6 +983,24 @@ async function main(argv: string[]): Promise<number> {
           if (result.jobs.length || values.json) print(result, formatRunner);
           await new Promise((resolve) => setTimeout(resolve, interval * 1000));
         }
+      }
+      case 'team':
+      case 'teams': {
+        const { teamCommand } = await import('./commands/team.ts');
+        const action = rest[0];
+        const result = await teamCommand(env, {
+          ...(action ? { action } : {}),
+          ...(action === 'check' || action === 'apply' ? (rest[1] ? { file: rest[1] } : {}) : {}),
+          ...(action === 'show' && rest[1] ? { project: rest[1] } : {}),
+          ...(action === 'diff'
+            ? { ...(rest[1] ? { project: rest[1] } : {}), ...(rest[2] ? { file: rest[2] } : {}) }
+            : {}),
+          ...(values.apply ? { apply: true } : {}),
+          ...(values.repo ? { repo: values.repo } : {}),
+          ...(values.channel ? { channel: values.channel } : {}),
+        });
+        print(result, formatTeam);
+        return 'ok' in result && result.ok === false ? 1 : 0;
       }
       case 'room':
       case 'rooms': {
