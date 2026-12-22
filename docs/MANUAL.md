@@ -238,6 +238,7 @@ The hub must be reachable from their browser, so this needs `hub serve` on an al
 ### 6.10 Let an outside agent take tasks (A2A)
 
 1. Add it as a member of kind `a2a` with `"agent"` (its agent card address) and, if it needs a token, `"keyEnv"` naming the environment variable on the hub that holds it. Apply the configuration.
+   Agents that speak A2A 1.0 or 0.3 over JSON-RPC work.
 2. Run `agent-handoff a2a` to preview, then `agent-handoff a2a --apply --watch` (or `hub serve --workers`).
 3. Tasks for it go out, its questions appear on the card (answer with a comment), and its results land in review. Messages addressed to it in the chat are answered under its name.
 

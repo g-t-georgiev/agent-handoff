@@ -31,7 +31,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { Environment } from '../core/index.ts';
-import { eventStreamResponse } from '../core/exchange/event-stream.ts';
+import { eventStreamResponse, jsonStreamResponse } from '../core/exchange/event-stream.ts';
 import { ALL_CHANNELS, Identities, KEY_PREFIX, mayUse, type Caller } from '../core/exchange/identities.ts';
 import { sharedWatcher, type ExchangeEvent, type ExchangeWatcher } from '../core/exchange/watch.ts';
 import { OAuthServer, type ApprovalRequest } from './oauth.ts';
@@ -39,7 +39,8 @@ import { audit } from '../core/exchange/audit.ts';
 import { createHandoffMcpServer } from './server.ts';
 import { createExtensionRoutes } from './extension-http.ts';
 import { createPeopleRoutes } from './people-http.ts';
-import { agentCard, createA2A } from './a2a.ts';
+import { VERSION_HEADER } from '../core/team/a2a-v1.ts';
+import { agentCard, createA2A, isStreaming, type A2AAnswer } from './a2a.ts';
 import { Exchange } from '../core/exchange/exchange.ts';
 import { loadTeams } from '../core/team/brief.ts';
 import { OperatorKeys } from '../core/team/operator.ts';
@@ -106,6 +107,9 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
 /** Open /events streams allowed per client at once. */
 export const MAX_EVENT_STREAMS = 4;
+
+/** A2A tasks one client may follow as a stream at once. */
+export const MAX_TASK_STREAMS = 20;
 
 /**
  * What a caller may see of an exchange event: only its channels; identity changes only with every
@@ -222,7 +226,19 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
       .catch(() => {});
   }
   const streams = new Map<string, number>();
+  /** Counts an open stream; the returned function gives it back, undefined means too many are open. */
+  const openStream = (id: string, max: number): (() => void) | undefined => {
+    const open = streams.get(id) ?? 0;
+    if (open >= max) return undefined;
+    streams.set(id, open + 1);
+    return () => {
+      const left = (streams.get(id) ?? 1) - 1;
+      if (left > 0) streams.set(id, left);
+      else streams.delete(id);
+    };
+  };
   const a2a = createA2A({
+    watcher,
     exchange: new Exchange(options.env),
     teams: () =>
       loadTeams(options.env).then(
@@ -339,19 +355,14 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
             clientId = id;
             const wait = mcpLimit.take(id);
             if (wait) return plain(429, 'Too many requests.', { 'retry-after': String(wait) });
-            const open = streams.get(id) ?? 0;
-            if (open >= MAX_EVENT_STREAMS) return plain(429, 'Too many open event streams.');
-            streams.set(id, open + 1);
+            const onClose = openStream(id, MAX_EVENT_STREAMS);
+            if (!onClose) return plain(429, 'Too many open event streams.');
             return eventStreamResponse(watcher, {
               signal: request.signal,
               select: (event) => eventFor(who.caller, event),
               // Rights may have changed: end the stream so the client signs in again and gets the new ones.
               endOn: (event) => event.type === 'identities',
-              onClose: () => {
-                const left = (streams.get(id) ?? 1) - 1;
-                if (left > 0) streams.set(id, left);
-                else streams.delete(id);
-              },
+              onClose,
             });
           }
 
@@ -377,11 +388,26 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
             } catch {
               body = undefined;
             }
-            const answered =
+            const gone = new AbortController();
+            // Taken before the call, so a refused stream never leaves a task behind.
+            const slot = isStreaming(body) ? openStream(`a2a:${who.clientId}`, MAX_TASK_STREAMS) : () => {};
+            if (!slot) return plain(429, 'Too many open task streams.');
+            const answered: A2AAnswer =
               body === undefined
                 ? { reply: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Body must be JSON.' } } }
-                : await a2a(who.caller, body);
+                : await a2a(who.caller, body, {
+                    version: request.headers.get(VERSION_HEADER) ?? url.searchParams.get(VERSION_HEADER),
+                    signal: AbortSignal.any([request.signal, gone.signal]),
+                    caller: async () => (await authenticate(request))?.caller,
+                  });
             tool = answered.method ? `a2a:${answered.method}` : 'a2a';
+            if (answered.events) {
+              return jsonStreamResponse(answered.events, () => {
+                gone.abort();
+                slot();
+              });
+            }
+            slot();
             return new Response(JSON.stringify(answered.reply), {
               headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
             });

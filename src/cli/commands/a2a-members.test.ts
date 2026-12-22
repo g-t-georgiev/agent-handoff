@@ -115,6 +115,67 @@ const run = (agent: ReturnType<typeof fakeAgent>, env_ = environment) =>
   a2aMembersCommand(env, { apply: true }, { environment: env_, fetch: agent.fetch });
 
 describe('outside agents over A2A', () => {
+  it('speaks A2A 1.0 with an agent that offers it, and takes an answer given on the board', async () => {
+    const calls: Array<{ version: string | null; method: string; params: any }> = [];
+    const states = ['TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_WORKING', 'TASK_STATE_COMPLETED'];
+    const fetch = async (url: string, init: RequestInit) => {
+      if (url.endsWith('/.well-known/agent-card.json')) {
+        const at = (protocolBinding: string, protocolVersion: string) => ({
+          url: 'https://partner.example/v1',
+          protocolBinding,
+          protocolVersion,
+          tenant: 'studio',
+        });
+        return Response.json({ name: 'New Bot', supportedInterfaces: [at('GRPC', '1.0'), at('JSONRPC', '1.0')] });
+      }
+      const body = JSON.parse(init.body as string);
+      calls.push({ version: new Headers(init.headers).get('A2A-Version'), method: body.method, params: body.params });
+      const state = states.shift()!;
+      const task = {
+        id: 'r1',
+        contextId: 'c1',
+        status: { state, message: { messageId: 'n', role: 'ROLE_AGENT', parts: [{ text: `now ${state}` }] } },
+        ...(state === 'TASK_STATE_COMPLETED'
+          ? {
+              artifacts: [
+                { artifactId: 'a', parts: [{ text: 'Four races.' }] },
+                { artifactId: 'b', parts: [{ raw: 'YSxiCg==', filename: 'races.csv', mediaType: 'text/csv' }] },
+              ],
+            }
+          : {}),
+      };
+      return Response.json({ jsonrpc: '2.0', id: body.id, result: body.method === 'SendMessage' ? { task } : task });
+    };
+    const go = () => a2aMembersCommand(env, { apply: true }, { environment, fetch });
+    await board().post('kart', { name: 'user', admin: true }, { title: 'Plan the season', to: 'partner' });
+    await go();
+    expect(calls[0]).toMatchObject({
+      version: '1.0',
+      method: 'SendMessage',
+      params: {
+        tenant: 'studio',
+        message: { role: 'ROLE_USER', parts: [{ text: expect.stringContaining('Plan the season') }] },
+        configuration: { returnImmediately: true },
+      },
+    });
+    expect((await board().get('kart', 1)).state).toBe('input-required');
+    // Answer in the app: back on the board with a note. The outside task goes on, it is not started again.
+    await board().update('kart', { name: 'user', admin: true }, 1, { state: 'submitted', note: 'Four of them.' });
+    await go();
+    expect(calls[1]).toMatchObject({
+      method: 'SendMessage',
+      params: { message: { taskId: 'r1', contextId: 'c1', parts: [{ text: 'user: Four of them.' }] } },
+    });
+    await go();
+    expect(calls[2]).toMatchObject({ method: 'GetTask', params: { id: 'r1', tenant: 'studio' } });
+    expect(calls).toHaveLength(3);
+    const done = await board().get('kart', 1);
+    expect([done.state, done.files.map((f) => f.name)]).toEqual([
+      'completed',
+      ['task-1-result.md', 'task-1-races.csv'],
+    ]);
+  });
+
   it('needs its token before any work goes out, and says so without the value', async () => {
     await board().post('kart', { name: 'user', admin: true }, { title: 'Plan the season', to: 'partner' });
     const preview = await a2aMembersCommand(env, {}, { environment: {} });

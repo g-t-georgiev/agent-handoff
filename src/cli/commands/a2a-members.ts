@@ -487,7 +487,18 @@ export async function a2aMembersCommand(
         continue;
       }
       const task = await board.get(link.channel, link.id).catch(() => undefined);
-      if (!task || FINAL_BOARD.includes(task.state) || !same(task.owner, link.identity)) {
+      const answers =
+        task && link.state === 'input-required'
+          ? [
+              ...(task.comments ?? []).map((c) => ({ by: c.by, time: c.time, text: c.text })),
+              ...task.history.map((e) => ({ by: e.by, time: e.time, text: e.note ?? '' })),
+            ]
+              .filter((a) => a.text && !same(a.by, link.identity) && (!link.asked || a.time > link.asked))
+              .sort((a, b) => (a.time < b.time ? -1 : 1))
+          : [];
+      // Answered with a decision (Answer in the app, a coordinator's answer_task): the outside task goes on.
+      const back = task?.state === 'submitted' && answers.length > 0 && (!task.to || same(task.to, link.identity));
+      if (!task || FINAL_BOARD.includes(task.state) || (!back && !same(task.owner, link.identity))) {
         // Canceled, reassigned or reopened on the board: the outside task stops too.
         if (!A2A_FINAL.includes(link.state)) {
           await a2aCall(agent, 'tasks/cancel', { id: link.remote }, fetchFn, token).catch(() => undefined);
@@ -500,10 +511,7 @@ export async function a2aMembersCommand(
         );
         continue;
       }
-      if (task.state === 'input-required' && link.state === 'input-required') {
-        const answers = (task.comments ?? []).filter(
-          (c) => !same(c.by, link.identity) && (!link.asked || c.time > link.asked),
-        );
+      if (back || (task.state === 'input-required' && link.state === 'input-required')) {
         if (!answers.length) {
           record('input-required');
           continue;

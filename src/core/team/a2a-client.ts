@@ -1,5 +1,6 @@
 // The hub as an A2A client (docs/TEAM_ORCHESTRATION.md, 8d): it reaches outside agents
-// that are team members of kind "a2a".
+// that are team members of kind "a2a". It speaks A2A 1.0 and 0.3, whichever the agent's
+// card offers first; callers use 0.3's method names and shapes (a2a-v1.ts translates).
 //
 // An agent is named by its card's address, or by the base address it serves the card
 // under (/.well-known/agent-card.json). The card's JSON-RPC address must be on the same
@@ -7,6 +8,20 @@
 // another host. Nothing else an agent returns is ever fetched.
 
 import { randomUUID } from 'node:crypto';
+import {
+  knownVersion,
+  messageFromV1,
+  messageToV1,
+  taskFromV1,
+  V1_METHODS,
+  VERSION_HEADER,
+  type A2AMessage,
+  type A2APart,
+  type A2ATask,
+  type A2AVersion,
+} from './a2a-v1.ts';
+
+export type { A2AMessage, A2APart, A2ATask } from './a2a-v1.ts';
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -25,37 +40,15 @@ export class A2AClientError extends Error {
   }
 }
 
-/** A part of a message or artifact, as A2A sends it. */
-export interface A2APart {
-  kind: string;
-  text?: string;
-  file?: { name?: string; mimeType?: string; bytes?: string; uri?: string };
-  data?: unknown;
-}
-
-export interface A2AMessage {
-  kind: 'message';
-  role: string;
-  messageId: string;
-  parts: A2APart[];
-  taskId?: string;
-  contextId?: string;
-}
-
-export interface A2ATask {
-  kind: 'task';
-  id: string;
-  contextId?: string;
-  status: { state: string; message?: A2AMessage; timestamp?: string };
-  artifacts?: Array<{ artifactId?: string; name?: string; parts: A2APart[] }>;
-}
-
 export interface A2AAgent {
   /** The card's address. */
   card: string;
   /** Where JSON-RPC goes. */
   endpoint: string;
   name: string;
+  version: A2AVersion;
+  /** Goes with every request, when the card names one. */
+  tenant?: string;
 }
 
 const isLocal = (url: URL) => LOCAL.has(url.hostname);
@@ -87,6 +80,23 @@ const headers = (token?: string): Record<string, string> => ({
   ...(token ? { authorization: `Bearer ${token}` } : {}),
 });
 
+/** The first address on a 1.0 card the hub can talk to; undefined when the card is a 0.3 one. */
+function interfaceOf(value: unknown, card: string): { url: string; version: A2AVersion; tenant?: string } | undefined {
+  if (!Array.isArray(value) || !value.length) return undefined;
+  const all = value.map(
+    (i) => (i ?? {}) as { url?: unknown; protocolBinding?: unknown; protocolVersion?: unknown; tenant?: unknown },
+  );
+  for (const i of all) {
+    const version = typeof i.protocolVersion === 'string' ? knownVersion(i.protocolVersion) : undefined;
+    if (version && typeof i.url === 'string' && String(i.protocolBinding).toUpperCase() === 'JSONRPC')
+      return { url: i.url, version, ...(typeof i.tenant === 'string' && i.tenant ? { tenant: i.tenant } : {}) };
+  }
+  const offers = all.map((i) => `${String(i.protocolBinding)} ${String(i.protocolVersion)}`).join(', ');
+  throw new A2AClientError(
+    `The agent at ${card} offers ${offers.slice(0, 200)}; the hub speaks A2A 1.0 and 0.3 over JSON-RPC.`,
+  );
+}
+
 /** Reads an agent's card and checks where its JSON-RPC address points. */
 export async function resolveAgent(agent: string, fetchFn: Fetch, token?: string): Promise<A2AAgent> {
   const card = cardAddress(agent);
@@ -101,11 +111,18 @@ export async function resolveAgent(agent: string, fetchFn: Fetch, token?: string
     throw new A2AClientError(`Could not read the agent card at ${card}: ${(error as Error).message}`);
   }
   if (!response.ok) throw new A2AClientError(`The agent card at ${card} answered ${response.status}.`);
-  const body = (await readJson(response)) as { url?: unknown; name?: unknown; preferredTransport?: unknown };
-  if (typeof body.url !== 'string') throw new A2AClientError(`The agent card at ${card} gives no url.`);
+  const body = (await readJson(response)) as {
+    url?: unknown;
+    name?: unknown;
+    preferredTransport?: unknown;
+    supportedInterfaces?: unknown;
+  };
+  const offered = interfaceOf(body.supportedInterfaces, card);
+  const address = offered?.url ?? body.url;
+  if (typeof address !== 'string') throw new A2AClientError(`The agent card at ${card} gives no url.`);
   let endpoint: URL;
   try {
-    endpoint = new URL(body.url, card);
+    endpoint = new URL(address, card);
   } catch {
     throw new A2AClientError(`The agent card at ${card} gives a url that is not an address.`);
   }
@@ -117,30 +134,60 @@ export async function resolveAgent(agent: string, fetchFn: Fetch, token?: string
       `The agent card at ${card} points to ${endpoint.origin}; the hub only calls the card's own origin. If that is the agent's right address, use it for the member's "agent".`,
     );
   }
-  if (typeof body.preferredTransport === 'string' && body.preferredTransport.toUpperCase() !== 'JSONRPC') {
+  if (!offered && typeof body.preferredTransport === 'string' && body.preferredTransport.toUpperCase() !== 'JSONRPC') {
     throw new A2AClientError(`The agent at ${card} prefers ${body.preferredTransport}; the hub speaks JSON-RPC only.`);
   }
   return {
     card,
     endpoint: endpoint.href,
     name: typeof body.name === 'string' ? body.name.slice(0, 80) : endpoint.host,
+    version: offered?.version ?? '0.3',
+    ...(offered?.tenant ? { tenant: offered.tenant } : {}),
   };
 }
 
-/** One JSON-RPC call. Returns the result, or throws the agent's error. */
+/** A request's parameters as A2A 1.0 has them. */
+function paramsToV1(agent: A2AAgent, params: Record<string, unknown>): Record<string, unknown> {
+  const { message, configuration, ...rest } = params;
+  const { blocking, ...config } = (configuration ?? {}) as Record<string, unknown>;
+  return {
+    ...rest,
+    ...(message ? { message: messageToV1(message as A2AMessage) } : {}),
+    // 1.0 waits for the task to finish unless told not to.
+    ...(configuration ? { configuration: { ...config, returnImmediately: blocking === false } } : {}),
+    ...(agent.tenant ? { tenant: agent.tenant } : {}),
+  };
+}
+
+/** A 1.0 result in 0.3's shape: SendMessage wraps it, GetTask and CancelTask return the task itself. */
+function resultFromV1(value: unknown): unknown {
+  const wrapped = value as { task?: unknown; message?: unknown } | null;
+  if (wrapped && typeof wrapped === 'object' && wrapped.message) return messageFromV1(wrapped.message);
+  return taskFromV1(wrapped && typeof wrapped === 'object' && wrapped.task ? wrapped.task : value);
+}
+
+/** One JSON-RPC call, by its 0.3 name. Returns the result, or throws the agent's error. */
 export async function a2aCall(
   agent: A2AAgent,
-  method: string,
-  params: unknown,
+  method: 'message/send' | 'tasks/get' | 'tasks/cancel',
+  params: Record<string, unknown>,
   fetchFn: Fetch,
   token?: string,
 ): Promise<unknown> {
+  const v1 = agent.version === '1.0';
+  const call = v1
+    ? { method: Object.keys(V1_METHODS).find((m) => V1_METHODS[m] === method), params: paramsToV1(agent, params) }
+    : { method, params };
   let response: Response;
   try {
     response = await fetchFn(agent.endpoint, {
       method: 'POST',
-      headers: { ...headers(token), 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: randomUUID(), method, params }),
+      headers: {
+        ...headers(token),
+        'content-type': 'application/json',
+        ...(v1 ? { [VERSION_HEADER]: agent.version } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: randomUUID(), ...call }),
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -158,14 +205,14 @@ export async function a2aCall(
     throw new A2AClientError(`${agent.name}: ${message}`, code);
   }
   if (body.result === undefined) throw new A2AClientError(`${agent.name} answered without a result.`);
-  return body.result;
+  return v1 ? resultFromV1(body.result) : body.result;
 }
 
 /** A user message to send: text, in a conversation, optionally to an existing task. */
 export function userMessage(
   text: string,
   options: { contextId?: string; taskId?: string; metadata?: Record<string, unknown> } = {},
-) {
+): A2AMessage {
   return {
     kind: 'message',
     role: 'user',

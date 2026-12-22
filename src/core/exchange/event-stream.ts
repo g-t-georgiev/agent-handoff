@@ -72,12 +72,39 @@ export function eventStreamResponse(watcher: ExchangeWatcher, options: EventStre
       stop();
     },
   });
-  return new Response(body, {
-    headers: {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-cache, no-transform',
-      connection: 'keep-alive',
-      'x-accel-buffering': 'no',
+  return new Response(body, { headers: STREAM_HEADERS });
+}
+
+const STREAM_HEADERS = {
+  'content-type': 'text/event-stream; charset=utf-8',
+  'cache-control': 'no-cache, no-transform',
+  connection: 'keep-alive',
+  'x-accel-buffering': 'no',
+};
+
+/** Streams what a generator yields, one JSON value per event; undefined becomes a keep-alive comment. */
+export function jsonStreamResponse(events: AsyncGenerator<unknown, void, undefined>, onClose: () => void): Response {
+  const encoder = new TextEncoder();
+  let open = true;
+  const close = () => {
+    if (open) onClose();
+    open = false;
+  };
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await events.next().catch(() => ({ done: true, value: undefined }));
+      if (!open) return;
+      if (next.done) {
+        close();
+        controller.close();
+      } else {
+        controller.enqueue(encoder.encode(next.value ? `data: ${JSON.stringify(next.value)}\n\n` : ': ping\n\n'));
+      }
+    },
+    cancel() {
+      close();
+      void events.return();
     },
   });
+  return new Response(body, { headers: STREAM_HEADERS });
 }
