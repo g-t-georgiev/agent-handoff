@@ -50,6 +50,7 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 - On Windows, a time limit also ends Codex and Gemini CLI themselves, not only the shell that started them.
 - `hub serve` ends at once after a stop signal.
 - Applying a team configuration makes its rooms. Before, **New team** without a goal ended on "No room".
+- **New team** and **Team settings** say when a tier has no model and is left out of `team.json`, and what goes with it (its review, its budget). Before, it went without a word.
 - `person end` and `person remove` refuse a name nobody signs in as, instead of reporting success.
 - The app's header, forms and long session titles fit narrow windows.
 - Answering an outside agent's question with **Answer**, or through a coordinator, continues its task instead of canceling it and starting over.
