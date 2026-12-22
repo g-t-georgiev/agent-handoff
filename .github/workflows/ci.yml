@@ -28,6 +28,7 @@ jobs:
   browsers:
     # The app, the team page and the extension in the browsers the runner comes with.
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}

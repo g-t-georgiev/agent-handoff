@@ -32,6 +32,14 @@ const option = (name: string) => {
   const at = process.argv.indexOf(`--${name}`);
   return at < 0 ? undefined : process.argv[at + 1];
 };
+/** Prints a failure; on GitHub it also shows on the pull request. */
+function complain(text: string): void {
+  console.log(`FAIL  ${text}`);
+  if (process.env.GITHUB_ACTIONS) {
+    const escaped = text.slice(0, 3000).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+    console.log(`::error title=Browser test::${escaped}`);
+  }
+}
 const programs = (...parts: string[]) =>
   ['PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA'].flatMap((v) =>
     process.env[v] ? [path.join(process.env[v], ...parts)] : [],
@@ -508,15 +516,17 @@ async function test(name: string, executablePath: string): Promise<number> {
         return page;
       };
       const began = Date.now();
-      const say = (word: string, text: string) =>
-        console.log(`${word.padEnd(4)}  ${name} ${check} (${Math.round((Date.now() - began) / 1000)}s): ${text}`);
+      const about = () => `${name} ${check} (${Math.round((Date.now() - began) / 1000)}s)`;
       try {
         const text = await run({ name, browser, home, app, open });
         assert.deepEqual(problems, [], 'errors in the page');
-        say('ok', text);
+        console.log(`ok    ${about()}: ${text}`);
       } catch (error) {
         failed++;
-        say('FAIL', [(error as Error).message, ...problems].join('\n      '));
+        // A timeout does not say what it waited for; the line does.
+        const { message, stack } = error as Error;
+        const line = /test-browsers\.ts:\d+/.exec(stack ?? '')?.[0];
+        complain([`${about()}${line ? ` at ${line}` : ''}: ${message}`, ...problems].join('\n      '));
       }
       const shots = option('shots');
       if (shots) {
@@ -528,7 +538,7 @@ async function test(name: string, executablePath: string): Promise<number> {
     }
   } catch (error) {
     failed++;
-    console.log(`FAIL  ${name}: ${(error as Error).message}`);
+    complain(`${name}: ${(error as Error).message}`);
   } finally {
     await browser?.close().catch(() => {});
     server.kill();
