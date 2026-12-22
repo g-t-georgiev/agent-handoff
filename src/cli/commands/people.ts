@@ -104,6 +104,12 @@ export async function personCommand(env: Environment, input: PersonInput): Promi
     case 'remove': {
       if (!input.identity) throw new UsageError(PERSON_USAGE);
       const result = await store.end(input.identity, input.action === 'remove');
+      if (!result.sessions && !result.passkeys) {
+        // Nothing ended: fine for a person who is not signed in, but not for a mistyped name.
+        const known = await store.list((await loadTeams(env)).teams);
+        if (!known.some((p) => p.identity.toLowerCase() === input.identity!.toLowerCase()))
+          throw new UsageError(`No person signs in as ${input.identity}; person list shows who does.`);
+      }
       return { action: input.action, identity: input.identity, ...result };
     }
     default:
