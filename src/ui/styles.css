@@ -282,6 +282,17 @@ code {
   .layout {
     grid-template-columns: 1fr;
   }
+
+  .top {
+    flex-wrap: wrap;
+  }
+
+  .top .tabs {
+    order: 1;
+    flex-wrap: wrap;
+    width: 100%;
+    margin-left: 0;
+  }
 }
 
 .tabs {

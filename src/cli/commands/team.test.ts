@@ -223,6 +223,14 @@ describe('starting and editing a team', () => {
     ).rejects.toThrow(/only as/);
   });
 
+  it('makes its rooms when it is applied, without a goal too', async () => {
+    const channels = async () => (await new Exchange(env).channels()).map((c) => c.channel);
+    await teamCommand(env, { action: 'apply', file });
+    expect(await channels()).not.toContain('racing-game');
+    await teamCommand(env, { action: 'apply', file, apply: true });
+    expect(await channels()).toContain('racing-game');
+  });
+
   it('posts the goal to the lead once applied', async () => {
     const applied = (await teamCommand(env, {
       action: 'apply',

@@ -49,6 +49,9 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 - Ctrl+C in `runner`, `runner hub`, `worker` and `hub serve --workers` ends the running agent and gives its work back, instead of leaving the task in progress. Two runners for one identity no longer both answer the same message.
 - On Windows, a time limit also ends Codex and Gemini CLI themselves, not only the shell that started them.
 - `hub serve` ends at once after a stop signal.
+- Applying a team configuration makes its rooms. Before, **New team** without a goal ended on "No room".
+- `person end` and `person remove` refuse a name nobody signs in as, instead of reporting success.
+- The app's header fits narrow windows.
 - Answering an outside agent's question with **Answer**, or through a coordinator, continues its task instead of canceling it and starting over.
 - After an update, the browser could keep showing the old app: the page is now sent with `Cache-Control: no-cache`, and its hashed files may be kept.
 - An outside A2A agent on this computer is accepted when its card says `127.0.0.1` and its address says `localhost` (or the other way round).

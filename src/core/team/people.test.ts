@@ -97,6 +97,8 @@ describe('people on a team', () => {
       ],
     });
     expect(await personCommand(env, { action: 'end', identity: 'dana' })).toMatchObject({ sessions: 1 });
+    expect(await personCommand(env, { action: 'end', identity: 'tom' })).toMatchObject({ sessions: 0 });
+    await expect(personCommand(env, { action: 'end', identity: 'dna' })).rejects.toThrow(/No person signs in as dna/);
     expect(await people.session(joined.session)).toBeUndefined();
     expect(await personCommand(env, { action: 'remove', identity: 'dana' })).toMatchObject({ passkeys: 1 });
     const options = await people.signInOptions(site.rpId);

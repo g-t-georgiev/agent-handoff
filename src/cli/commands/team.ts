@@ -425,11 +425,13 @@ export async function teamCommand(env: Environment, input: TeamInput = {}): Prom
         } satisfies Omit<TeamApplyResult, 'applied'>;
         if (!input.apply || !ok || unchanged || !config) return { ...base, applied: false };
         const applied = await store.apply(config, { hash, source: file, files });
+        // Its rooms are there from the start, for the app to open and the agents to post in.
+        const exchange = new Exchange(env);
+        for (const channel of config.channels) await exchange.ensureChannel(channel);
         let posted: number | undefined;
         const goal = input.goal?.trim();
         if (goal) {
           // The goal goes to the lead coordinator as its first decision, in the project's first channel.
-          const exchange = new Exchange(env);
           const message = await exchange.post(
             config.channels[0]!,
             USER_NAME,
