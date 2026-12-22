@@ -17,8 +17,8 @@ import { z } from 'zod';
 export const VENDORS = ['claude', 'openai', 'google'] as const;
 export type Vendor = (typeof VENDORS)[number];
 
-/** Member kinds: a CLI agent woken by a runner, an API worker on the hub, a connector (a web chat or cloud session), a person. */
-export const MEMBER_KINDS = ['cli', 'api', 'connector', 'person'] as const;
+/** Member kinds: a CLI agent woken by a runner, an API worker on the hub, a connector (a web chat or cloud session), a person, an outside agent the hub reaches over A2A. */
+export const MEMBER_KINDS = ['cli', 'api', 'connector', 'person', 'a2a'] as const;
 export const ROLES = ['coordinator', 'worker'] as const;
 
 const name = (what: string) =>
@@ -151,6 +151,18 @@ export const memberSchema = z
     paths: z.array(repoPath).max(50).optional().describe('Where it may change files; checked after each run'),
     write: z.boolean().default(false).describe('May change files (CLI members, for trusted work)'),
     mayPost: z.boolean().default(false).describe('People: may create tasks in the team app'),
+    agent: z
+      .url({ protocol: /^https?$/ })
+      .max(300)
+      .optional()
+      .describe('A2A members: the address of its agent card, or the base address it serves the card under'),
+    keyEnv: z
+      .string()
+      .regex(/^[A-Z][A-Z0-9_]{0,63}$/, 'keyEnv: an environment variable name such as PARTNER_A2A_TOKEN')
+      .optional()
+      .describe(
+        'A2A members: the environment variable on the hub that holds its bearer token (read at run time, never stored)',
+      ),
     runBy: name('runBy')
       .optional()
       .describe('Web chats: the person member who runs this chat; brief notices link to the task on their team page'),

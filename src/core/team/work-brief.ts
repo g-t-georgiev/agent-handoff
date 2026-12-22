@@ -164,6 +164,17 @@ export function workBriefText(b: Omit<WorkBrief, 'text'>): string {
     if (b.files.length > 50) out.push(`- and ${b.files.length - 50} more`);
   }
   out.push('', '## How to work on it');
+  if (b.kind === 'a2a') {
+    out.push(
+      t.reviewOf !== undefined
+        ? 'You are reached over A2A. Check the result and answer in this task: end your answer with the line VERDICT: APPROVE, or VERDICT: REJECT followed by what to fix.'
+        : 'You are reached over A2A. Work on it in this task. Report progress as status messages while you work; if you need something, set the task to input-required with your question, and the answer comes back in this task. Finish by completing the task with the result: text, or one artifact per file.',
+    );
+    out.push(
+      `The text of the task's own files follows when they are small. If you have an agent-handoff identity key, you can also read the channel's files with get_file and post in the team chat through the hub's /mcp or /a2a.`,
+    );
+    return `${out.join('\n')}\n`;
+  }
   out.push(
     `If you have the agent-handoff connector: claim it with claim_task (channel ${b.channel}, id ${t.id}), read the files you need with get_file, report your plan and steps with update_task, put each result in the channel with put_file, and finish with update_task: completed with the result files, or input-required with your question.`,
   );

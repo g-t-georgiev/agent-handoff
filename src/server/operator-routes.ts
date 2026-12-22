@@ -17,6 +17,7 @@ const TEAM_ROUTES: RegExp[] = [
   /^briefs$/,
   /^extensions$/,
   /^workers$/,
+  /^a2a-members$/,
   /^audit$/,
   /^hub-notify-test$/,
   /^hub-policy$/,

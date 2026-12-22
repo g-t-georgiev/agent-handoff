@@ -40,6 +40,8 @@
 //   GET  /api/extensions             browser extension pairings                       (extension list)
 //   POST /api/extensions             { action: pair|unpair, project, member | id }    (extension pair|unpair)
 //   GET  /api/workers                API members, keys set or missing, waiting work    (worker)
+//   GET  /api/a2a-members            outside A2A members, tokens set or missing, work and open tasks  (a2a)
+//   POST /api/a2a-members  body: { apply: true }   send the work and follow it once  (a2a --apply)
 //   GET  /api/teams/<project>/standup  the standup; POST posts it                  (team standup <project> [--post])
 //   GET  /api/audit?project=&action=&actor=&limit=  the audit trail, newest first  (team audit)
 //   POST /api/hub-notify-test        a test notice to each webhook                     (hub notify test)
@@ -111,6 +113,7 @@ import { runnerCommand } from '../cli/commands/runner.ts';
 import { hubPolicyCommand, notifyTestCommand } from '../cli/commands/hub-policy.ts';
 import { teamCommand, type TeamInput } from '../cli/commands/team.ts';
 import { apiWorkerCommand } from '../cli/commands/api-worker.ts';
+import { a2aMembersCommand } from '../cli/commands/a2a-members.ts';
 import { hubRunnerCommand, KEY_ENV, runnerConfigCommand, type RunnerConfigInput } from '../cli/commands/hub-runner.ts';
 import { signInsCommand } from '../cli/commands/sign-ins.ts';
 import {
@@ -388,6 +391,13 @@ export function createApiHandler(
       if (request.method === 'GET' && route === 'runner') return json(await runnerCommand(env, { apply: false }));
       // A preview only: the app never calls a vendor's API.
       if (request.method === 'GET' && route === 'workers') return json(await apiWorkerCommand(env, { apply: false }));
+      if (route === 'a2a-members') {
+        if (request.method === 'GET') return json(await a2aMembersCommand(env, { apply: false }));
+        if (request.method === 'POST') {
+          const body = await readJson<{ apply?: boolean }>(request);
+          return json(await a2aMembersCommand(env, { apply: body.apply === true }));
+        }
+      }
       if (request.method === 'GET' && route === 'teams') {
         const channel = url.searchParams.get('channel');
         return json(await teamCommand(env, { action: 'show', ...(channel ? { channel } : {}) }));

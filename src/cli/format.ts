@@ -20,6 +20,7 @@ import type { ConfigNote } from '../core/team/check.ts';
 import type { ConfigChange } from '../core/team/diff.ts';
 import type { TeamReportResult, TeamResult } from './commands/team.ts';
 import type { ApiWorkerResult } from './commands/api-worker.ts';
+import type { A2AMembersResult } from './commands/a2a-members.ts';
 import type { AreaClaim } from '../core/team/areas.ts';
 import type { PersonResult } from './commands/people.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
@@ -931,4 +932,31 @@ export function formatExtension(r: ExtensionResult): string {
         `${p.member} in ${p.project} (${p.identity}): ${p.state}, until ${p.expires.slice(0, 16).replace('T', ' ')}${p.lastUsed ? ` · last used ${p.lastUsed.slice(0, 16).replace('T', ' ')}` : ''} · id ${p.id}`,
     )
     .join('\n');
+}
+
+export function formatA2AMembers(result: A2AMembersResult): string {
+  const lines: string[] = [];
+  const at = (j: { channel: string; kind: string; id: number }) => `${j.channel} ${j.kind} #${j.id}`;
+  if (!result.applied) {
+    if (result.members.length) lines.push('A2A members:');
+    for (const m of result.members) {
+      lines.push(
+        `  ${m.member} in ${m.project} as ${m.identity}: ${m.agent}${m.keyEnv ? `, ${m.keyEnv} ${m.key}` : ', no token'}${m.identityExists ? '' : ', no such identity on this hub yet'}${m.open ? `, ${m.open} open` : ''}`,
+      );
+    }
+    if (result.members.length) lines.push('');
+  }
+  for (const f of result.followed) {
+    lines.push(
+      `${result.applied ? 'Followed' : 'Open'}: ${at(f)} for ${f.identity}, the agent's task is ${f.state}${f.outcome ? `; ${f.outcome}` : ''}`,
+    );
+  }
+  for (const job of result.jobs) {
+    lines.push(
+      `${result.applied ? 'Sent' : 'Would send'} ${at(job)} to ${job.identity} from ${job.from}: ${job.summary.split('\n')[0]}${job.outcome ? `\n  ${job.outcome}` : ''}`,
+    );
+  }
+  for (const s of result.skipped) lines.push(`Skipped ${at(s)} for ${s.identity}: ${s.why}`);
+  lines.push(result.next);
+  return lines.join('\n');
 }

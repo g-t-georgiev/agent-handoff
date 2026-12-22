@@ -26,6 +26,7 @@ const KINDS = [
   ['api', 'API worker'],
   ['connector', 'Web chat or cloud session'],
   ['person', 'Person'],
+  ['a2a', 'Outside agent (A2A)'],
 ] as const;
 const RULE_FILES = ['AGENTS.md', 'CONTRIBUTING.md', 'CLAUDE.md'];
 const STEPS = ['Project', 'Members', 'Rules', 'Tiers and budget', 'Review', 'Preview'] as const;
@@ -36,6 +37,9 @@ interface MemberForm {
   kind: string;
   /** API members: whose API. */
   vendor: string;
+  /** A2A members: its agent card address, and the variable on the hub holding its token. */
+  agent: string;
+  keyEnv: string;
   role: string;
   write: boolean;
   tiers: string[];
@@ -101,6 +105,8 @@ function toForm(config: Record<string, any>, folder: string): Form {
       identity: m.identity ?? name,
       kind: m.kind ?? 'cli',
       vendor: m.vendor ?? '',
+      agent: m.agent ?? '',
+      keyEnv: m.keyEnv ?? '',
       role: m.role ?? 'worker',
       write: Boolean(m.write),
       tiers: m.tiers ?? [],
@@ -142,6 +148,8 @@ function toConfig(form: Form): Record<string, unknown> {
           identity: m.identity.trim() || m.name.trim(),
           kind: m.kind,
           ...(m.kind === 'api' && m.vendor ? { vendor: m.vendor } : {}),
+          ...(m.kind === 'a2a' && m.agent.trim() ? { agent: m.agent.trim() } : {}),
+          ...(m.kind === 'a2a' && m.keyEnv.trim() ? { keyEnv: m.keyEnv.trim() } : {}),
           role: m.role,
           ...(m.kind === 'cli' && m.write ? { write: true } : {}),
           ...(m.tiers.filter((t) => tiers[t]).length ? { tiers: m.tiers.filter((t) => tiers[t]) } : {}),
@@ -430,6 +438,26 @@ export function TeamWizard(props: { editing?: AppliedView; onDone: (channel?: st
                     </span>
                   ) : null}
                 </label>
+              ) : null}
+              {m.kind === 'a2a' ? (
+                <>
+                  <label>
+                    Agent card{' '}
+                    <input
+                      placeholder="https://agent.example.com"
+                      value={m.agent}
+                      onChange={(e) => setMember(i, { agent: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Token variable on the hub{' '}
+                    <input
+                      placeholder="PARTNER_A2A_TOKEN (if it needs one)"
+                      value={m.keyEnv}
+                      onChange={(e) => setMember(i, { keyEnv: e.target.value.toUpperCase() })}
+                    />
+                  </label>
+                </>
               ) : null}
               {m.kind === 'cli' ? (
                 <label className="check">
@@ -777,6 +805,8 @@ function blankMember(identity: string): MemberForm {
     identity,
     kind: 'cli',
     vendor: '',
+    agent: '',
+    keyEnv: '',
     role: 'worker',
     write: false,
     tiers: [],

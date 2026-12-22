@@ -397,6 +397,26 @@ With a remote hub set, the app's local server sends those screens' requests to t
 - The caller signs in as on `/mcp` (an identity key, a signed-in connector or the static token) and has the same rights: its channels only, and what it posts is remote work, so it never wakes a write-enabled agent unless you raised its trust (`identity trust`).
 - Not offered: streaming (`message/stream`) and push notifications. A client polls `tasks/get`.
 
+**Outside agents as team members (kind `a2a`).** The other direction: an agent that runs somewhere else and speaks A2A joins the team, takes its tasks and talks in the team chat.
+
+- **Add it** to the team configuration (or with **Outside agent (A2A)** in New team):
+
+  ```json
+  "Partner": { "identity": "partner", "kind": "a2a", "agent": "https://agent.example.com", "keyEnv": "PARTNER_A2A_TOKEN" }
+  ```
+
+  `agent` is its agent card's address, or the base address it serves `/.well-known/agent-card.json` under; https only, except on this computer. `keyEnv` names the environment variable on the hub that holds its bearer token, if it needs one; the hub reads it at run time and never stores or shows it. Add the identity too (`identity add partner --channels <channel>`), and give it a key if the agent should also call the hub itself.
+
+- **Run it:** `agent-handoff a2a` previews what would go out (each token only as set or missing); `--apply` sends it and follows what was sent, `--apply --watch` keeps going. On the hub, `hub serve --workers` does both every round. In the app, **Team setup → Outside agents (A2A)** shows the members, their tokens, what waits and what is out, with **Send and check now**.
+- **Tasks.** A2A agents only answer, so the hub is their client. Each task waiting for an A2A member, or offered to its skills, is claimed for it and its brief (with the text of the task's small files) is sent with `message/send`. On each round the hub asks for the outside task:
+  - working: its status message becomes progress on the card;
+  - input-required: the card goes to **needs input** with "<agent> asks: ...". Answer with a comment on the card; the next round sends the comment to the agent and the card is working again;
+  - completed: its artifacts become the result (`task-<id>-result.md`, plus files that came with their bytes), and review runs as for any member. For a review task, the agent's answer ends with `VERDICT: APPROVE` or `VERDICT: REJECT`;
+  - failed, rejected or canceled: the card fails, with retries as the team configures.
+    Canceling or reassigning the card cancels the outside task.
+- **The team chat.** A message addressed to the member (`to`) goes to its agent in one conversation per channel, and its answer is posted to the channel under the member's name, as a reply.
+- **Limits.** Everything sent out is redacted. Work posted by remote agents outside the team is not sent out. The hub only calls the JSON-RPC address on the card's own origin, never follows redirects, and never downloads what an agent names by address (files given by URI are noted in the result). It polls: no streaming or push notifications.
+
 The hub also answers `GET /health` (`{ ok, version }`, no sign-in and nothing else) for monitoring, and `GET /events`: the room changes as Server-Sent Events, signed in like `/mcp`. Events name what changed (a room's messages, tasks or files; rooms added or removed); fetch the contents with the MCP tools. Each caller sees only its own rooms, and a change to identities ends the stream, so the client signs in again with its new rights. Behind your own reverse proxy, use `--public-url <https origin>`, plus `--listen <address>` if the proxy is on another machine (never expose plain HTTP).
 
 ngrok works with `mcp serve --http --public-url <its URL>`, but TLS ends at ngrok and it needs an account, so it isn't built in. `agent-handoff tunnel list` shows what is installed.

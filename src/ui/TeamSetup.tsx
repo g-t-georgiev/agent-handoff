@@ -4,6 +4,8 @@ import {
   decideSignIn,
   endPerson,
   getExtensions,
+  getA2AMembers,
+  runA2AMembers,
   backupUrl,
   getOperatorKeys,
   getRemoteHub,
@@ -408,6 +410,98 @@ function HubSection() {
           </form>
         </>
       ) : null}
+    </>
+  );
+}
+
+/** Outside agents (members of kind a2a): their tokens, the work waiting for them, what is out with them. */
+function A2ASection() {
+  const [view, setView] = useState<Awaited<ReturnType<typeof getA2AMembers>>>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => getA2AMembers().then(setView, (e: Error) => setError(e.message)), []);
+  useEffect(() => void load(), [load]);
+  if (!view || (!view.members.length && !error)) return null;
+  const at = (j: { channel: string; kind: string; id: number }) => `${j.channel} ${j.kind} #${j.id}`;
+  return (
+    <>
+      <h3>Outside agents (A2A)</h3>
+      <p className="meta">
+        Team members of kind <code>a2a</code> run elsewhere. The hub sends them their tasks and chat messages over A2A
+        and follows what it sent (<code>agent-handoff a2a</code>; <code>hub serve --workers</code> does it every round).
+        Tokens come from each member&apos;s <code>keyEnv</code> on the hub and are shown only as set or missing.
+      </p>
+      {error ? <p className="error">{error}</p> : null}
+      <ul className="policy-facts">
+        {view.members.map((m) => (
+          <li key={`${m.project}/${m.member}`}>
+            <strong>
+              {m.member} in {m.project}
+            </strong>{' '}
+            <span className="meta">
+              as {m.identity} · <code>{m.agent}</code>
+              {m.keyEnv ? (
+                <>
+                  {' '}
+                  · <code>{m.keyEnv}</code> <span className={m.key === 'missing' ? 'error' : ''}>{m.key}</span>
+                </>
+              ) : (
+                ' · no token'
+              )}
+              {m.identityExists ? '' : ' · no such identity on this hub yet'}
+              {m.open ? ` · ${m.open} open` : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {view.followed.length || view.jobs.length || view.skipped.length ? (
+        <ul className="meta">
+          {view.followed.map((f) => (
+            <li key={`f${at(f)}`}>
+              Out with {f.identity}: {at(f)}, the agent&apos;s task is {f.state}
+              {f.outcome ? `; ${f.outcome}` : ''}
+            </li>
+          ))}
+          {view.jobs.map((j) => (
+            <li key={`j${at(j)}`}>
+              {view.applied ? 'Sent' : 'Waiting to go out'}: {at(j)} to {j.identity}, {j.summary.split('\n')[0]}
+              {j.outcome ? ` (${j.outcome})` : ''}
+            </li>
+          ))}
+          {view.skipped.map((k) => (
+            <li key={`s${at(k)}`} className="error">
+              Not sent: {at(k)} for {k.identity}: {k.why}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="meta">Nothing waits for them and nothing is out with them.</p>
+      )}
+      <div className="row-actions">
+        <button type="button" onClick={() => void load()}>
+          Refresh
+        </button>
+        <button
+          type="button"
+          disabled={busy || (!view.jobs.length && !view.followed.length)}
+          onClick={() => {
+            if (!confirm('Send the waiting work to the outside agents and check what is out with them, once?')) return;
+            setBusy(true);
+            runA2AMembers().then(
+              (r) => {
+                setView(r);
+                setBusy(false);
+              },
+              (e: Error) => {
+                setError(e.message);
+                setBusy(false);
+              },
+            );
+          }}
+        >
+          Send and check now
+        </button>
+      </div>
     </>
   );
 }
@@ -1095,6 +1189,7 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
       <HubPolicySection />
       <PeopleSection />
       <ExtensionsSection />
+      <A2ASection />
 
       <h3>Online access (tunnel)</h3>
       <p className="meta">

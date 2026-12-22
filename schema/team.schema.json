@@ -130,7 +130,7 @@
           "kind": {
             "default": "cli",
             "type": "string",
-            "enum": ["cli", "api", "connector", "person"]
+            "enum": ["cli", "api", "connector", "person", "a2a"]
           },
           "vendor": {
             "description": "API members: whose API it calls; the key comes from the hub's environment",
@@ -170,6 +170,17 @@
             "default": false,
             "description": "People: may create tasks in the team app",
             "type": "boolean"
+          },
+          "agent": {
+            "description": "A2A members: the address of its agent card, or the base address it serves the card under",
+            "type": "string",
+            "maxLength": 300,
+            "format": "uri"
+          },
+          "keyEnv": {
+            "description": "A2A members: the environment variable on the hub that holds its bearer token (read at run time, never stored)",
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
           },
           "runBy": {
             "description": "Web chats: the person member who runs this chat; brief notices link to the task on their team page",
