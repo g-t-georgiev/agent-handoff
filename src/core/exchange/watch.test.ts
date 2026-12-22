@@ -18,7 +18,7 @@ beforeEach(async () => {
   ex = new Exchange(env);
 });
 afterEach(async () => {
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 /** A watcher that only looks when the test calls check(). */

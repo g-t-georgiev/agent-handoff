@@ -36,13 +36,14 @@ import { Identities, mayUse, RUN_AGENTS, type RunAgent } from '../core/exchange/
 import { TaskBoard } from '../core/exchange/tasks.ts';
 import { PulseStore } from '../core/exchange/pulse.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
-import { reportWork, workFor, type WorkItem } from '../core/exchange/work.ts';
+import { reportWork, returnWork, workFor, type WorkItem } from '../core/exchange/work.ts';
 import { taskContext } from '../core/exchange/work-context.ts';
 import { loadTeams, memberOf, type LoadedTeam } from '../core/team/brief.ts';
 import { offeredTo, retryFor, teamIn } from '../core/team/tasks.ts';
 import { budgetChecker, recordUsage, usageEntry, type RunUsage } from '../core/team/usage.ts';
 import type { HubPolicy } from '../core/team/schema.ts';
 import { budgetRefusal } from '../cli/commands/runner.ts';
+import { recoverLost } from '../core/team/recover.ts';
 import { askCoordinators } from '../core/team/decisions.ts';
 import { WorkSession } from '../cli/commands/work-session.ts';
 import { logRouting, routeWork, tierOf, type RouteDecision } from '../core/team/route.ts';
@@ -99,6 +100,7 @@ export function registerWorkTools(
     const trust = await identities.trustByName();
     // An invalid hub policy refuses tiered work rather than guessing a model.
     const teams = await loadTeams(env).catch((error: Error) => error);
+    await recoverLost(exchange, teams instanceof Error ? [] : teams.teams).catch(() => {});
     if (!(teams instanceof Error)) await askCoordinators(env, exchange, teams.teams).catch(() => {});
     const items = await workFor(
       exchange,
@@ -344,6 +346,26 @@ export function registerWorkTools(
   );
 
   server.registerTool(
+    'release_work',
+    {
+      title: 'Give work back',
+      description: `For runners: ${me}'s agent was stopped on purpose, so the work it had claimed waits for ${me} again. It does not count as an attempt.`,
+      inputSchema: { channel: z.string(), kind, id },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    ({ channel, kind: what, id: which }) =>
+      guard(async () => {
+        const name = allowed(channel);
+        const run = (await pulse.read(name)).runs[`${what} ${which}`];
+        if (!run || run.ended || run.identity.toLowerCase() !== me.toLowerCase()) {
+          throw new ExchangeError(`${me} is not running ${what} ${which}.`);
+        }
+        await pulse.end(name, what, which, -1);
+        return text(await returnWork(exchange, { identity: me, channel: name, kind: what, id: which }));
+      }),
+  );
+
+  server.registerTool(
     'post_result',
     {
       title: 'Post a result',
@@ -376,6 +398,7 @@ export function registerWorkTools(
         const name = allowed(channel);
         let from: string;
         if (what === 'task') {
+          await board.resume(name, which, me);
           const task = await board.get(name, which);
           if (
             (task.state !== 'working' && task.state !== 'input-required') ||

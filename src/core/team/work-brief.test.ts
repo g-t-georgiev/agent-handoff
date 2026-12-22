@@ -60,7 +60,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   setNotifyOptions({});
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 const post = (input: Parameters<TaskBoard['post']>[2]) =>

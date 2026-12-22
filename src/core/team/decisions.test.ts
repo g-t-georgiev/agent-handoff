@@ -40,7 +40,7 @@ beforeEach(async () => {
   await new TeamStore(env).apply(config!, { hash: 'a' });
 });
 afterEach(async () => {
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 /** One round of the runner; `act` plays the agent, which prints what it returns. */

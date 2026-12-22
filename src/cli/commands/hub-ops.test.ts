@@ -24,7 +24,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (saved === undefined) delete process.env[OPERATOR_KEY_ENV];
   else process.env[OPERATOR_KEY_ENV] = saved;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('hub backup', () => {

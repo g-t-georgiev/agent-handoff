@@ -26,7 +26,7 @@ beforeEach(async () => {
   key = (await new Identities(env).add('Platform', { channels: ['kart'], key: true })).key!;
 });
 afterEach(async () => {
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 const hub = () =>

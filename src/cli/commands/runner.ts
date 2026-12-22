@@ -58,10 +58,12 @@ import {
 } from '../../core/exchange/identities.ts';
 import { BOARD_ACTOR, TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
 import { askCoordinators } from '../../core/team/decisions.ts';
-import { type ReviewFile, reportWork, workFor, type WorkItem } from '../../core/exchange/work.ts';
+import { type ReviewFile, reportWork, returnWork, workFor, type WorkItem } from '../../core/exchange/work.ts';
 import { taskContext, type TaskContext } from '../../core/exchange/work-context.ts';
 import type { Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
+import { recoverLost } from '../../core/team/recover.ts';
+import { wasStopped, type StopSwitch } from './stop.ts';
 import { REQUEST_AGENTS, runCapture } from './handover-request.ts';
 import { withWorkTools, workCommand, type WorkCommand } from './work-start.ts';
 import { workTools, type WorkTool } from './work-session.ts';
@@ -144,6 +146,8 @@ export interface RunnerInput {
   channels?: string[];
   max?: number;
   timeoutMinutes?: number;
+  /** Ends the running agent and gives its work back. */
+  stop?: StopSwitch;
 }
 
 const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
@@ -293,7 +297,7 @@ export async function runJob(
   job: RunnerJob,
   args: string[],
   prompt: string,
-  options: { env?: Record<string, string>; timeoutMs: number },
+  options: { env?: Record<string, string>; timeoutMs: number; signal?: AbortSignal },
   activity: (line: string) => void,
   server?: WorkCommand,
   hub = false,
@@ -547,7 +551,10 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
   };
   const teamList = teams instanceof Error ? [] : teams.teams;
   const budget = budgetChecker(exchange, teamList);
-  if (input.apply) await askCoordinators(env, exchange, teamList).catch(() => {});
+  if (input.apply) {
+    await recoverLost(exchange, teamList).catch(() => {});
+    await askCoordinators(env, exchange, teamList).catch(() => {});
+  }
   for (const identity of identities) {
     const offer =
       teams instanceof Error
@@ -625,7 +632,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
     return briefs.get(key)!;
   };
   const done: RunnerJob[] = [];
-  for (const job of jobs.slice(0, max)) {
+  const work = async (job: (typeof jobs)[number]) => {
     const result = strip(job);
     // Checked again before each run: earlier runs this round used tokens too.
     const over = await budgetRefusal(exchange, teamList, budgetChecker(exchange, teamList), {
@@ -637,7 +644,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
     });
     if (over) {
       skipped.push({ ...pick(job), why: over });
-      continue;
+      return;
     }
     if (job.task) {
       // Claim first, so no other runner or agent starts the same task.
@@ -645,8 +652,11 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
         await board.claim(job.channel, { name: job.identity }, job.id, `started by the runner (${job.agent})`);
       } catch (error) {
         skipped.push({ ...pick(job), why: (error as Error).message });
-        continue;
+        return;
       }
+    } else if (!(await exchange.claim(job.channel, job.id, job.identity))) {
+      skipped.push({ ...pick(job), why: 'taken already' });
+      return;
     }
     const brief = await briefOf(job.identity, job.channel);
     const context = await taskContext(env, exchange, job.channel, job.task).catch(() => undefined);
@@ -674,6 +684,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
         {
           env: { [AGENT_ENV]: job.identity, ...(job.untrusted ? { [UNTRUSTED_ENV]: '1' } : {}) },
           timeoutMs: minutes * 60_000,
+          ...(input.stop ? { signal: input.stop.signal } : {}),
         },
         beats.activity,
         server,
@@ -692,10 +703,16 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
     // A reply addressed to another agent the runner wakes would wake it in turn, and the two could
     // answer each other forever; such replies point at the message (replyTo) without a `to`.
     const address = !identities.some((i) => same(job.from, i.name));
-    result.outcome = await reportWork(exchange, job, exitCode, stdout, address, (task, after) =>
-      retryFor(teams instanceof Error ? [] : teams.teams, job.channel, task, after),
-    );
+    result.outcome = (await wasStopped(input.stop, exitCode))
+      ? await returnWork(exchange, job)
+      : await reportWork(exchange, job, exitCode, stdout, address, (task, after) =>
+          retryFor(teams instanceof Error ? [] : teams.teams, job.channel, task, after),
+        ).catch((error: Error) => ({ exitCode, posted: `not posted: ${error.message}` }));
     done.push(result);
+  };
+  for (const job of jobs.slice(0, max)) {
+    if (input.stop?.stopped) break;
+    await (input.stop ? input.stop.during(() => work(job)) : work(job));
   }
   const left = Math.max(0, jobs.length - max);
   return {

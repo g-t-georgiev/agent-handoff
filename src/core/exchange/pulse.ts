@@ -46,6 +46,10 @@ export interface Run {
   /** Set when the run ended. */
   ended?: string;
   exitCode?: number;
+  /** An agent elsewhere does the work (A2A) and goes on when nothing here follows it. */
+  outside?: true;
+  /** How many runs of this work stopped without a word (core/team/recover.ts). */
+  lost?: number;
 }
 
 export interface Pulse {
@@ -107,10 +111,11 @@ export class PulseStore {
   /** A run starts: the runner beats from now on. */
   start(
     channel: string,
-    run: { identity: string; agent: string; kind: 'message' | 'task'; id: number },
+    run: { identity: string; agent: string; kind: 'message' | 'task'; id: number; outside?: true },
   ): Promise<void> {
     return this.change(channel, (pulse, now) => {
-      pulse.runs[key(run.kind, run.id)] = { ...run, started: now, beat: now, activity: [] };
+      const lost = pulse.runs[key(run.kind, run.id)]?.lost;
+      pulse.runs[key(run.kind, run.id)] = { ...run, started: now, beat: now, activity: [], ...(lost ? { lost } : {}) };
       pulse.seen[run.identity.toLowerCase()] = now;
     });
   }
@@ -136,6 +141,19 @@ export class PulseStore {
       run.beat = now;
       run.exitCode = exitCode;
     });
+  }
+
+  /** Ends a run whose heartbeats stopped; how often this work was lost, or 0 when it beat or ended meanwhile. */
+  async lose(channel: string, seen: Run): Promise<number> {
+    let times = 0;
+    await this.change(channel, (pulse, now) => {
+      const run = pulse.runs[key(seen.kind, seen.id)];
+      if (!run || run.ended || run.beat !== seen.beat) return false;
+      run.ended = now;
+      run.exitCode = -1;
+      times = run.lost = (run.lost ?? 0) + 1;
+    });
+    return times;
   }
 
   /** A runner checked in for an identity (it looked for work); written at most once a minute. */

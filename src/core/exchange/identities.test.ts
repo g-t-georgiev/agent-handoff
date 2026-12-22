@@ -12,7 +12,7 @@ beforeEach(async () => {
   ids = new Identities(resolveEnvironment({ homeDir: home, platform: 'linux' }));
 });
 afterEach(async () => {
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('agent identities', () => {

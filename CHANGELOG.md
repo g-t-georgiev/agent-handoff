@@ -31,6 +31,7 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 - Agents the runner wakes get agent-handoff's own tools for the work they were woken for, on this computer and for a hub: they report progress, ask questions, comment, claim paths and save files. A team's coordinator can also post, answer and cancel tasks, read the roster, usage and standup, and propose team changes, so it can plan and hand out work without a session you start. API workers use the same tools.
 - A coordinator is woken when a task of its team waits for an answer or a decision, once per question, and can answer it, give it to someone else, or pass it on to you.
+- Work whose runner went away (computer off, program killed) goes back on the board after 5 minutes without a heartbeat, and starts again by itself. **Put back** in the app does it at once.
 - `runner`, and its preview in the app, say why work runs read-only.
 - Files in the exchange record who put each version there.
 - `bun run compile` writes to the folder in `AGENT_HANDOFF_BIN_DIR`, read from the environment or the repo's `.env` (see `.env.example`), and still defaults to `dist/bin`. A copy that agents are running is moved aside to `.old` instead of failing the build on Windows. `/bin/` is ignored by Git.
@@ -44,6 +45,9 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ### Fixed
 
+- Ctrl+C in `runner`, `runner hub`, `worker` and `hub serve --workers` ends the running agent and gives its work back, instead of leaving the task in progress. Two runners for one identity no longer both answer the same message.
+- On Windows, a time limit also ends Codex and Gemini CLI themselves, not only the shell that started them.
+- `hub serve` ends at once after a stop signal.
 - After an update, the browser could keep showing the old app: the page is now sent with `Cache-Control: no-cache`, and its hashed files may be kept.
 - An outside A2A agent on this computer is accepted when its card says `127.0.0.1` and its address says `localhost` (or the other way round).
 - `runner`, `worker` and `a2a` with `--watch` try again after a round that failed, instead of stopping.

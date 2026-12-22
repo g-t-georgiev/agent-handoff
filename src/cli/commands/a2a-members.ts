@@ -624,7 +624,9 @@ export async function a2aMembersCommand(
       skipped.push({ ...pick, why: (error as Error).message });
       continue;
     }
-    await pulse.start(job.channel, { identity: job.identity, agent: label, kind: 'task', id: job.id }).catch(() => {});
+    await pulse
+      .start(job.channel, { identity: job.identity, agent: label, kind: 'task', id: job.id, outside: true })
+      .catch(() => {});
     const task = await board.get(job.channel, job.id);
     let reply: A2ATask | A2AMessage;
     try {

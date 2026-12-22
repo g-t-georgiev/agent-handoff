@@ -157,6 +157,8 @@ export interface ExchangeTask {
   held?: number[];
   /** The agent that must approve its result. */
   reviewer?: string;
+  /** Set while a task given back from this agent's cut-off run waits. */
+  cutOff?: string;
   /** Set on a review subtask: the task it reviews. */
   reviewOf?: number;
   /** The open review subtask, while the task is in review. */
@@ -242,6 +244,10 @@ interface UpdateLine {
   review?: number;
   /** A review ended. */
   verdict?: 'approved' | 'rejected';
+  /** The attempt this ends, or takes up again, is not counted. */
+  free?: true;
+  /** Given back because this agent's run was cut off; its result still counts if nobody takes the task first. */
+  cut?: string;
 }
 
 const same = (a: string | undefined, b: string | undefined) =>
@@ -323,7 +329,11 @@ export class TaskBoard {
       if (!task || !TASK_STATES.includes(line.state)) continue;
       // A new attempt starts with no progress.
       if (line.state === 'submitted') delete task.progress;
-      if (line.state === 'working' && task.state === 'submitted') taken.set(task.id, (taken.get(task.id) ?? 0) + 1);
+      const count = taken.get(task.id) ?? 0;
+      if (line.state === 'working' && task.state === 'submitted' && !line.free) taken.set(task.id, count + 1);
+      if (line.state === 'submitted' && line.free) taken.set(task.id, Math.max(0, count - 1));
+      delete task.cutOff;
+      if (line.cut) task.cutOff = line.cut;
       if (line.to !== undefined) task.to = line.to;
       if (line.tier !== undefined) task.tier = line.tier;
       if (line.review !== undefined) task.inReview = line.review;
@@ -605,8 +615,60 @@ export class TaskBoard {
         state,
         ...(note ? { note } : {}),
         ...(files.length ? { files } : {}),
+        // The user puts work back that is under way: not a failed attempt.
+        ...(state === 'submitted' && task.state === 'working' ? { free: true as const } : {}),
       });
       return this.get(channel, id);
+    });
+  }
+
+  /**
+   * Puts a task back whose run ended without a result; undefined when `owner` no longer works
+   * on it. For runners: a run that was stopped on purpose does not count as an attempt, one
+   * that was cut off does, and `ask` leaves the next step to a coordinator.
+   */
+  async giveBack(
+    channel: string,
+    id: number,
+    owner: string,
+    input: { note: string; cut?: boolean; ask?: boolean },
+  ): Promise<ExchangeTask | undefined> {
+    const task = await this.exchange.withLock(channel, async () => {
+      const found = (await this.build(channel)).find((t) => t.id === id);
+      if (!found || found.state !== 'working' || found.inReview !== undefined || !same(found.owner, owner))
+        return undefined;
+      await this.append(channel, {
+        kind: 'update',
+        id,
+        time: new Date().toISOString(),
+        by: BOARD_ACTOR,
+        state: input.ask ? 'input-required' : 'submitted',
+        note: input.note.slice(0, TASK_LIMITS.noteChars),
+        ...(input.ask ? {} : input.cut ? { cut: owner.slice(0, 100) } : { free: true as const }),
+      });
+      return this.get(channel, id);
+    });
+    if (task) {
+      const what = input.ask ? 'needs a decision' : 'given back';
+      await this.record(channel, { name: BOARD_ACTOR }, task, 'task.state', `#${id} ${what}: ${owner}'s run ended`);
+    }
+    return task;
+  }
+
+  /** An agent whose run was cut off came back with its result: it has the task again, if nobody took it. */
+  resume(channel: string, id: number, identity: string): Promise<void> {
+    return this.exchange.withLock(channel, async () => {
+      const found = (await this.build(channel)).find((t) => t.id === id);
+      if (found?.state !== 'submitted' || !same(found.cutOff, identity)) return;
+      await this.append(channel, {
+        kind: 'update',
+        id,
+        time: new Date().toISOString(),
+        by: identity.slice(0, 100),
+        state: 'working',
+        note: 'Back with the result of the run that was cut off.',
+        free: true,
+      });
     });
   }
 

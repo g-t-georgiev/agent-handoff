@@ -134,10 +134,24 @@ interface MessageLine {
   task?: number;
 }
 interface AckLine {
-  kind: 'ack';
+  /** unack: an agent that took the message as work gave it back. */
+  kind: 'ack' | 'unack';
   id: number;
   by: string;
   time: string;
+}
+
+/** Who has acknowledged each message, lowercase name to name. */
+function ackers(lines: Array<MessageLine | AckLine>): Map<number, Map<string, string>> {
+  const out = new Map<number, Map<string, string>>();
+  for (const l of lines) {
+    if (l.kind === 'message') continue;
+    const by = out.get(l.id) ?? new Map<string, string>();
+    if (l.kind === 'ack') by.set(l.by.toLowerCase(), l.by);
+    else by.delete(l.by.toLowerCase());
+    out.set(l.id, by);
+  }
+  return out;
 }
 
 export const exchangeDir = (env: Environment) => path.join(env.dataDir, 'exchange');
@@ -390,8 +404,7 @@ export class Exchange {
   /** Messages after `since` (a message id), oldest first, redacted. */
   async read(channel: string, since = 0, limit = EXCHANGE_LIMITS.messagesPerRead): Promise<ExchangeMessage[]> {
     const lines = await this.lines(channel);
-    const acks = new Map<number, string[]>();
-    for (const l of lines) if (l.kind === 'ack') acks.set(l.id, [...(acks.get(l.id) ?? []), l.by]);
+    const acks = ackers(lines);
     return lines
       .filter((l): l is MessageLine => l.kind === 'message' && l.id > since)
       .slice(0, Math.min(limit, EXCHANGE_LIMITS.messagesPerRead))
@@ -405,7 +418,7 @@ export class Exchange {
         ...(l.remote ? { remote: true as const } : {}),
         ...(l.verified ? { verified: true as const } : {}),
         ...(l.task !== undefined ? { task: l.task } : {}),
-        ...(acks.get(l.id) ? { ackedBy: [...new Set(acks.get(l.id))] } : {}),
+        ...(acks.get(l.id)?.size ? { ackedBy: [...acks.get(l.id)!.values()] } : {}),
       }));
   }
 
@@ -422,10 +435,22 @@ export class Exchange {
       const lines = await this.lines(channel);
       const message = lines.find((l): l is MessageLine => l.kind === 'message' && l.id === id);
       if (!message) throw new ExchangeError(`No message ${id} in ${channel}.`);
-      const lower = by.toLowerCase();
-      if (lines.some((l) => l.kind === 'ack' && l.id === id && l.by.toLowerCase() === lower)) return false;
+      if (ackers(lines).get(id)?.has(by.toLowerCase())) return false;
       await this.append(channel, { kind: 'ack', id, by: by.slice(0, 100), time: new Date().toISOString() });
       return true;
+    });
+  }
+
+  /** Gives a message back that `by` took as work: it waits for `by` again. */
+  unclaim(channel: string, id: number, by: string): Promise<void> {
+    return locked(this.channelDir(channel), async () => {
+      if (
+        !ackers(await this.lines(channel))
+          .get(id)
+          ?.has(by.toLowerCase())
+      )
+        return;
+      await this.append(channel, { kind: 'unack', id, by: by.slice(0, 100), time: new Date().toISOString() });
     });
   }
 

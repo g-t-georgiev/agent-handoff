@@ -63,7 +63,7 @@ describe('MCP connection routes', () => {
       expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({ mcpServers: {} });
       expect((await post('mcp/remove', { name: 'bad name' }))!.status).toBe(400);
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -113,7 +113,7 @@ describe('claude.ai import and links', () => {
       expect((await post('unlink', { key }))?.status).toBe(200);
       expect((await post('unlink', { key }))?.status).toBe(404);
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -184,7 +184,7 @@ describe('sign-in routes', () => {
       expect((await call('POST', { action: 'deny', request: record.id })).status).toBe(400);
       expect((await call('POST', { action: 'deny', request: 'ZZZZ' })).status).toBe(404);
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -231,7 +231,7 @@ describe('team routes', () => {
       const file = path.join(home, 'repo', '.agent-handoff', 'team.json');
       expect((await post({ action: 'save', file, text })).body).toMatchObject({ written: true, replaced: false });
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -256,7 +256,7 @@ describe('hub policy routes', () => {
       expect((await call('POST', { action: 'init' })).status).toBe(400);
       expect((await call('GET')).body.policy.models['claude-large']).toMatchObject({ vendor: 'claude' });
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -290,7 +290,7 @@ describe('runner config routes', () => {
       expect(typeof shown.body.keySet).toBe('boolean');
       expect(JSON.stringify(shown.body)).not.toContain('ahk_');
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -311,7 +311,7 @@ describe('events route', () => {
       expect(new TextDecoder().decode(value)).toContain('event: ready');
       abort.abort();
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -380,7 +380,7 @@ describe('team room routes', () => {
       expect(runner.body).toMatchObject({ applied: false, jobs: [] });
       expect(Array.isArray((await call('GET', 'tunnels')).body)).toBe(true);
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });

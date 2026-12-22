@@ -53,6 +53,23 @@ export async function postDue(
   return out;
 }
 
+/** Runs forever: every minute, gives back work whose runner went away. */
+export async function recoverRuns(env: Environment, log: (line: string) => void): Promise<never> {
+  const { recoverLost } = await import('../core/team/recover.ts');
+  const exchange = new Exchange(env);
+  for (;;) {
+    try {
+      const teams = await loadTeams(env).catch(() => undefined);
+      for (const w of await recoverLost(exchange, teams?.teams ?? [])) {
+        log(`${w.identity}'s run of ${w.kind} #${w.id} in ${w.channel} stopped; the work waits again`);
+      }
+    } catch (error) {
+      log(`recovering runs: ${(error as Error).message}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60_000));
+  }
+}
+
 /** Runs forever: every minute, tells the people who run web chats about work waiting for them. */
 export async function chatNotices(env: Environment, log: (line: string) => void): Promise<never> {
   const { noticeWaitingChats } = await import('../core/team/work-brief.ts');

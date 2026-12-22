@@ -58,7 +58,7 @@ beforeEach(async () => {
   teams = (await loadTeams(env)).teams;
 });
 afterEach(async () => {
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('the task model of a team', () => {
