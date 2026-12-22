@@ -293,6 +293,56 @@ Live tests with real agents (`scripts/live-agent.ts`: message, task, read-only, 
 
 - [ ] A hub on a separate computer, over a real tunnel.
 
+### 9b. Not yet tested live (listed 2026-12-22)
+
+Collaboration mode and the team features ([TEAM_ORCHESTRATION.md](TEAM_ORCHESTRATION.md)) that have not worked with the real thing yet. "Live" means a real agent, vendor API, account, device, chat site or second computer. The list comes from the live test in step 9 and from the session that built the teams, which tested by hand with scratch data on one Windows computer, over localhost, with stand-ins (scripted agents, a fake vendor, a fake passkey, a local webhook listener). Nearly everything also has automated tests.
+
+Tick an item once it has worked live, with the date and version. A release that comes first should name what is still open here.
+
+**Agents and the runner**
+
+- [ ] Codex and Gemini agents (step 9, postponed).
+- [ ] `runner --watch` and `runner hub --watch` over several rounds, a stop with Ctrl+C, a run that hits its timeout. No hand test recorded.
+- [x] Work from remote agents (2026-12-22, dev after PR 80, real Claude Code; posted over HTTP with an identity key): not taken by default; read-only with `--from-remote`, even with `--write` set; files written once the identity is trusted as `peer`; trust lowered after posting counts. `owner` not tried.
+- [ ] Two real agents working together in one channel. By hand: a script played the agents.
+- [ ] Progress, heartbeats and the "stuck" state during a long real run. By hand: scripted. Short Claude runs did report activity and usage.
+
+**Hub and live link**
+
+- [ ] A hub on a separate computer, over a real tunnel (step 9), kept running with `hub serve` and the GUIDE's systemd unit.
+- [ ] A hub on Linux or macOS. CI only runs the tests and the binary's smoke test on Linux.
+- [ ] claude.ai, ChatGPT and the Gemini app as connectors: sign-in, approval, binding to an identity, messages, files and tasks. By hand: approval of local sign-in requests, in the CLI and the app.
+- [x] Restoring a `hub backup` (2026-12-22, dev after PR 80): made while the hub ran, unzipped into an empty data folder with Windows' own unzip and by script. Rooms, task history, file versions, identities, team versions, people, policy and the audit log were the same; identity and operator keys still worked.
+- [ ] The app with a remote hub (`hub operator-key`, `hub remote`) on another computer over https. By hand (2026-12-22, one computer): live updates arrive within about a second and stay open while quiet. Two bugs found and fixed on branch `fix/ui-cache-and-loopback-agents`: updates did not come back after the hub was down, and went on after the key was revoked.
+- [ ] `hub serve` over days. By hand (2026-12-22, a few minutes): `--standup` posted once and not again after a restart; `--workers` with an outside agent, `runner --watch` with a stand-in agent, eight writers and backups on one data folder finished all 40 tasks with no lock errors. Not run: API workers in the mix. `--watch` loops stopped after one failed round; fixed on branch `fix/ui-cache-and-loopback-agents`.
+
+**Teams**
+
+- [ ] Setting up a real project: `team init`, `check`, `apply`, and hub policy. By hand: a made-up project.
+- [ ] Briefs reaching a real agent, and a coordinator that plans, posts subtasks and proposes team changes.
+- [ ] Model routing by tier starting real models, with a fallback when one is not available. By hand: previews only.
+- [ ] Dependencies, and a rejected review: back to the owner, a second attempt, escalation. By hand: scripted. Live with Claude: an approved review only.
+- [ ] Budgets stopping real work, and `team report` compared with the vendors' own numbers. By hand: made-up usage.
+- [ ] Standups, the audit log and path claims in real team work, and notices to a real webhook service. By hand: a local listener.
+
+**Members other than CLI agents**
+
+- [ ] API workers with real Anthropic, OpenAI and Gemini keys (billed per token).
+- [ ] People: an invite, a passkey on a real device, chat, comments and tasks on the hub's `/team/` page, and `person end` or `remove` during a session. By hand: a fake passkey.
+- [ ] Web chats with `brief`: paste the brief into a real chat, bring the answer back.
+- [ ] The browser extension, loaded into Chrome and used on chatgpt.com, claude.ai and gemini.google.com: pairing, Fill, Read, Send answer, unpairing. By hand: its panel as a page, against a local hub. The selectors in its site adapters have never met the real pages, so expect fixes. Read the sites' terms again first (extension/README.md).
+- [ ] A2A: an outside agent platform as a client, and an outside agent as a team member. The official JavaScript SDK works with the hub's endpoint (2026-12-22, one computer): version 0.3.5 as it is; version 1.3.0 only with its `legacyCompat` option, since the hub speaks A2A 0.3. With its default settings it finds no transport in the hub's card, so A2A 1.0 support is worth adding.
+
+**The app**
+
+- [x] The team screens in a real browser (the desktop app's built-in Chromium, on scratch data, during team steps 19 to 21): Teams, New team, team rooms, Team setup, the `/team/` page and the guided tour. The problems found were fixed.
+- [ ] The same screens in ordinary Chrome, Edge and Firefox, with a real team's data. They have no automated tests of their own; only the tour's steps do.
+
+**Known rough edges**
+
+- An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. That `localhost` and `127.0.0.1` counted as different is fixed on branch `fix/ui-cache-and-loopback-agents`.
+- After a rebuild, the browser could keep showing the old app page. The page is now sent with `Cache-Control: no-cache` (branch `fix/ui-cache-and-loopback-agents`). The original report was not reproduced, so watch for it.
+
 ### 10. Later
 
 - More agents: Cursor, Windsurf and VS Code chat history once their formats are researched.
