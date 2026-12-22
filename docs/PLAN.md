@@ -302,10 +302,10 @@ Tick an item once it has worked live, with the date and version. A release that 
 **Agents and the runner**
 
 - [ ] Codex and Gemini agents (step 9, postponed).
-- [ ] `runner --watch` and `runner hub --watch` over several rounds, a stop with Ctrl+C, a run that hits its timeout. No hand test recorded.
+- [ ] `runner --watch` and `runner hub --watch` over several rounds, and a stop with Ctrl+C. Live (2026-12-22, dev after PR 81, real Claude Code): `runner --watch` over several rounds, and a run that hit its time limit. Not tried: `runner hub --watch`, and Ctrl+C in a terminal (killing the runner also ended its agent).
 - [x] Work from remote agents (2026-12-22, dev after PR 80, real Claude Code; posted over HTTP with an identity key): not taken by default; read-only with `--from-remote`, even with `--write` set; files written once the identity is trusted as `peer`; trust lowered after posting counts. `owner` not tried.
-- [ ] Two real agents working together in one channel. By hand: a script played the agents.
-- [ ] Progress, heartbeats and the "stuck" state during a long real run. By hand: scripted. Short Claude runs did report activity and usage.
+- [x] Two real agents working together in one channel (2026-12-22, dev after PR 81, real Claude Code; `team-review` and `team-plan` in `scripts/live-agent.ts`): a worker and a reviewer over two attempts, and a lead whose subtasks a worker did.
+- [x] Progress, heartbeats and the "stuck" state (2026-12-22, dev after PR 81, real Claude Code): beats during a run of 40 seconds; "stuck" within 90 seconds of killing the runner. Progress steps came from the lead's session only: agents the runner wakes cannot report them (see the rough edges).
 
 **Hub and live link**
 
@@ -319,11 +319,11 @@ Tick an item once it has worked live, with the date and version. A release that 
 **Teams**
 
 - [ ] Setting up a real project: `team init`, `check`, `apply`, and hub policy. By hand: a made-up project.
-- [ ] Briefs reaching a real agent, and a coordinator that plans, posts subtasks and proposes team changes.
-- [ ] Model routing by tier starting real models, with a fallback when one is not available. By hand: previews only.
-- [ ] Dependencies, and a rejected review: back to the owner, a second attempt, escalation. By hand: scripted. Live with Claude: an approved review only.
-- [ ] Budgets stopping real work, and `team report` compared with the vendors' own numbers. By hand: made-up usage.
-- [ ] Standups, the audit log and path claims in real team work, and notices to a real webhook service. By hand: a local listener.
+- [ ] A coordinator the runner wakes. Live (2026-12-22, dev after PR 81, real Claude Code): briefs reached the agents; a lead in a session with agent-handoff connected planned, posted dependent subtasks and proposed a team change. A lead woken by the runner cannot do that yet (see the rough edges).
+- [x] Model routing by tier (2026-12-22, dev after PR 81, real Claude Code): light and standard started haiku and sonnet; a model id that does not exist fell back to the next alias.
+- [x] Dependencies, and a rejected review (2026-12-22, dev after PR 81, real Claude Code): a held task started once the first was done and used its result; a rejected result came back a tier higher and was approved; a run out of attempts went to the coordinator. This found that a second attempt never saw the reviewer's notes; fixed.
+- [x] Budgets (2026-12-22, dev after PR 81, real Claude Code): a member over its daily budget was not started and the lead was told; `team report` had the same tokens and cost as Claude Code's own results. Other vendors report no usage.
+- [ ] Notices to a real webhook service. By hand: a local listener. Standups, the audit log and a path claim worked in the live team run (2026-12-22).
 
 **Members other than CLI agents**
 
@@ -340,6 +340,10 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 **Known rough edges**
 
+- Agents the runner wakes cannot use agent-handoff's own tools, even where it is connected: Claude Code asks for permission and nobody is there to give it (checked 2026-12-22). So they cannot report progress, claim paths or comment, and a woken coordinator cannot post tasks, though their briefs ask for it. To decide: which tools the runner allows, and for whom.
+- Work a local agent posts always runs read-only, whatever its trust (`trustOfWork` in `src/core/exchange/work.ts`). So a coordinator on this computer cannot have files changed; one that signs in with a key and is trusted as `peer` can.
+- Review tasks have no tier, so reviewers run on the CLI's default model. In the live run two Opus reviews of one sentence were about three quarters of the cost.
+- A task whose runner was killed stays "working" (shown as stuck) until someone moves it back with `task update <channel> <id> --state submitted`.
 - An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. That `localhost` and `127.0.0.1` counted as different is fixed on branch `fix/ui-cache-and-loopback-agents`.
 - After a rebuild, the browser could keep showing the old app page. The page is now sent with `Cache-Control: no-cache` (branch `fix/ui-cache-and-loopback-agents`). The original report was not reproduced, so watch for it.
 
