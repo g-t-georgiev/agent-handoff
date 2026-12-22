@@ -40,6 +40,7 @@ import {
   logRouting,
   modelUnavailable,
   routeWork,
+  tierOf,
   withModel,
   type ModelChoice,
   type RouteDecision,
@@ -539,8 +540,10 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
   const teams = await loadTeams(env).catch((error: Error) => error);
   const routeOf = (identity: string, agent: RunAgent, item: WorkItem): RouteDecision | undefined => {
     const tier = item.task?.tier;
-    if (teams instanceof Error) return tier ? { refused: teams.message } : undefined;
-    return routeWork(teams, { identity, agent, channel: item.channel, ...(tier ? { tier } : {}) });
+    // A review is never refused; it then runs on the CLI's default model.
+    if (teams instanceof Error)
+      return tier && item.task?.reviewOf === undefined ? { refused: teams.message } : undefined;
+    return routeWork(teams, { identity, agent, channel: item.channel, ...tierOf(item.task) });
   };
   const teamList = teams instanceof Error ? [] : teams.teams;
   const budget = budgetChecker(exchange, teamList);

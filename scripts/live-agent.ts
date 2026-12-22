@@ -323,7 +323,7 @@ const teamChecks: Record<string, () => Promise<string>> = {
         Builder: {},
         QA: { rules: [`Reject a text whose last line is not exactly "${line}", and say that this line is missing.`] },
       },
-      { review: { light: 'QA', standard: 'QA' }, escalation: { retryUp: 1, maxAttempts: 3 } },
+      { review: { light: 'QA', standard: { by: 'QA', tier: 'light' } }, escalation: { retryUp: 1, maxAttempts: 3 } },
     );
     const what = 'Write one sentence that invites players to a kart race';
     await cli(p.home, ['task', 'post', CHANNEL, what, '--to', 'Builder', '--tier', 'light']);
@@ -334,7 +334,18 @@ const teamChecks: Record<string, () => Promise<string>> = {
     assert.match(notes, /Rejected by QA/);
     assert.deepEqual([task.attempts, task.tier], [2, 'standard'], notes);
     assert.ok((await read(p, 'task-1-result.md')).includes(line), 'the second attempt ignored the note');
-    return 'rejected with a note, done again a tier higher, approved';
+    const routing = await fs.readFile(path.join(p.exchange.channelDir(CHANNEL), 'routing.jsonl'), 'utf8');
+    const reviews = routing
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { identity: string; model?: string })
+      .filter((run) => run.identity === 'QA');
+    assert.deepEqual(
+      reviews.map((run) => run.model),
+      ['haiku', 'haiku'],
+      'the reviews did not run on the tier set for them',
+    );
+    return 'rejected with a note, done again a tier higher, approved; both reviews on the light tier';
   },
   async 'team-limits'() {
     const p = await team(

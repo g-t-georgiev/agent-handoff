@@ -37,6 +37,7 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ### Changed
 
+- A review runs on the tier of the task it checks, no longer on the CLI's default model. `"review": { "heavy": { "by": "QA", "tier": "standard" } }` in `team.json`, or the Review step in the app, chooses another tier.
 - An identity's trust (`identity trust`) also counts for work it posts on this computer, so a trusted coordinator can have files changed. Before, such work always ran read-only. Identities you trusted for the live link get this too.
 - What a trusted agent replies to an untrusted message is no longer trusted.
 - A file put into the exchange under a name that exists becomes its next version (`notes@v2.md` on disk), no longer `notes-2.md`. `list_files` shows each name once, and `handover import exchange:<channel>` reads every version of the reply file.

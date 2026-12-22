@@ -23,7 +23,7 @@ import { reportWork, workFor, type WorkItem, type WorkOutcome } from '../../core
 import { taskContext } from '../../core/exchange/work-context.ts';
 import type { Environment } from '../../core/index.ts';
 import { briefsFor, briefText, loadTeams, memberOf, type LoadedTeam } from '../../core/team/brief.ts';
-import { logRouting, routeWork, type ModelChoice } from '../../core/team/route.ts';
+import { logRouting, routeWork, tierOf, type ModelChoice } from '../../core/team/route.ts';
 import { VENDORS, type Vendor } from '../../core/team/schema.ts';
 import { offeredTo, retryFor, teamIn } from '../../core/team/tasks.ts';
 import { budgetChecker, recordUsage, usageEntry } from '../../core/team/usage.ts';
@@ -188,6 +188,7 @@ export async function apiWorkerCommand(
         identity: identity.name,
         vendor: m.vendor,
         channel: item.channel,
+        ...tierOf(item.task),
         ...(tier ? { tier } : {}),
       });
       if ('refused' in decided) {

@@ -7,7 +7,9 @@ import { Exchange } from '../exchange/exchange.ts';
 import { Identities } from '../exchange/identities.ts';
 import { loadTeams } from './brief.ts';
 import { parseTeam } from './check.ts';
-import { logRouting, modelUnavailable, readRouting, routeWork, withModel } from './route.ts';
+import { TaskBoard } from '../exchange/tasks.ts';
+import { logRouting, modelUnavailable, readRouting, routeWork, tierOf, withModel } from './route.ts';
+import { prepareTask } from './tasks.ts';
 import { policyFile, TeamStore } from './store.ts';
 
 let home: string;
@@ -45,6 +47,7 @@ beforeEach(async () => {
         Helper: { identity: 'Codex', tiers: ['heavy'] },
         Docs: { identity: 'Gemini' },
       },
+      review: { heavy: { by: 'Builder', tier: 'light' }, light: 'Helper' },
     }).config!,
     { hash: 'h' },
   );
@@ -78,6 +81,41 @@ describe('model routing', () => {
     expect(refused('Codex', 'codex', 'light')).toMatch(/Helper may not run light tasks in game/);
     expect(refused('Claude', 'claude', 'huge')).toMatch(/game has no tier huge \(its tiers: light, heavy\)/);
     expect(refused('Gemini', 'gemini', 'heavy')).toMatch(/heavy tier of game has no google model for Docs/);
+  });
+
+  it('runs a review on the tier set for it, and never refuses one', async () => {
+    const teams = await loadTeams(env);
+    const board = new TaskBoard(new Exchange(env));
+    const reviewed = async (to: string, tier: string) => {
+      const task = await board.post(
+        'game',
+        { name: 'user' },
+        prepareTask(teams.teams, 'game', { title: 'x', to, tier }),
+      );
+      await board.claim('game', { name: to }, task.id);
+      const { inReview } = await board.update('game', { name: to }, task.id, { state: 'completed' });
+      return board.get('game', inReview!);
+    };
+    const route = (identity: string, agent: 'claude' | 'codex' | 'gemini', task: Parameters<typeof tierOf>[0]) => {
+      const decided = routeWork(teams, { identity, agent, channel: 'game', ...tierOf(task) });
+      expect(decided).toHaveProperty('route');
+      return 'route' in decided ? decided.route : undefined;
+    };
+    // Set for the tier: a heavy result, checked on light.
+    const heavy = await reviewed('Codex', 'heavy');
+    expect([heavy.to, heavy.tier]).toEqual(['Claude', 'heavy']);
+    expect(route('Claude', 'claude', heavy)).toMatchObject({ tier: 'light', choice: { alias: 'claude-small' } });
+    // The task's own tier, or the nearest the reviewer has a model for.
+    const light = await reviewed('Claude', 'light');
+    expect(light.to).toBe('Codex');
+    expect(route('Codex', 'codex', light)).toMatchObject({
+      tier: 'heavy',
+      choice: { alias: 'gpt-large' },
+      note: expect.stringMatching(/no light model/),
+    });
+    expect(route('Claude', 'claude', light)?.choice?.alias).toBe('claude-small');
+    const none = route('Gemini', 'gemini', light);
+    expect([none?.choice, none?.note]).toEqual([undefined, expect.stringMatching(/default model/)]);
   });
 
   it('leaves the CLI default when there is no tier, or no team for the agent', async () => {

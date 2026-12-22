@@ -275,7 +275,15 @@ export function checkTeam(config: TeamConfig, policy: HubPolicy, identities?: Id
   for (const [tier, reviewer] of Object.entries(config.review ?? {})) {
     const path = `review.${tier}`;
     if (!tiers.has(tier)) error(path, `No tier ${tier} in tiers.`);
-    if (reviewer !== null && !memberNames.has(lower(reviewer))) error(path, `No member ${reviewer}.`);
+    if (reviewer === null) continue;
+    const { by, tier: on = tier } = typeof reviewer === 'string' ? { by: reviewer } : reviewer;
+    const name = memberNames.get(lower(by));
+    if (!name) error(path, `No member ${by}.`);
+    if (!tiers.has(on)) {
+      if (on !== tier) error(`${path}.tier`, `No tier ${on} in tiers.`);
+    } else if (name && config.members[name]!.tiers?.length && !config.members[name]!.tiers!.includes(on)) {
+      warning(path, `${name} may not run ${on} tasks, so its reviews run on the nearest tier it may run.`);
+    }
   }
 
   const ok = !notes.some((n) => n.level === 'error');

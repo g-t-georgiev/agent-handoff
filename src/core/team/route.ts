@@ -9,6 +9,11 @@
 // The router never picks a lower tier on its own. Without a tier, or outside
 // any team, the CLI runs its own default model.
 //
+// Reviews are different: a finished task waits for them, so they are never refused.
+// A review runs on the tier the project sets for reviews of the task's tier, else on
+// the task's own; when the reviewer has no model there, on the nearest tier it has one
+// for (higher first), and failing that on the CLI's default model.
+//
 // Every run is logged in <channel>/routing.jsonl (tier, alias, model, fallback,
 // outcome), so the operator can see later where a lower tier would have done.
 
@@ -19,7 +24,8 @@ import type { RunAgent } from '../exchange/identities.ts';
 import type { LoadedTeam } from './brief.ts';
 import { memberOf } from './brief.ts';
 import { audit } from '../exchange/audit.ts';
-import type { HubPolicy, Vendor } from './schema.ts';
+import type { ExchangeTask } from '../exchange/tasks.ts';
+import { reviewOfTier, type HubPolicy, type Vendor } from './schema.ts';
 
 /** The vendor of each CLI agent the runner starts. */
 export const AGENT_VENDOR: Record<RunAgent, Vendor> = { claude: 'claude', codex: 'openai', gemini: 'google' };
@@ -59,10 +65,24 @@ function chain(policy: HubPolicy, alias: string): ModelChoice[] {
   return out;
 }
 
+const vendorOf = (work: { agent: RunAgent } | { vendor: Vendor }): Vendor =>
+  'vendor' in work ? work.vendor : AGENT_VENDOR[work.agent];
+
+/** What routing needs to know of a task. */
+export const tierOf = (
+  task: Pick<ExchangeTask, 'tier' | 'reviewOf'> | undefined,
+): { tier?: string; review?: true } => ({
+  ...(task?.tier ? { tier: task.tier } : {}),
+  ...(task?.reviewOf !== undefined ? { review: true as const } : {}),
+});
+
 /** Picks the model for a piece of work, or refuses it with the reason. */
 export function routeWork(
   loaded: { policy: HubPolicy; teams: LoadedTeam[] },
-  work: { identity: string; channel: string; tier?: string } & ({ agent: RunAgent } | { vendor: Vendor }),
+  work: { identity: string; channel: string; tier?: string; review?: boolean } & (
+    | { agent: RunAgent }
+    | { vendor: Vendor }
+  ),
 ): RouteDecision {
   const team = loaded.teams.find(
     (t) => t.effective.channels.includes(work.channel) && memberOf(t.effective, work.identity) !== undefined,
@@ -84,6 +104,30 @@ export function routeWork(
   const member = memberOf(effective, work.identity)!;
   const base = { project: team.applied.project, member };
   if (!work.tier) return { route: { ...base, fallbacks: [], note: "no tier; the CLI's default model" } };
+  if (work.review) {
+    const wanted = reviewOfTier(effective, work.tier)?.tier ?? work.tier;
+    const order = Object.keys(effective.tiers);
+    const at = order.indexOf(wanted);
+    const mine = effective.members[member]!.tiers;
+    const nearest = [...order.slice(Math.max(at, 0)), ...order.slice(0, Math.max(at, 0)).reverse()];
+    for (const tier of nearest) {
+      if (mine?.length && !mine.includes(tier)) continue;
+      const alias = effective.tiers[tier]![vendorOf(work)];
+      const [choice, ...fallbacks] = alias ? chain(loaded.policy, alias) : [];
+      if (!choice) continue;
+      const note =
+        tier === wanted ? {} : { note: `${member} has no ${wanted} model for this review; ${tier} is the nearest` };
+      return { route: { ...base, tier, choice, fallbacks, ...note } };
+    }
+    return {
+      route: {
+        ...base,
+        tier: wanted,
+        fallbacks: [],
+        note: `no tier has a model for ${member}; the CLI's default model`,
+      },
+    };
+  }
   const tier = work.tier;
   const byVendor = effective.tiers[tier];
   if (!byVendor) {
@@ -97,7 +141,7 @@ export function routeWork(
       refused: `${member} may not run ${tier} tasks in ${team.applied.project} (its tiers: ${allowed.join(', ')})`,
     };
   }
-  const vendor = 'vendor' in work ? work.vendor : AGENT_VENDOR[work.agent];
+  const vendor = vendorOf(work);
   const alias = byVendor[vendor];
   if (!alias) {
     return {

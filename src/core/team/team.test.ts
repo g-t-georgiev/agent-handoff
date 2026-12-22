@@ -162,7 +162,7 @@ describe('checking a team against a hub', () => {
         t.members.Frontend.tiers = ['medium'];
         t.members.Reviewer.identity = 'CODEX-PC-A';
         t.lead = 'Frontend';
-        t.review = { heavy: 'Nobody', medium: null };
+        t.review = { heavy: 'Nobody', medium: null, light: { by: 'Reviewer', tier: 'huge' } };
         t.budget.perTask = { medium: 10 };
       }),
       policy,
@@ -178,6 +178,7 @@ describe('checking a team against a hub', () => {
       'error lead',
       'error review.heavy',
       'error review.medium',
+      'error review.light.tier',
     ]);
   });
 

@@ -321,7 +321,7 @@ Tick an item once it has worked live, with the date and version. A release that 
 - [ ] Setting up a real project: `team init`, `check`, `apply`, and hub policy. By hand: a made-up project.
 - [x] A coordinator the runner wakes (2026-12-22, branch `feat/runner-agent-tools`, real Claude Code; `team-lead` in `scripts/live-agent.ts`): it reported progress, posted dependent subtasks and a follow-up to itself, and was woken again to put the results together. `tools` checks progress, path claims and files, also for a hub.
 - [x] Model routing by tier (2026-12-22, dev after PR 81, real Claude Code): light and standard started haiku and sonnet; a model id that does not exist fell back to the next alias.
-- [x] Dependencies, and a rejected review (2026-12-22, dev after PR 81, real Claude Code): a held task started once the first was done and used its result; a rejected result came back a tier higher and was approved; a run out of attempts went to the coordinator. This found that a second attempt never saw the reviewer's notes; fixed.
+- [x] Dependencies, and a rejected review (2026-12-22, dev after PR 81, real Claude Code): a held task started once the first was done and used its result; a rejected result came back a tier higher and was approved; a run out of attempts went to the coordinator. Since branch `feat/review-tiers` reviews run on a tier too, checked in the same run (haiku for both). This found that a second attempt never saw the reviewer's notes; fixed.
 - [x] Budgets (2026-12-22, dev after PR 81, real Claude Code): a member over its daily budget was not started and the lead was told; `team report` had the same tokens and cost as Claude Code's own results. Other vendors report no usage.
 - [ ] Notices to a real webhook service. By hand: a local listener. Standups, the audit log and a path claim worked in the live team run (2026-12-22).
 
@@ -340,7 +340,6 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 **Known rough edges**
 
-- Review tasks have no tier, so reviewers run on the CLI's default model. In the live run two Opus reviews of one sentence were about three quarters of the cost.
 - A task whose runner was killed stays "working" (shown as stuck) until someone moves it back with `task update <channel> <id> --state submitted`.
 - An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. That `localhost` and `127.0.0.1` counted as different is fixed on branch `fix/ui-cache-and-loopback-agents`.
 - After a rebuild, the browser could keep showing the old app page. The page is now sent with `Cache-Control: no-cache` (branch `fix/ui-cache-and-loopback-agents`). The original report was not reproduced, so watch for it.

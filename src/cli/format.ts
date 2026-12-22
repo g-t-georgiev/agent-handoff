@@ -850,7 +850,8 @@ export function formatRunner(result: RunnerResult): string {
       lines.push(
         `  tier ${r.tier}: ${r.choice.alias} (${r.choice.model}${r.choice.effort ? `, ${r.choice.effort} effort` : ''})${r.fellBackFrom ? `, after ${r.fellBackFrom} was not available` : r.fallbacks.length && !job.outcome ? `; falls back to ${r.fallbacks.map((x) => x.alias).join(', then ')}` : ''}`,
       );
-    } else if (r?.note) lines.push(`  model: ${r.note}`);
+    }
+    if (r?.note) lines.push(`  model: ${r.note}`);
     if (job.outcome) {
       lines.push(
         `  exit ${job.outcome.exitCode}; ${job.outcome.posted}${job.outcome.file ? `, result in ${job.outcome.file}` : ''}`,

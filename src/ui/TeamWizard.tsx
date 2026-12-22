@@ -58,7 +58,7 @@ interface Form {
   tiers: Record<string, Record<string, string>>;
   daily: string;
   perTask: Record<string, string>;
-  review: Record<string, string>;
+  review: Record<string, { by: string; tier: string }>;
   members: MemberForm[];
   /** Keys of the file the form does not edit, kept as they are (leadWait, escalation, $schema). */
   rest: Record<string, unknown>;
@@ -99,7 +99,12 @@ function toForm(config: Record<string, any>, folder: string): Form {
     tiers: structuredClone(tiers),
     daily: budget.daily?.tokens ? String(budget.daily.tokens) : '',
     perTask: Object.fromEntries(Object.entries(budget.perTask ?? {}).map(([k, v]) => [k, String(v)])),
-    review: Object.fromEntries(Object.entries(review).map(([k, v]) => [k, (v as string | null) ?? ''])),
+    review: Object.fromEntries(
+      Object.entries(review as Record<string, string | { by: string; tier?: string } | null>).map(([k, v]) => [
+        k,
+        v !== null && typeof v === 'object' ? { by: v.by, tier: v.tier ?? '' } : { by: v ?? '', tier: '' },
+      ]),
+    ),
     members: Object.entries(members as Record<string, any>).map(([name, m]) => ({
       name,
       identity: m.identity ?? name,
@@ -137,7 +142,7 @@ function toConfig(form: Form): Record<string, unknown> {
   const review = Object.fromEntries(
     Object.entries(form.review)
       .filter(([tier]) => tiers[tier])
-      .map(([tier, who]) => [tier, who || null]),
+      .map(([tier, { by, tier: on }]) => [tier, !by ? null : on && on !== tier && tiers[on] ? { by, tier: on } : by]),
   );
   const members = Object.fromEntries(
     form.members
@@ -661,26 +666,57 @@ export function TeamWizard(props: { editing?: AppliedView; onDone: (channel?: st
         <div className="wizard-body">
           {tierNames.length ? (
             tierNames.map((tier) => (
-              <label key={tier}>
-                {tier} tasks are reviewed by{' '}
-                <select
-                  value={form.review[tier] ?? ''}
-                  onChange={(e) => set({ review: { ...form.review, [tier]: e.target.value } })}
-                >
-                  <option value="">nobody</option>
-                  {form.members
-                    .filter((m) => m.name.trim())
-                    .map((m) => (
-                      <option key={m.name} value={m.name}>
-                        {m.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
+              <div key={tier} className="review-row">
+                <label>
+                  {tier} tasks are reviewed by{' '}
+                  <select
+                    value={form.review[tier]?.by ?? ''}
+                    onChange={(e) =>
+                      set({
+                        review: { ...form.review, [tier]: { tier: '', ...form.review[tier], by: e.target.value } },
+                      })
+                    }
+                  >
+                    <option value="">nobody</option>
+                    {form.members
+                      .filter((m) => m.name.trim())
+                      .map((m) => (
+                        <option key={m.name} value={m.name}>
+                          {m.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                {form.review[tier]?.by ? (
+                  <label>
+                    {' '}
+                    on{' '}
+                    <select
+                      aria-label={`Tier for reviews of ${tier} tasks`}
+                      value={form.review[tier].tier}
+                      onChange={(e) =>
+                        set({ review: { ...form.review, [tier]: { by: form.review[tier]!.by, tier: e.target.value } } })
+                      }
+                    >
+                      <option value="">the same tier</option>
+                      {tierNames
+                        .filter((t) => t !== tier)
+                        .map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
             ))
           ) : (
             <p className="meta">Add tiers first; review is set per tier.</p>
           )}
+          {tierNames.length ? (
+            <p className="meta">The tier decides which model reviews. A lighter one costs less and checks less.</p>
+          ) : null}
         </div>
       ) : null}
 
