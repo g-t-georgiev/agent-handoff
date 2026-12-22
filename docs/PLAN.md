@@ -31,7 +31,7 @@ Discover AI agent sessions on this computer (any agent, any form: CLI, desktop a
 
 Driving use case: a game project (a claude.ai Projects-tab project worked through Claude Code sessions in several local folders, with Meshy for 3D assets). Nothing in the tool is tied to it; it only supplied realistic shapes of data.
 
-## Current state (2026-12-19)
+## Current state (2026-12-22)
 
 - **Released:** v0.2.0 (PR 32, merge commit a7c6a12, https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0). Binaries for Windows x64, macOS arm64/x64 and Linux x64 plus SHA256SUMS. `dev` and `main` are at the same commit; Sync dev fast-forwards `dev` with the "sync-dev workflow" deploy key.
 - **Reads:**
@@ -52,6 +52,8 @@ Driving use case: a game project (a claude.ai Projects-tab project worked throug
 - **Handover (PR 38):** PROJECT_HANDOVER layout, agent-neutral prompts as the main route, `handover request`/`request_handover` between agents, `handover import`, `handover fill`.
 - **Released:** v0.3.0 (PR 43 version bump, PR 44 merge commit 43b6e2f, https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.3.0), 2026-12-20. dev and main at 43b6e2f.
 - **Then:** collaboration mode (step 9, PRs 51–53), followed by team orchestration (PRs 55–76, [TEAM_ORCHESTRATION.md](TEAM_ORCHESTRATION.md)), the manual and the first-run tour.
+- **Then, after the live team run (2026-12-22, unreleased):** agents the runner wakes get agent-handoff's tools and the context of their work; trusted coordinators on this computer can have files changed; reviews run on a tier; work comes back by itself when its runner goes away, and Ctrl+C gives it back; A2A 1.0 next to 0.3, with streams; browser tests (`bun run test:browsers`).
+- **Next:** what is open in step 9b. The whole `scripts/live-agent.ts` set passed with real Claude Code on this state. Every open item needs something this computer or its accounts do not have: a second computer or a tunnel, Codex and Gemini signed in, API keys that are billed, the real chat sites, a phone.
 
 ## Steps
 
@@ -305,7 +307,7 @@ Tick an item once it has worked live, with the date and version. A release that 
 - [x] `runner --watch` and `runner hub --watch` over several rounds, a run that hit its time limit, and a stop with Ctrl+C in a Windows console (2026-12-22, real Claude Code; `hub-watch` in `scripts/live-agent.ts`): the agent ended and its task went back to the hub without using an attempt.
 - [x] Work from remote agents (2026-12-22, dev after PR 80, real Claude Code; posted over HTTP with an identity key): not taken by default; read-only with `--from-remote`, even with `--write` set; files written once the identity is trusted as `peer`; trust lowered after posting counts. `owner` not tried.
 - [x] Two real agents working together in one channel (2026-12-22, dev after PR 81, real Claude Code; `team-review` and `team-plan` in `scripts/live-agent.ts`): a worker and a reviewer over two attempts, and a lead whose subtasks a worker did.
-- [x] Progress, heartbeats and the "stuck" state (2026-12-22, dev after PR 81, real Claude Code): beats during a run of 40 seconds; "stuck" within 90 seconds of killing the runner. Agents the runner wakes report their steps since branch `feat/runner-agent-tools`.
+- [x] Progress, heartbeats and the "stuck" state (2026-12-22, dev after PR 81, real Claude Code): beats during a run of 40 seconds; "stuck" within 90 seconds of killing the runner. Agents the runner wakes report their steps since the runner gives them tools.
 
 **Hub and live link**
 
@@ -313,15 +315,15 @@ Tick an item once it has worked live, with the date and version. A release that 
 - [ ] A hub on Linux or macOS. CI only runs the tests and the binary's smoke test on Linux.
 - [ ] claude.ai, ChatGPT and the Gemini app as connectors: sign-in, approval, binding to an identity, messages, files and tasks. By hand: approval of local sign-in requests, in the CLI and the app.
 - [x] Restoring a `hub backup` (2026-12-22, dev after PR 80): made while the hub ran, unzipped into an empty data folder with Windows' own unzip and by script. Rooms, task history, file versions, identities, team versions, people, policy and the audit log were the same; identity and operator keys still worked.
-- [ ] The app with a remote hub (`hub operator-key`, `hub remote`) on another computer over https. By hand (2026-12-22, one computer): live updates arrive within about a second and stay open while quiet. Two bugs found and fixed on branch `fix/ui-cache-and-loopback-agents`: updates did not come back after the hub was down, and went on after the key was revoked.
-- [ ] `hub serve` over days. By hand (2026-12-22, a few minutes): `--standup` posted once and not again after a restart; `--workers` with an outside agent, `runner --watch` with a stand-in agent, eight writers and backups on one data folder finished all 40 tasks with no lock errors. Not run: API workers in the mix. `--watch` loops stopped after one failed round; fixed on branch `fix/ui-cache-and-loopback-agents`.
+- [ ] The app with a remote hub (`hub operator-key`, `hub remote`) on another computer over https. By hand (2026-12-22, one computer): live updates arrive within about a second and stay open while quiet. Two bugs found and fixed: updates did not come back after the hub was down, and went on after the key was revoked.
+- [ ] `hub serve` over days. By hand (2026-12-22, a few minutes): `--standup` posted once and not again after a restart; `--workers` with an outside agent, `runner --watch` with a stand-in agent, eight writers and backups on one data folder finished all 40 tasks with no lock errors. Not run: API workers in the mix. `--watch` loops stopped after one failed round; fixed.
 
 **Teams**
 
 - [ ] Setting up a real project: `team init`, `check`, `apply`, and hub policy. By hand: a made-up project.
-- [x] A coordinator the runner wakes (2026-12-22, branch `feat/runner-agent-tools`, real Claude Code; `team-lead` in `scripts/live-agent.ts`): it reported progress, posted dependent subtasks and a follow-up to itself, and was woken again to put the results together. `tools` checks progress, path claims and files, also for a hub.
+- [x] A coordinator the runner wakes (2026-12-22, real Claude Code; `team-lead` in `scripts/live-agent.ts`): it reported progress, posted dependent subtasks and a follow-up to itself, and was woken again to put the results together. `tools` checks progress, path claims and files, also for a hub.
 - [x] Model routing by tier (2026-12-22, dev after PR 81, real Claude Code): light and standard started haiku and sonnet; a model id that does not exist fell back to the next alias.
-- [x] Dependencies, and a rejected review (2026-12-22, dev after PR 81, real Claude Code): a held task started once the first was done and used its result; a rejected result came back a tier higher and was approved; a run out of attempts went to the coordinator. Since branch `feat/review-tiers` reviews run on a tier too, checked in the same run (haiku for both). This found that a second attempt never saw the reviewer's notes; fixed.
+- [x] Dependencies, and a rejected review (2026-12-22, dev after PR 81, real Claude Code): a held task started once the first was done and used its result; a rejected result came back a tier higher and was approved; a run out of attempts went to the coordinator. Reviews run on a tier too now, checked in the same run (haiku for both). This found that a second attempt never saw the reviewer's notes; fixed.
 - [x] Budgets (2026-12-22, dev after PR 81, real Claude Code): a member over its daily budget was not started and the lead was told; `team report` had the same tokens and cost as Claude Code's own results. Other vendors report no usage.
 - [ ] Notices to a real webhook service. By hand: a local listener. Standups, the audit log and a path claim worked in the live team run (2026-12-22).
 
@@ -340,8 +342,8 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 **Known rough edges**
 
-- An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. That `localhost` and `127.0.0.1` counted as different is fixed on branch `fix/ui-cache-and-loopback-agents`.
-- After a rebuild, the browser could keep showing the old app page. The page is now sent with `Cache-Control: no-cache` (branch `fix/ui-cache-and-loopback-agents`). The original report was not reproduced, so watch for it.
+- An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. That `localhost` and `127.0.0.1` counted as different is fixed.
+- After a rebuild, the browser could keep showing the old app page. The page is now sent with `Cache-Control: no-cache`. The original report was not reproduced, so watch for it.
 
 ### 10. Later
 
