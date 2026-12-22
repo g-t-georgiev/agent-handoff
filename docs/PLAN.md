@@ -279,6 +279,20 @@ Split into three PRs:
 
 A2A (checked 2026-12-20): v1.0 is current (A2A-Version header; absent means 0.3); Agent Card at a well-known path; JSON-RPC, gRPC and HTTP+JSON bindings. Adopted now: the task state vocabulary. The Agent Card and A2A endpoint came later, in team orchestration step 20 (PR 75), and outside A2A agents as members in step 21 (PR 76). Sources: https://aaif.io/blog/a2a-v1-0-a-builder-s-guide-part-1-discovery-tasks-and-clients, https://docs.cloud.google.com/gemini-enterprise-cx/cx-agent-studio/reference/rpc/lf.a2a.v1
 
+Live tests with real agents (`scripts/live-agent.ts`: message, task, read-only, write, review, review through a hub, `handover fill`):
+
+- [x] Claude Code 2.1.319 on Windows: 7 of 7 on the compiled build (2026-12-22).
+- [ ] Codex CLI: postponed (2026-12-22), nothing run yet. 0.179.0 is installed on the test computer; needs a sign-in. When it is taken up, run one check first (`--agent codex --only task`): OpenAI's help center lists Codex in the ChatGPT Free plan, but its pricing page names only the desktop app for Free, so the CLI may refuse a free account.
+- [ ] Gemini, with a personal Google account: postponed (2026-12-22, stopped at the sign-in). Since 2026-06-18 Gemini CLI no longer serves personal accounts, free or Google AI Pro/Ultra; it still takes Code Assist Standard/Enterprise licenses and paid API keys. Google's replacement is Antigravity CLI (`agy`), which the runner does not support yet. In order:
+  1. Research `agy`: read-only and write modes for headless runs (`agy -p`; its `--dangerously-skip-permissions` is not an option), the prompt on standard input, whether Google's terms allow a runner to start it on a personal account, and the reported hang without a terminal (google-antigravity/antigravity-cli issue 318).
+  2. Add it as an agent of the runner, `handover request` and `handover fill`, beside `gemini`, and to `scripts/live-agent.ts`.
+  3. Sign in with the personal account and run the live test.
+  4. Say in the GUIDE and MANUAL which Google accounts work with which CLI.
+
+  Sources: https://github.com/google-gemini/gemini-cli, https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/, https://antigravity.google/docs/cli/headless, https://developers.openai.com/codex/pricing
+
+- [ ] A hub on a separate computer, over a real tunnel.
+
 ### 10. Later
 
 - More agents: Cursor, Windsurf and VS Code chat history once their formats are researched.

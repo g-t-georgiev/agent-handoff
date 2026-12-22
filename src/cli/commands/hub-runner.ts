@@ -17,7 +17,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { RunConfig, Trust } from '../../core/exchange/identities.ts';
 import type { ExchangeTask } from '../../core/exchange/tasks.ts';
-import type { WorkItem } from '../../core/exchange/work.ts';
+import type { ReviewFile, WorkItem } from '../../core/exchange/work.ts';
 import { redact, type Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
 import { runCapture } from './handover-request.ts';
@@ -297,6 +297,7 @@ export async function hubRunnerCommand(
       })) as {
         claimed: boolean;
         why?: string;
+        files?: ReviewFile[];
       };
       if (!claim.claimed) {
         skipped.push({
@@ -311,6 +312,7 @@ export async function hubRunnerCommand(
       const brief = await briefOf(job.channel);
       const prompt = runnerPrompt(job, {
         text: job.text,
+        ...(claim.files ? { files: claim.files } : {}),
         ...(job.task ? { task: job.task } : {}),
         ...(brief ? { brief } : {}),
       });
