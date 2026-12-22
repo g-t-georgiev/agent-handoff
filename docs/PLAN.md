@@ -52,7 +52,8 @@ Driving use case: a game project (a claude.ai Projects-tab project worked throug
 - **Handover (PR 38):** PROJECT_HANDOVER layout, agent-neutral prompts as the main route, `handover request`/`request_handover` between agents, `handover import`, `handover fill`.
 - **Released:** v0.3.0 (PR 43 version bump, PR 44 merge commit 43b6e2f, https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.3.0), 2026-12-20. dev and main at 43b6e2f.
 - **Then:** collaboration mode (step 9, PRs 51–53), followed by team orchestration (PRs 55–76, [TEAM_ORCHESTRATION.md](TEAM_ORCHESTRATION.md)), the manual and the first-run tour.
-- **Then, after the live team run (2026-12-22, unreleased):** agents the runner wakes get agent-handoff's tools and the context of their work; trusted coordinators on this computer can have files changed; reviews run on a tier; work comes back by itself when its runner goes away, and Ctrl+C gives it back; A2A 1.0 next to 0.3, with streams; browser tests (`bun run test:browsers`).
+- **Then, after the live team run (2026-12-22):** agents the runner wakes get agent-handoff's tools and the context of their work; trusted coordinators on this computer can have files changed; reviews run on a tier; work comes back by itself when its runner goes away, and Ctrl+C gives it back; A2A 1.0 next to 0.3, with streams; browser tests (`bun run test:browsers`).
+- **Released:** v0.4.0 (PR 92 version bump, PR 93 merge commit 8906c59, https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.4.0), 2026-12-22. dev and main at 8906c59.
 - **Next:** what is open in step 9b. The whole `scripts/live-agent.ts` set passed with real Claude Code on this state. Most open items need something this computer or its accounts do not have: a second computer or a tunnel, Codex and Gemini signed in, API keys that are billed, the real chat sites, a phone. Two need time or a choice: a hub that runs for days, and a real project to set up as a team.
 
 ## Steps
