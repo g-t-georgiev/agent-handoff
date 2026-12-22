@@ -152,6 +152,12 @@ ul {
   outline: 1px solid var(--accent);
 }
 
+/* Titles can hold a key or a URL, which has no place to break. */
+.name,
+.meta {
+  overflow-wrap: anywhere;
+}
+
 .name {
   font-weight: 600;
 }
@@ -192,6 +198,7 @@ ul {
   font-size: 13px;
   color: var(--muted);
   gap: 4px;
+  max-width: 100%;
 }
 
 .export label.check {
@@ -206,7 +213,7 @@ ul {
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
-  min-width: 260px;
+  min-width: min(260px, 100%);
 }
 
 .export .done,
@@ -276,6 +283,7 @@ ul {
 code {
   font-family: ui-monospace, monospace;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 800px) {
@@ -347,6 +355,7 @@ code {
 }
 
 .export select {
+  max-width: 100%;
   font: inherit;
   padding: 5px 8px;
   border: 1px solid var(--line);
@@ -1128,8 +1137,13 @@ label.inline {
   align-items: center;
 }
 
+.run-editor select {
+  max-width: 100%;
+}
+
 .run-editor {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 10px;
   padding: 10px;

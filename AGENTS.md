@@ -28,6 +28,7 @@ Conventional Commits. Scopes in use: `core`, `adapters`, `export`, `cli`, `serve
 bun install
 bun run check     # format, lint and type check (Vite+)
 bun run test      # unit and end-to-end tests (Vite+ / Vitest)
+bun run test:browsers   # the app in the installed Chrome, Edge and Firefox (scratch data)
 bun run cli -- --help
 ```
 

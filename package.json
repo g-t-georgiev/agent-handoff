@@ -22,6 +22,7 @@
     "fmt": "vp fmt",
     "lint": "vp lint",
     "test": "vp test run",
+    "test:browsers": "vp build && bun run build:extension && bun scripts/test-browsers.ts",
     "schemas": "bun scripts/schemas.ts"
   },
   "dependencies": {
@@ -38,6 +39,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "happy-dom": "^21.0.4",
+    "puppeteer-core": "^26.3.0",
     "typescript": "^7.1.2",
     "vite-plus": "^1.11.1"
   },
