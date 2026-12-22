@@ -443,6 +443,15 @@ A browser extension for the person's own signed-in chats on chatgpt.com, gemini.
 
 **Done when** a web-chat member gets a notice, the person fills the brief with one click, sends it themselves and returns the answer with one click as the task's result; and the same works by paste on a site with its adapter switched off.
 
+**8d. Outside agents over A2A (members of kind `a2a`).** The endpoint in 8b lets a platform give the team work. 8d is the other direction: an agent that runs elsewhere and speaks only A2A becomes a team member that takes board tasks and talks in the team chat.
+
+- **In the configuration:** `"kind": "a2a"`, `"agent": "https://<its agent card or base address>"` and, when it needs one, `"keyEnv": "<the name of an environment variable on the hub>"` holding its bearer token. The token is read at run time only, like the API keys. Only an applied configuration counts, so the operator decides which outside agents receive team work.
+- **Taking work.** A2A agents never ask for work; they answer. So the hub is the client: `agent-handoff a2a --apply` (and `hub serve --workers`) claims each task waiting for an A2A member, or offered to its skills, sends its brief with `message/send`, and follows the outside task with `tasks/get` on every round. Working becomes progress on the card; input-required sets the card to needs input with the agent's question, and the next comment on the card goes back to the agent; completed saves its artifacts as result files and completes the task, so review runs as for any member; failed, rejected and canceled are reported the same way. Canceling the card cancels the outside task.
+- **The team chat.** A chat message addressed to an A2A member goes to its agent as an A2A message, in one conversation per channel (its `contextId`), and its answer is posted to the channel under the member's name. With its own identity key, the agent can also post and read through `/mcp` or `/a2a` whenever it likes.
+- **Limits.** Text sent out is redacted; work from remote posters outside the team is not sent out, as for API workers. The agent's JSON-RPC address must be on the same origin as its card, over https (localhost excepted), and the hub never fetches addresses an agent returns (file parts given by URI are noted, not downloaded). Streaming and push notifications are not used: the hub polls. **Done when** an outside A2A agent takes a board task, asks a question that a person answers on the card, and its result passes review.
+
+**Done when** an outside A2A agent takes a board task, asks a question that a person answers on the card, and its result passes review.
+
 ## 8. Who controls what
 
 | Worker kind                                           | Hub can wake it                   | Hub picks the model | Hub sees usage                 | Rules enforced          |
@@ -696,7 +705,8 @@ Each line is one pull request into `dev`, titled as its commit header.
 17. `feat(bridge): add people to teams with invites, comments and live chat`
 18. `feat(bridge): prepare briefs and notices for web-chat members`
 19. `feat(extension): add a click-driven browser relay for web chats` (with the notice link to the task on the hub's `/team/` page)
-20. `feat(bridge): add an A2A endpoint` (with `hub backup`, the operator key `hub operator-key` and the app's **Settings → Hub** for a remote hub, from phase 1, which earlier steps left out)
+20. `feat(bridge): add an A2A endpoint` (with `hub backup`, the operator key `hub operator-key` and the app's **Team setup → Hub** for a remote hub, from phase 1, which earlier steps left out)
+21. `feat(bridge): let outside A2A agents take tasks and join the team chat` (8d)
 
 Each pull request that adds a command also adds its screen or its part of the team room (section 9.6), so the app never falls behind the CLI.
 

@@ -219,6 +219,24 @@ export function checkTeam(config: TeamConfig, policy: HubPolicy, identities?: Id
     } else if (member.vendor && member.kind !== 'connector') {
       warning(`${path}.vendor`, 'Only API members and web chats use a vendor; CLI members follow their run config.');
     }
+    if (member.kind === 'a2a') {
+      if (!member.agent) error(`${path}.agent`, 'An A2A member needs the address of its agent card.');
+      else {
+        const url = new URL(member.agent);
+        const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        if (url.protocol !== 'https:' && !local) {
+          error(`${path}.agent`, 'An outside agent is reached over https only.');
+        }
+      }
+      if (member.role === 'coordinator') {
+        warning(
+          `${path}.role`,
+          'An A2A agent takes tasks and answers chat; it cannot act on the board as a coordinator.',
+        );
+      }
+    } else if (member.agent || member.keyEnv) {
+      warning(`${path}.agent`, 'Only A2A members (kind a2a) have an agent address and keyEnv.');
+    }
     if (member.paths?.length && !member.write) {
       warning(`${path}.paths`, 'Paths only matter for a member that may write.');
     }

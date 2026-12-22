@@ -82,6 +82,7 @@ import {
   formatSignIns,
   formatRunner,
   formatApiWorker,
+  formatA2AMembers,
   formatRunnerConfig,
   formatHubPolicy,
   formatTeam,
@@ -225,7 +226,8 @@ Commands:
       --public-url <url>   Or the https address in front of it
       --listen <address>   Address to listen on (default: 127.0.0.1)
       --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
-      --workers            Also run the API workers (agent-handoff worker --apply) every --interval s (30)
+      --workers            Also run the API workers and A2A members (worker --apply, a2a --apply)
+                           every --interval s (30)
       --standup <HH:MM>    Post every team's standup daily at this UTC time, and tell the operator
   hub backup [<file>]    A consistent copy of the data folder, as a zip readable by you alone
                          (stop the hub and unzip it into an empty data folder to restore)
@@ -342,6 +344,13 @@ Commands:
       --watch              With --apply: keep going, checking every --interval seconds (default 30)
       --channel <name>     Only this channel
       --max <n>            At most n pieces of work per round (default 5)
+  a2a                    Send work to the team's outside agents (members with "kind": "a2a") over A2A,
+                         and follow what was sent; tokens from each member's keyEnv
+                         (a preview unless --apply; shows each token only as set or missing)
+      --apply              Send the work and follow it
+      --watch              With --apply: keep going, every --interval seconds (default 30)
+      --channel <name>     Only this channel
+      --max <n>            At most n new pieces of work per round (default 5)
   runner hub             The same, with the hub address saved by runner config
   runner config          Show or set how this computer runs the agent for a hub (runner.json)
       --hub <url>          The hub's address
@@ -1003,6 +1012,7 @@ async function main(argv: string[]): Promise<number> {
         if (values.workers) {
           // The hub's API workers, in the same process: a round every --interval seconds.
           const { apiWorkerCommand } = await import('./commands/api-worker.ts');
+          const { a2aMembersCommand } = await import('./commands/a2a-members.ts');
           const every = Math.max(5, Number(values.interval ?? 30) || 30) * 1000;
           void (async () => {
             for (;;) {
@@ -1011,6 +1021,14 @@ async function main(argv: string[]): Promise<number> {
                 if (result.jobs.length) process.stderr.write(`${formatApiWorker(result)}\n`);
               } catch (error) {
                 process.stderr.write(`API workers: ${(error as Error).message}\n`);
+              }
+              try {
+                const result = await a2aMembersCommand(env, { apply: true });
+                if (result.jobs.length || result.followed.some((f) => f.outcome)) {
+                  process.stderr.write(`${formatA2AMembers(result)}\n`);
+                }
+              } catch (error) {
+                process.stderr.write(`A2A members: ${(error as Error).message}\n`);
               }
               await new Promise((resolve) => setTimeout(resolve, every));
             }
@@ -1315,6 +1333,33 @@ async function main(argv: string[]): Promise<number> {
                 : formatTask(r.task),
         );
         return 0;
+      }
+      case 'a2a': {
+        const { a2aMembersCommand } = await import('./commands/a2a-members.ts');
+        if (values.watch && !values.apply) throw new UsageError('--watch needs --apply.');
+        const interval = values.interval ? Number(values.interval) : 30;
+        if (!(interval >= 5)) throw new UsageError('--interval is at least 5 seconds.');
+        const channels = values.channel
+          ?.split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        const once = () =>
+          a2aMembersCommand(env, {
+            apply: values.apply,
+            ...(channels?.length ? { channels } : {}),
+            ...(values.max ? { max: Number(values.max) } : {}),
+          });
+        if (!values.watch) {
+          print(await once(), formatA2AMembers);
+          return 0;
+        }
+        process.stderr.write(`Following A2A members every ${interval} s; Ctrl+C stops.\n`);
+        for (;;) {
+          const result = await once();
+          if (result.jobs.length || result.followed.some((f) => f.outcome) || values.json)
+            print(result, formatA2AMembers);
+          await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+        }
       }
       case 'worker':
       case 'workers': {

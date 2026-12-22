@@ -437,9 +437,11 @@ function TeamConfigPanel({
                   as {m.identity} · {m.role}
                   {m.kind === 'api'
                     ? ` · API worker${m.vendor ? ` (${m.vendor}${workers ? `, key ${workers.keys[m.vendor]}` : ''})` : ''}`
-                    : m.kind !== 'cli'
-                      ? ` · ${m.kind}`
-                      : ''}
+                    : m.kind === 'a2a'
+                      ? ` · outside agent (A2A${m.agent ? `, ${hostOf(m.agent)}` : ''})`
+                      : m.kind !== 'cli'
+                        ? ` · ${m.kind}`
+                        : ''}
                   {m.write ? ' · may write' : ''}
                   {m.tiers ? ` · ${m.tiers.join('/')}` : ''}
                   {t.config.lead === name ? ' · lead' : ''}
@@ -594,11 +596,13 @@ function Roster(props: {
                     : ''}
                   {members.get(p.name.toLowerCase())?.kind === 'api'
                     ? `API worker (${members.get(p.name.toLowerCase())!.vendor ?? '?'}), run by the hub`
-                    : members.get(p.name.toLowerCase())?.kind === 'person'
-                      ? 'person on the team'
-                      : members.get(p.name.toLowerCase())?.kind === 'connector'
-                        ? KIND_LABEL.connector
-                        : KIND_LABEL[p.kind]}
+                    : members.get(p.name.toLowerCase())?.kind === 'a2a'
+                      ? `outside agent over A2A, reached by the hub`
+                      : members.get(p.name.toLowerCase())?.kind === 'person'
+                        ? 'person on the team'
+                        : members.get(p.name.toLowerCase())?.kind === 'connector'
+                          ? KIND_LABEL.connector
+                          : KIND_LABEL[p.kind]}
                   {p.agent ? ` · ${p.agent}${p.write ? ', may edit' : ', read-only'}` : ''}
                   {p.trust ? ` · trusted ${p.trust}` : p.remote ? ' · remote' : ''}
                 </span>
@@ -1521,6 +1525,15 @@ function Chat(props: { room: Room; onSent: () => void }) {
 }
 
 /** One team room: participants on the left, the board in the middle, the chat on the right. Refreshes every few seconds. */
+/** The host of an address, for a short label. */
+const hostOf = (address: string) => {
+  try {
+    return new URL(address).host;
+  } catch {
+    return address;
+  }
+};
+
 export function TeamRoom({
   channel,
   onEditTeam,

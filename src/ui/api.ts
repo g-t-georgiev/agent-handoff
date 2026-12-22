@@ -64,6 +64,7 @@ import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 import type { PersonResult } from '../cli/commands/people.ts';
 import type { BriefResult } from '../cli/commands/brief.ts';
 import type { ExtensionResult } from '../cli/commands/extension.ts';
+import type { A2AMembersResult } from '../cli/commands/a2a-members.ts';
 import type { OperatorKeyResult, RemoteHubResult } from '../cli/commands/hub-ops.ts';
 import { apiPath, type PersonInfo } from './mode.ts';
 
@@ -304,6 +305,11 @@ export const testNotify = () => post<NotifyTestResult>('/api/hub-notify-test', {
 
 /** Same as `agent-handoff worker --json` (a preview): API members and whether each vendor's key is set. */
 export const getWorkers = () => request<ApiWorkerResult>('/api/workers');
+
+/** Same as `agent-handoff a2a`: outside agents, their tokens as set or missing, work and open tasks. */
+export const getA2AMembers = () => request<A2AMembersResult>('/api/a2a-members');
+/** Same as `agent-handoff a2a --apply`, one round. */
+export const runA2AMembers = () => post<A2AMembersResult>('/api/a2a-members', { apply: true });
 
 /** Same as `agent-handoff team check|init|save|apply`. */
 export const runTeam = <T extends TeamResult>(input: TeamInput) => post<T>('/api/teams', input);
