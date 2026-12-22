@@ -3,6 +3,7 @@
 // `agent-handoff serve` (the operator's app) and by the hub to people (/team).
 
 import path from 'node:path';
+import { uiCacheControl } from './ui-cache.ts';
 
 const DEFAULT_UI_DIR = path.resolve(import.meta.dir, '..', '..', 'dist', 'ui');
 
@@ -25,15 +26,18 @@ export function uiFiles(uiDir?: string): (pathname: string) => Promise<Response 
   return async (pathname) => {
     const wanted = decodeURIComponent(pathname);
     if (embedded.size > 0) {
-      const blob = embedded.get(wanted) ?? embedded.get('/index.html')!;
-      return new Response(blob, { headers: { 'content-type': blob.type } });
+      const name = embedded.has(wanted) ? wanted : '/index.html';
+      const blob = embedded.get(name)!;
+      return new Response(blob, { headers: { 'content-type': blob.type, 'cache-control': uiCacheControl(name) } });
     }
     const target = path.resolve(dir, `.${wanted}`);
     if (target.startsWith(dir + path.sep)) {
       const file = Bun.file(target);
-      if (await file.exists()) return new Response(file);
+      if (await file.exists()) return new Response(file, { headers: { 'cache-control': uiCacheControl(wanted) } });
     }
     const index = Bun.file(path.join(dir, 'index.html'));
-    return (await index.exists()) ? new Response(index) : undefined;
+    return (await index.exists())
+      ? new Response(index, { headers: { 'cache-control': uiCacheControl('/index.html') } })
+      : undefined;
   };
 }

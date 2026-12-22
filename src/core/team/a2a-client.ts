@@ -109,9 +109,12 @@ export async function resolveAgent(agent: string, fetchFn: Fetch, token?: string
   } catch {
     throw new A2AClientError(`The agent card at ${card} gives a url that is not an address.`);
   }
-  if (endpoint.origin !== new URL(card).origin) {
+  // localhost, 127.0.0.1 and [::1] are all this computer: keep calling the name the card was read from.
+  const from = new URL(card);
+  if (isLocal(endpoint) && isLocal(from)) endpoint.hostname = from.hostname;
+  if (endpoint.origin !== from.origin) {
     throw new A2AClientError(
-      `The agent card at ${card} points to ${endpoint.origin}; the hub only calls the card's own origin.`,
+      `The agent card at ${card} points to ${endpoint.origin}; the hub only calls the card's own origin. If that is the agent's right address, use it for the member's "agent".`,
     );
   }
   if (typeof body.preferredTransport === 'string' && body.preferredTransport.toUpperCase() !== 'JSONRPC') {
