@@ -293,6 +293,45 @@ Live tests with real agents (`scripts/live-agent.ts`: message, task, read-only, 
 
 - [ ] A hub on a separate computer, over a real tunnel.
 
+### 9b. Not yet tested live (listed 2026-12-22)
+
+Collaboration mode and the team features ([TEAM_ORCHESTRATION.md](TEAM_ORCHESTRATION.md)) for which no live test is recorded. Nearly all have automated tests, but with stand-ins: fake agents, vendor answers, webhooks and passkeys, and hubs on the same computer. Tick an item once it has worked with the real thing, with the date and version. A release that comes first should name what is still open here.
+
+**Agents and the runner**
+
+- [ ] Codex and Gemini agents (step 9, postponed).
+- [ ] `runner --watch` and `runner hub --watch` over a longer time: several rounds, a stop with Ctrl+C, a run that hits its timeout.
+- [ ] Work from remote agents: read-only with `--from-remote`; with write access from an identity trusted as `peer` or `owner`.
+- [ ] Two agents working together in one channel, each answering the other's messages and tasks.
+
+**Hub and live link**
+
+- [ ] A hub on a separate computer, over a real tunnel (step 9), kept running with `hub serve`.
+- [ ] claude.ai, ChatGPT and the Gemini app as connectors: sign-in, approval (`mcp approve` and in the app), binding to an identity, messages, files and tasks.
+- [ ] `hub backup` and restoring it into an empty data folder.
+- [ ] The app working with a remote hub: `hub operator-key`, `hub remote`.
+
+**Teams**
+
+- [ ] Setting up a real project: `team init`, `check`, `apply`, and hub policy.
+- [ ] Briefs reaching a real agent, and a coordinator that plans, posts subtasks and proposes team changes.
+- [ ] Model routing by tier, with a fallback when a model is not available.
+- [ ] Dependencies, and a rejected review: back to the owner, a second attempt, escalation.
+- [ ] Budgets stopping real work, and `team report` compared with the vendors' own numbers.
+- [ ] Standups, the audit log, path claims, and notices to a real webhook (`hub notify test`).
+
+**Members other than CLI agents**
+
+- [ ] API workers with real Anthropic, OpenAI and Gemini keys (billed per token).
+- [ ] People: an invite, a passkey on a real device, chat, comments and tasks on the hub's `/team/` page.
+- [ ] Web chats with `brief`: paste the brief, bring the answer back.
+- [ ] The browser extension on chatgpt.com, claude.ai and gemini.google.com: pairing, Fill, Read, Send answer. Read the sites' terms again first (extension/README.md).
+- [ ] A2A: an outside client using the hub's endpoint, and an outside agent as a team member.
+
+**The app**
+
+- [ ] Every team screen in a browser: Teams, New team, the team room (board, chat, live updates), Team setup, and the guided tour. The screens have no automated tests of their own; only the tour's steps do, and the binary's smoke test checks that the page loads.
+
 ### 10. Later
 
 - More agents: Cursor, Windsurf and VS Code chat history once their formats are researched.
