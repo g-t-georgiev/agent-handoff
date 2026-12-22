@@ -58,7 +58,7 @@ export function TeamsPanel() {
 
   return (
     <main className="teams">
-      <aside className="rooms">
+      <aside className="rooms" data-tour="rooms">
         <h2>Team rooms</h2>
         {error ? <p className="error">{error}</p> : null}
         {rooms ? (
@@ -85,6 +85,7 @@ export function TeamsPanel() {
         <button
           type="button"
           className={selected === NEW_TEAM ? 'project selected setup-link' : 'project setup-link'}
+          data-tour="new-team"
           onClick={() => setSelected(NEW_TEAM)}
         >
           <span className="name">New team</span>
@@ -105,6 +106,7 @@ export function TeamsPanel() {
         <button
           type="button"
           className={selected === SETUP ? 'project selected setup-link' : 'project setup-link'}
+          data-tour="team-setup"
           onClick={() => setSelected(SETUP)}
         >
           <span className="name">Team setup</span>

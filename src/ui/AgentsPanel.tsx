@@ -99,7 +99,7 @@ export function AgentsPanel(props: { connections?: McpConnection[]; error?: stri
   };
 
   return (
-    <section className="detail agents-panel">
+    <section className="detail agents-panel" data-tour="agents-panel">
       <h2>Agents that can use agent-handoff</h2>
       <p className="meta">
         Connecting adds an <code>agent-handoff</code> entry to the agent's MCP config, so the agent can list your
