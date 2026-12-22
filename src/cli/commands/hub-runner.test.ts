@@ -283,6 +283,17 @@ describe('runner for a remote hub', () => {
     await hub.close();
   });
 
+  it('sends the files under review with the claim, so the worker needs no access to the hub', async () => {
+    await runnerConfigCommand(workerEnv, { hub: HUB, run: 'codex', cwd: repo });
+    await board.post('game', { name: 'user', admin: true }, { title: 'Write it', to: 'Worker', reviewer: 'Codex' });
+    await board.claim('game', { name: 'Worker' }, 1);
+    await ex.put('game', 'lap.md', new TextEncoder().encode('lap timer notes'));
+    await board.update('game', { name: 'Worker' }, 1, { state: 'completed', files: ['lap.md'] });
+    await hubRunnerCommand(workerEnv, { key, apply: true }, fakeRun('Good.\nVERDICT: APPROVE'), connect);
+    expect(calls[0]!.input).toContain('=== lap.md, version 1 ===\nlap timer notes');
+    expect((await board.get('game', 1)).state).toBe('completed');
+  });
+
   it("records the worker's usage, and refuses a claim over budget", async () => {
     await new TeamStore(hubEnv).apply(
       parseTeam({

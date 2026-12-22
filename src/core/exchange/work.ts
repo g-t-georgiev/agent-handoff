@@ -113,6 +113,56 @@ export async function workFor(
   return items;
 }
 
+/** A result file a reviewer checks, as its prompt shows it. */
+export interface ReviewFile {
+  name: string;
+  version: number;
+  /** Its text (redacted); missing when it can't be shown. */
+  text?: string;
+  /** Why it is not shown, or not in full. */
+  note?: string;
+}
+
+/** How much of the files under review goes into a prompt. */
+export const REVIEW_LIMITS = { fileChars: 100_000, totalChars: 300_000 };
+
+/**
+ * The files a review task is about, in the versions its owner attached. A runner puts
+ * them in the prompt, because the agent it wakes may have no way to open them:
+ * read-only agents have few tools, and a hub's files are on another computer.
+ * Undefined when the task is not a review.
+ */
+export async function filesToReview(
+  exchange: Exchange,
+  channel: string,
+  task: Pick<ExchangeTask, 'reviewOf'> | undefined,
+): Promise<ReviewFile[] | undefined> {
+  if (task?.reviewOf === undefined) return undefined;
+  const reviewed = await new TaskBoard(exchange).get(channel, task.reviewOf);
+  const latest = new Map(reviewed.files.map((f) => [f.name, f.version]));
+  const out: ReviewFile[] = [];
+  let left = REVIEW_LIMITS.totalChars;
+  for (const [name, version] of latest) {
+    const got = await exchange.get(channel, name, version).catch((error: Error) => error);
+    if (got instanceof Error) out.push({ name, version, note: 'could not be read' });
+    else if (got.text === undefined) out.push({ name, version, note: 'not a text file' });
+    else {
+      const room = Math.min(REVIEW_LIMITS.fileChars, left);
+      const text = got.text.slice(0, room);
+      left -= text.length;
+      out.push({
+        name,
+        version,
+        text,
+        ...(text.length < got.text.length
+          ? { note: `only the first ${text.length} of ${got.text.length} characters` }
+          : {}),
+      });
+    }
+  }
+  return out;
+}
+
 /** What went back to the exchange for a piece of work. */
 export interface WorkOutcome {
   exitCode: number;

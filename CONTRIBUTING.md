@@ -49,6 +49,7 @@ Name work branches `<type>/<description>`:
 - **Hotfixes** branch from `main`, merge into `main` with a merge commit titled `chore: merge <branch> into main`, and are then merged back into `dev`.
 - The PR description says what changed, why, and how it was verified.
 - `bun run check` and `bun run test` must pass before review.
+- For changes to how agents are started or prompted, also run `bun scripts/live-agent.ts --agent claude|codex|gemini` (add `--binary <path>` for a compiled build). It starts the real agent on your plan, about eight short runs, in temporary homes.
 - Prefer small PRs.
 
 ## Branch protection
