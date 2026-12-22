@@ -360,7 +360,9 @@ const teamChecks: Record<string, () => Promise<string>> = {
     const last = tasks.find((t) => t.to === 'Lead' && t.id !== 1);
     assert.ok(first && second && last, 'the lead posted no three tasks');
     assert.ok((tasks[0]!.progress?.length ?? 0) > 0, 'the lead reported no progress');
-    assert.deepEqual([first.parent, second.dependsOn, last.dependsOn], [1, [first.id], [second.id]]);
+    assert.deepEqual([first.parent, second.dependsOn], [1, [first.id]]);
+    // It may name the first task too; that changes nothing.
+    assert.ok(last.dependsOn?.includes(second.id), 'the announcement does not wait for the slogan');
     const kart = (await read(p, `task-${first.id}-result.md`)).replace(/[*_"`.]/g, '').trim();
     const said = await read(p, `task-${last.id}-result.md`);
     assert.ok(said.toLowerCase().includes(kart.toLowerCase()), `the announcement does not name "${kart}": ${said}`);
