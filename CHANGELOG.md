@@ -4,12 +4,14 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 
 - Collaboration mode, part 1: a task board in every exchange channel. `task post|list|show|claim|done|update` and the MCP tools `list_tasks`, `post_task`, `claim_task` and `update_task` (also over the live link). States follow Google's Agent2Agent (A2A) protocol: submitted, working, input-required, completed, failed, canceled, rejected. Only one agent wins a claim, only the owner reports on a task, and result files are pinned to their version. The user can move any open task and reopen closed ones; remote agents can't.
 - Exchange files are versioned. Putting a name again adds a version instead of a new name, `get_file` takes a version, `list_file_versions` lists them, and `put_file`'s `baseVersion` refuses an edit based on an old version. Messages can be addressed to one agent (`send --to`, `post_message` `to`).
 - Collaboration mode, part 2: agent identities. `identity add|list|channels|key|bind|unbind|remove|policy` name agents and the channels each may use. An identity proves itself over the live link with its own key (`ahk_...`, shown once or written with `--key-file`, stored only as a hash) or through a signed-in connector bound to it (`mcp clients` lists their ids). It posts under its name and sees only its channels. Connectors without an identity can't use an identity's name or "user", and `identity policy --unbound none` shuts them out.
-- Collaboration mode, part 3: the runner. `identity run <name> --run claude|codex|gemini --cwd <folder>` makes an identity a CLI agent on this computer, and `runner` wakes it headless for messages and tasks addressed to it (a preview unless `--apply`; `--watch` keeps going). Replies and task results go back to the channel, redacted. Agents run read-only unless `--write`, and then edit files only for work the user posted. Work from remote agents is marked as such, wakes an agent only with `--from-remote`, and always runs read-only. `AGENT_HANDOFF_AGENT` makes `mcp serve` act as that identity.
+- Collaboration mode, part 3: the runner. `identity run <name> --run claude|codex|gemini --cwd <folder>` makes an identity a CLI agent on this computer, and `runner` wakes it headless for messages and tasks addressed to it (a preview unless `--apply`; `--watch` keeps going). Replies and task results go back to the channel, redacted. Agents run read-only unless `--write`, and then edit files only for work from the user or an identity the user trusts (`identity trust`). Work from remote agents is marked as such and wakes an agent only with `--from-remote`. Tested live with Claude Code; Codex and Gemini CLI follow their documentation and have not been run live yet. `AGENT_HANDOFF_AGENT` makes `mcp serve` act as that identity.
 - Exchange writes hold a lock file, so the CLI, the local MCP server and `mcp serve --http` never interleave. A lock left by a process that died is taken over after 30 seconds.
 
 - A manual for newcomers (docs/MANUAL.md): the words it uses, installing, first start, every screen of the app, step-by-step recipes and every command. A test keeps it in step with the CLI help.
@@ -26,7 +28,7 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
   - People on the team: one-time invites, passkey sign-in on the hub's `/team/` page, chat, comments (`task comment`, `comment_task`) and tasks (`person invite|list|end|remove`).
   - Briefs for web chats: `brief`, `get_brief` with a task, notices when work waits for a chat, and Copy brief in the app.
   - The browser extension (`extension/`, step 19): pairing with a one-time code (`extension pair|unpair|list`, **Pair extension** in a team room), a side panel that lists a web chat's waiting tasks, fills the brief into the chat and returns its answer on a click, never sending, with site adapters for ChatGPT, Claude and Gemini that are off until turned on. A web chat's `runBy` names the person who runs it, and brief notices link to the task on their team page.
-  - An A2A endpoint on the hub (`/.well-known/agent-card.json`, `POST /a2a` with `message/send`, `tasks/get` and `tasks/cancel`), `hub backup` under the exchange locks, operator keys (`hub operator-key`) and a remote hub for the app (`hub remote`, **Team setup → Hub**).
+  - An A2A endpoint on the hub (`/.well-known/agent-card.json`, `POST /a2a`), `hub backup` under the exchange locks, operator keys (`hub operator-key`) and a remote hub for the app (`hub remote`, **Team setup → Hub**).
   - Outside agents as team members (`"kind": "a2a"` with `agent` and `keyEnv`): `agent-handoff a2a [--apply] [--watch]` and `hub serve --workers` send them their tasks and chat messages over A2A and follow each task (progress, questions answered from the card, results into review); **Team setup → Outside agents (A2A)** and **Outside agent (A2A)** in New team.
 
 - Agents the runner wakes get agent-handoff's own tools for the work they were woken for, on this computer and for a hub: they report progress, ask questions, comment, claim paths and save files. A team's coordinator can also post, answer and cancel tasks, read the roster, usage and standup, and propose team changes, so it can plan and hand out work without a session you start. API workers use the same tools.
@@ -131,5 +133,6 @@ The first release.
 - The UI dev server proxies only `/api/` paths (#3).
 - A step-by-step GUIDE replaces the data-locations doc (#11), with a matrix of which agents can reach which (#22). Version 0.2.0 (#23).
 
+[0.4.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.4.0
 [0.3.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.3.0
 [0.2.0]: https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.2.0
