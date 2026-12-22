@@ -855,7 +855,10 @@ export function formatRunner(result: RunnerResult): string {
       lines.push(
         `  exit ${job.outcome.exitCode}; ${job.outcome.posted}${job.outcome.file ? `, result in ${job.outcome.file}` : ''}`,
       );
-    } else lines.push(`  ${job.command} ${job.args.join(' ')}   in ${job.cwd}`);
+    } else {
+      lines.push(`  ${job.command} ${job.args.join(' ')}   in ${job.cwd}`);
+      if (job.tools?.length) lines.push(`  agent-handoff tools: ${job.tools.join(', ')}`);
+    }
   }
   for (const skip of result.skipped) lines.push(`Skipped ${skip.identity} for ${at(skip)}: ${skip.why}`);
   if (!lines.length) lines.push(`Nothing to do (${result.identities} agent(s) with a run config).`);

@@ -11,6 +11,7 @@ import {
   type ExchangeFile,
   type ExchangeMessage,
 } from '../../core/exchange/exchange.ts';
+import { USER_NAME } from '../../core/exchange/identities.ts';
 import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
 import { zipFolder } from '../../core/export/zip.ts';
 import { redact, type Environment } from '../../core/index.ts';
@@ -76,6 +77,7 @@ export async function shareCommand(
   const info = await fs.stat(source).catch(() => undefined);
   if (!info) throw new UsageError(`${source} does not exist.`);
   const exchange = new Exchange(env);
+  const me = { name: USER_NAME };
   if (info.isDirectory()) {
     const manifest = await fs.readFile(path.join(source, 'manifest.json'), 'utf8').catch(() => '');
     if (!manifest.includes('"agent-handoff"')) {
@@ -86,7 +88,10 @@ export async function shareCommand(
     const zip = await zipFolder(source);
     try {
       const data = new Uint8Array(await fs.readFile(zip));
-      return { channel: input.channel, ...(await usage(() => exchange.put(input.channel!, path.basename(zip), data))) };
+      return {
+        channel: input.channel,
+        ...(await usage(() => exchange.put(input.channel!, path.basename(zip), data, undefined, me))),
+      };
     } finally {
       await fs.rm(zip, { force: true });
     }
@@ -95,10 +100,12 @@ export async function shareCommand(
   const raw = new Uint8Array(await fs.readFile(source));
   if (isTextFile(name)) {
     const cleaned = redact(new TextDecoder().decode(raw));
-    const put = await usage(() => exchange.put(input.channel!, name, new TextEncoder().encode(cleaned.text)));
+    const put = await usage(() =>
+      exchange.put(input.channel!, name, new TextEncoder().encode(cleaned.text), undefined, me),
+    );
     return { channel: input.channel, ...put, redacted: Object.values(cleaned.counts).reduce((a, b) => a + b, 0) };
   }
-  const put = await usage(() => exchange.put(input.channel!, name, raw));
+  const put = await usage(() => exchange.put(input.channel!, name, raw, undefined, me));
   return {
     channel: input.channel,
     ...put,

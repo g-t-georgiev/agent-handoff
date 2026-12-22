@@ -301,11 +301,11 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 **Agents and the runner**
 
-- [ ] Codex and Gemini agents (step 9, postponed).
+- [ ] Codex and Gemini agents (step 9, postponed; neither is installed on the maintainer's computer now). Run `bun scripts/live-agent.ts --agent codex` and `--agent gemini`. Look first at the `tools` check: how each CLI is handed agent-handoff's tools for one run (`src/cli/commands/work-start.ts`) follows its documentation and has never met the real program. For Codex, that `-c mcp_servers.…` works with `codex exec` and that `default_tools_approval_mode` is honored there; for Gemini, that `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` and `trust` work without a terminal, also in a folder it was never asked to trust.
 - [ ] `runner --watch` and `runner hub --watch` over several rounds, and a stop with Ctrl+C. Live (2026-12-22, dev after PR 81, real Claude Code): `runner --watch` over several rounds, and a run that hit its time limit. Not tried: `runner hub --watch`, and Ctrl+C in a terminal (killing the runner also ended its agent).
 - [x] Work from remote agents (2026-12-22, dev after PR 80, real Claude Code; posted over HTTP with an identity key): not taken by default; read-only with `--from-remote`, even with `--write` set; files written once the identity is trusted as `peer`; trust lowered after posting counts. `owner` not tried.
 - [x] Two real agents working together in one channel (2026-12-22, dev after PR 81, real Claude Code; `team-review` and `team-plan` in `scripts/live-agent.ts`): a worker and a reviewer over two attempts, and a lead whose subtasks a worker did.
-- [x] Progress, heartbeats and the "stuck" state (2026-12-22, dev after PR 81, real Claude Code): beats during a run of 40 seconds; "stuck" within 90 seconds of killing the runner. Progress steps came from the lead's session only: agents the runner wakes cannot report them (see the rough edges).
+- [x] Progress, heartbeats and the "stuck" state (2026-12-22, dev after PR 81, real Claude Code): beats during a run of 40 seconds; "stuck" within 90 seconds of killing the runner. Agents the runner wakes report their steps since branch `feat/runner-agent-tools`.
 
 **Hub and live link**
 
@@ -319,7 +319,7 @@ Tick an item once it has worked live, with the date and version. A release that 
 **Teams**
 
 - [ ] Setting up a real project: `team init`, `check`, `apply`, and hub policy. By hand: a made-up project.
-- [ ] A coordinator the runner wakes. Live (2026-12-22, dev after PR 81, real Claude Code): briefs reached the agents; a lead in a session with agent-handoff connected planned, posted dependent subtasks and proposed a team change. A lead woken by the runner cannot do that yet (see the rough edges).
+- [x] A coordinator the runner wakes (2026-12-22, branch `feat/runner-agent-tools`, real Claude Code; `team-lead` in `scripts/live-agent.ts`): it reported progress, posted dependent subtasks and a follow-up to itself, and was woken again to put the results together. `tools` checks progress, path claims and files, also for a hub.
 - [x] Model routing by tier (2026-12-22, dev after PR 81, real Claude Code): light and standard started haiku and sonnet; a model id that does not exist fell back to the next alias.
 - [x] Dependencies, and a rejected review (2026-12-22, dev after PR 81, real Claude Code): a held task started once the first was done and used its result; a rejected result came back a tier higher and was approved; a run out of attempts went to the coordinator. This found that a second attempt never saw the reviewer's notes; fixed.
 - [x] Budgets (2026-12-22, dev after PR 81, real Claude Code): a member over its daily budget was not started and the lead was told; `team report` had the same tokens and cost as Claude Code's own results. Other vendors report no usage.
@@ -340,7 +340,6 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 **Known rough edges**
 
-- Agents the runner wakes cannot use agent-handoff's own tools, even where it is connected: Claude Code asks for permission and nobody is there to give it (checked 2026-12-22). So they cannot report progress, claim paths or comment, and a woken coordinator cannot post tasks, though their briefs ask for it. To decide: which tools the runner allows, and for whom.
 - Work a local agent posts always runs read-only, whatever its trust (`trustOfWork` in `src/core/exchange/work.ts`). So a coordinator on this computer cannot have files changed; one that signs in with a key and is trusted as `peer` can.
 - Review tasks have no tier, so reviewers run on the CLI's default model. In the live run two Opus reviews of one sentence were about three quarters of the cost.
 - A task whose runner was killed stays "working" (shown as stuck) until someone moves it back with `task update <channel> <id> --state submitted`.

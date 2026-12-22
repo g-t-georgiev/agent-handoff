@@ -186,7 +186,7 @@ export async function extensionResult(
     return { task: done };
   }
   const name = `task-${id}-answer.md`;
-  const file = await new Exchange(env).put(channel, name, Buffer.from(`${clean}\n`));
+  const file = await new Exchange(env).put(channel, name, Buffer.from(`${clean}\n`), undefined, actor);
   if (task.state === 'submitted') await board.claim(channel, actor, id, note);
   const done = await taskCommand(
     env,

@@ -9,6 +9,8 @@
 //                   the first taker wins
 //   post_result     what the agent printed: a reply, or the task's result
 //   wait_for_work   waits up to 50 seconds for new work, then lists it
+//   use_work_tool   what the agent does with agent-handoff's tools while it works
+//                   (cli/commands/work-session.ts); without a tool, which it has
 //   heartbeat_work  while the agent runs: still alive, and what it is doing
 //                   (core/exchange/pulse.ts); claim_work starts the run on the
 //                   board and post_result ends it
@@ -41,6 +43,7 @@ import { offeredTo, retryFor, teamIn } from '../core/team/tasks.ts';
 import { budgetChecker, recordUsage, usageEntry, type RunUsage } from '../core/team/usage.ts';
 import type { HubPolicy } from '../core/team/schema.ts';
 import { budgetRefusal } from '../cli/commands/runner.ts';
+import { WorkSession } from '../cli/commands/work-session.ts';
 import { logRouting, routeWork, type RouteDecision } from '../core/team/route.ts';
 
 /** The longest wait_for_work holds a request (the server's idle limit is 60 s). */
@@ -309,6 +312,35 @@ export function registerWorkTools(
   );
 
   server.registerTool(
+    'use_work_tool',
+    {
+      title: 'Use a work tool',
+      description: `For runners: passes on what ${me}'s agent does with agent-handoff's tools while it works on claimed work. Without tool it lists the tools this work gives.`,
+      inputSchema: {
+        channel: z.string(),
+        kind,
+        id,
+        write: z.boolean().default(false).describe('The agent may change files where it runs'),
+        tool: z.string().max(40).optional(),
+        args: z.record(z.string(), z.unknown()).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    ({ channel, kind: what, id: which, write, tool, args }) =>
+      guard(async () => {
+        const session = new WorkSession(env, {
+          identity: me,
+          channel: allowed(channel),
+          kind: what,
+          id: which,
+          write,
+          remote: true,
+        });
+        return text(tool === undefined ? { tools: await session.tools() } : await session.call(tool, args));
+      }),
+  );
+
+  server.registerTool(
     'post_result',
     {
       title: 'Post a result',
@@ -342,7 +374,10 @@ export function registerWorkTools(
         let from: string;
         if (what === 'task') {
           const task = await board.get(name, which);
-          if (task.state !== 'working' || task.owner?.toLowerCase() !== me.toLowerCase()) {
+          if (
+            (task.state !== 'working' && task.state !== 'input-required') ||
+            task.owner?.toLowerCase() !== me.toLowerCase()
+          ) {
             throw new ExchangeError(`Task ${which} is not being worked on by ${me}; claim it first.`);
           }
           from = task.from;
@@ -372,7 +407,7 @@ export function registerWorkTools(
         }).catch(() => {});
         const outcome = await reportWork(
           exchange,
-          { identity: me, agent, channel: name, kind: what, id: which, from },
+          { identity: me, agent, channel: name, kind: what, id: which, from, remote: true },
           exitCode,
           output,
           address,

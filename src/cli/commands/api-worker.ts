@@ -30,6 +30,7 @@ import { budgetChecker, recordUsage, usageEntry } from '../../core/team/usage.ts
 import { runWorker } from '../../core/workers/loop.ts';
 import { API_KEY_ENV, callModel, keyStatus } from '../../core/workers/vendors.ts';
 import { UsageError } from './errors.ts';
+import { toolSpecs, WorkSession } from './work-session.ts';
 import { startHeartbeat } from './run-activity.ts';
 import { budgetRefusal, runnerPrompt, type RunnerSkip } from './runner.ts';
 
@@ -283,6 +284,14 @@ export async function apiWorkerCommand(
       }
     }
     const context = await taskContext(env, exchange, job.channel, job.task).catch(() => undefined);
+    const session = new WorkSession(env, {
+      identity: job.identity,
+      channel: job.channel,
+      kind: job.kind,
+      id: job.id,
+      write: false,
+    });
+    const tools = await session.tools().catch(() => []);
     const briefs = await briefsFor(env, job.identity, { channel: job.channel }).catch(() => []);
     const prompt = runnerPrompt(
       { ...job, remote: job.item.remote, ...(job.item.trust ? { trust: job.item.trust } : {}), write: false, cwd: '' },
@@ -292,6 +301,7 @@ export async function apiWorkerCommand(
         ...(context ? { context } : {}),
         ...(briefs.length ? { brief: briefs.map(briefText).join('\n---\n\n') } : {}),
         where: WHERE,
+        tools,
       },
     );
     await pulse.start(job.channel, { identity: job.identity, agent, kind: job.kind, id: job.id }).catch(() => {});
@@ -299,10 +309,11 @@ export async function apiWorkerCommand(
     const began = Date.now();
     const key = environment[API_KEY_ENV[job.vendor]]!.trim();
     const result = await runWorker({
-      exchange,
-      identity: job.identity,
-      channel: job.channel,
-      ...(job.task ? { task: job.task } : {}),
+      tools: toolSpecs(tools),
+      tool: async (name, args) => {
+        const { text, error } = await session.call(name, args);
+        return error ? `Error: ${text}` : text;
+      },
       vendor: job.vendor,
       models: job.models.map((c) => ({ alias: c.alias, model: c.model, ...(c.effort ? { effort: c.effort } : {}) })),
       system: `You are ${job.identity}, a member of the ${job.project} team on an agent-handoff hub, working in channel "${job.channel}". ${WHERE}`,

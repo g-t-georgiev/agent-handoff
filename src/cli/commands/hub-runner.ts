@@ -22,10 +22,13 @@ import type { TaskContext } from '../../core/exchange/work-context.ts';
 import { redact, type Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
 import { runCapture } from './handover-request.ts';
-import { runWithEvents, startHeartbeat } from './run-activity.ts';
+import { startHeartbeat } from './run-activity.ts';
+import { workCommand } from './work-start.ts';
+import type { WorkTool } from './work-session.ts';
 import type { RouteDecision } from '../../core/team/route.ts';
 import {
   decideJob,
+  runJob,
   runRouted,
   parseRunConfig,
   RUNNER_DEFAULTS,
@@ -311,11 +314,19 @@ export async function hubRunnerCommand(
         continue;
       }
       const brief = await briefOf(job.channel);
+      // The hub says which tools this work gives; a hub from before them has none.
+      const { channel, kind, id, write } = job;
+      const tools = await hub.call('use_work_tool', { channel, kind, id, write }).then(
+        (answer) => (answer as { tools: WorkTool[] }).tools,
+        () => undefined,
+      );
+      const server = tools && workCommand(env, { identity, channel, kind, id, write, hub: endpoint });
       const prompt = runnerPrompt(job, {
         text: job.text,
         ...(claim.context ? { context: claim.context } : {}),
         ...(job.task ? { task: job.task } : {}),
         ...(brief ? { brief } : {}),
+        ...(tools ? { tools } : {}),
       });
       // Heartbeats and activity lines go to the hub while the agent runs.
       const began = Date.now();
@@ -323,17 +334,7 @@ export async function hubRunnerCommand(
         hub.call('heartbeat_work', { channel: job.channel, kind: job.kind, id: job.id, activity }),
       );
       const ran = await runRouted(job, prompt, (args) =>
-        runWithEvents(
-          run,
-          job.agent,
-          job.command,
-          args,
-          job.cwd,
-          process.platform === 'win32' && job.agent !== 'claude',
-          prompt,
-          { timeoutMs: minutes * 60_000 },
-          beats.activity,
-        ).catch((error: Error) => ({ exitCode: -1, stdout: error.message })),
+        runJob(run, job, args, prompt, { timeoutMs: minutes * 60_000 }, beats.activity, server, true),
       );
       await beats.stop();
       const { exitCode, stdout } = ran;
@@ -348,7 +349,12 @@ export async function hubRunnerCommand(
         ...(ran.routing?.choice ? { alias: ran.routing.choice.alias, attempts: ran.routing.attempts ?? 1 } : {}),
         usage: { ...ran.usage, durationMs: Date.now() - began },
       })) as RunnerJob['outcome'];
-      done.push({ ...strip(job), ...(ran.routing ? { routing: ran.routing } : {}), ...(outcome ? { outcome } : {}) });
+      done.push({
+        ...strip(job),
+        ...(tools ? { tools } : {}),
+        ...(ran.routing ? { routing: ran.routing } : {}),
+        ...(outcome ? { outcome } : {}),
+      });
     }
     const left = Math.max(0, jobs.length - max);
     return {

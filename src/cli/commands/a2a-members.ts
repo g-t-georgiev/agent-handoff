@@ -304,7 +304,9 @@ export async function a2aMembersCommand(
       kind: 'task' as const,
       id: link.id,
       from: task.from,
+      remote: true,
     };
+    const author = { name: link.identity, remote: true, verified: true };
     if (task.reviewOf !== undefined) {
       await reportWork(exchange, job, 0, sections, false, retry(link.channel));
       return 'review given';
@@ -317,7 +319,7 @@ export async function a2aMembersCommand(
         .replace(/[^a-z0-9.]+/g, '-')
         .replace(/^-+/, '')}`;
       try {
-        files.push((await exchange.put(link.channel, name, f.data)).name);
+        files.push((await exchange.put(link.channel, name, f.data, undefined, author)).name);
       } catch (error) {
         notes.push(`${f.name} was not kept: ${(error as Error).message}`);
       }
@@ -325,7 +327,15 @@ export async function a2aMembersCommand(
     const text = redact([sections, ...notes].filter(Boolean).join('\n\n')).text.trim();
     if (text)
       files.unshift(
-        (await exchange.put(link.channel, `task-${link.id}-result.md`, new TextEncoder().encode(`${text}\n`))).name,
+        (
+          await exchange.put(
+            link.channel,
+            `task-${link.id}-result.md`,
+            new TextEncoder().encode(`${text}\n`),
+            undefined,
+            author,
+          )
+        ).name,
       );
     const after = await board.update(link.channel, { name: link.identity }, link.id, {
       state: 'completed',

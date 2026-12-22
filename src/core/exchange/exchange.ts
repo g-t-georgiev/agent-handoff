@@ -9,6 +9,7 @@
 //   <channel>/tasks.jsonl      the task board (core/exchange/tasks.ts)
 //   <channel>/files/<name>     files put into the channel: version 1 of a name
 //   <channel>/files/<stem>@v<n><ext>   later versions of the same name
+//   <channel>/files.jsonl      who put each version there
 //
 // Every write stays inside the exchange folder: channel and file names are
 // checked against strict patterns, paths are resolved and compared, files are
@@ -89,6 +90,19 @@ export interface ExchangeFile {
   version: number;
   /** How many versions the name has (in listings). */
   versions?: number;
+  /** Who put this version there; unknown for files from before this was kept. */
+  by?: string;
+  /** Put over the live link by a remote agent. */
+  remote?: true;
+  /** That agent proved an identity. */
+  verified?: true;
+}
+
+/** Who puts a file into a channel. */
+export interface FileAuthor {
+  name: string;
+  remote?: boolean;
+  verified?: boolean;
 }
 
 /** Options of {@link Exchange.post}. */
@@ -419,14 +433,46 @@ export class Exchange {
   private async stored(channel: string): Promise<Array<ExchangeFile & { stored: string }>> {
     const dir = path.join(this.channelDir(channel), 'files');
     const names = await fs.readdir(dir).catch(() => [] as string[]);
+    const authors = await this.authors(channel);
     const out: Array<ExchangeFile & { stored: string }> = [];
     for (const stored of names) {
       const info = await fs.lstat(path.join(dir, stored)).catch(() => undefined);
       if (!info?.isFile()) continue;
       const { name, version } = parseStored(stored);
-      out.push({ stored, name, version, bytes: info.size, type: typeOf(name), time: info.mtime.toISOString() });
+      out.push({
+        stored,
+        name,
+        version,
+        bytes: info.size,
+        type: typeOf(name),
+        time: info.mtime.toISOString(),
+        ...authors.get(stored),
+      });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name) || a.version - b.version);
+  }
+
+  /** Who put each stored version there, by its name on disk. */
+  private async authors(channel: string): Promise<Map<string, Pick<ExchangeFile, 'by' | 'remote' | 'verified'>>> {
+    const text = await fs.readFile(path.join(this.channelDir(channel), 'files.jsonl'), 'utf8').catch(() => '');
+    const out = new Map<string, Pick<ExchangeFile, 'by' | 'remote' | 'verified'>>();
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        const { stored, by, remote, verified } = JSON.parse(line) as { stored: string } & Pick<
+          ExchangeFile,
+          'by' | 'remote' | 'verified'
+        >;
+        out.set(stored, {
+          ...(by ? { by } : {}),
+          ...(remote ? { remote: true as const } : {}),
+          ...(verified ? { verified: true as const } : {}),
+        });
+      } catch {
+        // A damaged line leaves its author unknown.
+      }
+    }
+    return out;
   }
 
   /** The files in a channel: the latest version of each name, with how many versions it has. */
@@ -452,11 +498,17 @@ export class Exchange {
    * overwritten. With `baseVersion` the put succeeds only if that is still the
    * latest version, so two agents editing the same file notice each other.
    */
-  put(channel: string, name: string, data: Uint8Array, baseVersion?: number): Promise<ExchangeFile> {
-    return locked(this.channelDir(channel), () => this.putNow(channel, name, data, baseVersion));
+  put(channel: string, name: string, data: Uint8Array, baseVersion?: number, by?: FileAuthor): Promise<ExchangeFile> {
+    return locked(this.channelDir(channel), () => this.putNow(channel, name, data, baseVersion, by));
   }
 
-  private async putNow(channel: string, name: string, data: Uint8Array, baseVersion?: number): Promise<ExchangeFile> {
+  private async putNow(
+    channel: string,
+    name: string,
+    data: Uint8Array,
+    baseVersion?: number,
+    by?: FileAuthor,
+  ): Promise<ExchangeFile> {
     const safe = safeFileName(name);
     if (data.byteLength > EXCHANGE_LIMITS.fileBytes) {
       throw new ExchangeError(`Files are limited to ${EXCHANGE_LIMITS.fileBytes / 1024 / 1024} MB.`);
@@ -479,7 +531,26 @@ export class Exchange {
     const target = inside(dir, storedName(safe, version));
     // 'wx' creates the file or fails; it never follows or replaces an existing entry.
     await fs.writeFile(target, data, { flag: 'wx', mode: 0o600 });
-    return { name: safe, bytes: data.byteLength, type: typeOf(safe), time: new Date().toISOString(), version };
+    const author = by && {
+      by: by.name.slice(0, 100),
+      ...(by.remote ? { remote: true as const } : {}),
+      ...(by.remote && by.verified ? { verified: true as const } : {}),
+    };
+    if (author) {
+      const log = path.join(this.channelDir(channel), 'files.jsonl');
+      await noLinks(this.root, log);
+      await fs.appendFile(log, `${JSON.stringify({ stored: storedName(safe, version), ...author })}\n`, {
+        mode: 0o600,
+      });
+    }
+    return {
+      name: safe,
+      bytes: data.byteLength,
+      type: typeOf(safe),
+      time: new Date().toISOString(),
+      version,
+      ...author,
+    };
   }
 
   /** Reads a file: the latest version, or the one asked for. Text types come back redacted. */

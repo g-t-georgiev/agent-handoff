@@ -2,19 +2,22 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
-import { resolveEnvironment } from '../env.ts';
+import { resolveEnvironment, type Environment } from '../env.ts';
 import { Exchange } from '../exchange/exchange.ts';
 import { TaskBoard } from '../exchange/tasks.ts';
+import { toolSpecs, WorkSession, workTools } from '../../cli/commands/work-session.ts';
 import { runWorker, type WorkerRun } from './loop.ts';
 import { VendorError, type ModelReply, type ModelRequest } from './vendors.ts';
 
 let home: string;
+let env: Environment;
 let ex: Exchange;
 let board: TaskBoard;
 
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-loop-'));
-  ex = new Exchange(resolveEnvironment({ homeDir: home, platform: 'linux' }));
+  env = resolveEnvironment({ homeDir: home, platform: 'linux' });
+  ex = new Exchange(env);
   board = new TaskBoard(ex);
 });
 afterEach(async () => {
@@ -42,10 +45,17 @@ function scripted(replies: Array<ModelReply | Error>) {
   return { requests, call };
 }
 
-const base = (call: WorkerRun['call'], extra: Partial<WorkerRun> = {}): WorkerRun => ({
-  exchange: ex,
-  identity: 'Researcher',
-  channel: 'game',
+const base = (
+  call: WorkerRun['call'],
+  extra: Partial<WorkerRun> = {},
+  kind: 'task' | 'message' = 'message',
+): WorkerRun => ({
+  tools: toolSpecs(workTools({ kind, trusted: true, write: false, coordinator: false })),
+  tool: async (name, input) => {
+    const session = new WorkSession(env, { identity: 'Researcher', channel: 'game', kind, id: 1, write: false });
+    const { text, error } = await session.call(name, input);
+    return error ? `Error: ${text}` : text;
+  },
   vendor: 'claude',
   models: [{ alias: 'claude-medium', model: 'claude-sonnet-5-5' }],
   system: 'sys',
@@ -63,7 +73,7 @@ describe('API worker loop', () => {
     const model = scripted([
       reply({
         calls: [
-          { id: 'a', name: 'report_progress', input: { steps: 2, note: 'Read, then write' } },
+          { id: 'a', name: 'update_task', input: { progress: { steps: 2, note: 'Read, then write' } } },
           { id: 'b', name: 'get_file', input: { name: 'notes.md' } },
           { id: 'c', name: 'read_messages', input: { limit: 5 } },
         ],
@@ -82,9 +92,7 @@ describe('API worker loop', () => {
       reply({ text: 'Wrote drift.md.', usage: { input: 300, output: 20, cacheRead: 50 } }),
     ]);
     const activity: string[] = [];
-    const result = await runWorker(
-      base(model.call, { task: await board.get('game', task.id), onActivity: (l) => activity.push(l) }),
-    );
+    const result = await runWorker(base(model.call, { onActivity: (l) => activity.push(l) }, 'task'));
     expect(result).toMatchObject({ exitCode: 0, output: 'Wrote drift.md.', calls: 3, attempts: 1 });
     expect(result.usage).toEqual({ input: 500, output: 40, cacheRead: 50 });
     expect(activity).toEqual([
@@ -97,10 +105,10 @@ describe('API worker loop', () => {
     ]);
     // The tool results went back to the model.
     const results = model.requests[1]!.turns.at(-1) as { results: Array<{ output: string }> };
-    expect(results.results[1]!.output).toBe('Drift: 30 degrees');
+    expect(results.results[1]!.output).toBe('notes.md, version 1:\nDrift: 30 degrees');
     expect(results.results[2]!.output).toContain('Keep it short');
     const second = model.requests[2]!.turns.at(-1) as { results: Array<{ output: string }> };
-    expect(second.results[1]!.output).toBe('Error: there is no tool run_shell.');
+    expect(second.results[1]!.output).toBe('Error: There is no tool run_shell for this work.');
     expect(second.results[2]!.output).toMatch(/^Error: /);
     // Written as a new file, redacted; progress on the task.
     const file = await ex.get('game', 'drift.md');
@@ -142,13 +150,14 @@ describe('API worker loop', () => {
     const cut = scripted([reply({ text: 'Half', stop: 'limit' })]);
     expect((await runWorker(base(cut.call))).output).toBe('Half\n\n[stopped at the output limit]');
     // A message is not a task: no progress.
+    await ex.post('game', 'user', 'A question', { to: 'Researcher' });
     const msg = scripted([
-      reply({ calls: [{ id: 'p', name: 'report_progress', input: { step: 1 } }] }),
+      reply({ calls: [{ id: 'p', name: 'update_task', input: { progress: { step: 1 } } }] }),
       reply({ text: 'ok' }),
     ]);
     await runWorker(base(msg.call));
     expect((msg.requests[1]!.turns.at(-1) as { results: Array<{ output: string }> }).results[0]!.output).toMatch(
-      /a message, not a task/,
+      /no tool update_task/,
     );
   });
 });
