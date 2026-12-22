@@ -1367,6 +1367,20 @@ function TaskDrawer(props: {
                 >
                   Failed
                 </button>
+                {peopleMode || task.inReview !== undefined || task.state === 'submitted' ? null : (
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    title={
+                      task.state === 'input-required'
+                        ? 'Back on the board with your note as the answer'
+                        : 'Back on the board for whoever it was meant for; it does not count as an attempt'
+                    }
+                    onClick={() => act('back', { action: 'update', state: 'submitted' })}
+                  >
+                    {busy === 'back' ? 'Putting back…' : task.state === 'input-required' ? 'Answer' : 'Put back'}
+                  </button>
+                )}
                 {peopleMode ? null : (
                   <button
                     type="button"

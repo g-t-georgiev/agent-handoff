@@ -59,7 +59,7 @@ beforeEach(async () => {
   await write(config());
 });
 afterEach(async () => {
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('team commands', () => {

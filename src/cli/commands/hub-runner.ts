@@ -22,6 +22,7 @@ import type { TaskContext } from '../../core/exchange/work-context.ts';
 import { redact, type Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
 import { runCapture } from './handover-request.ts';
+import { wasStopped, type StopSwitch } from './stop.ts';
 import { startHeartbeat } from './run-activity.ts';
 import { workCommand } from './work-start.ts';
 import type { WorkTool } from './work-session.ts';
@@ -201,6 +202,8 @@ export interface HubRunnerInput {
   timeoutMinutes?: number;
   /** Wait this many seconds for work when there is none (wait_for_work), for --watch. */
   waitSeconds?: number;
+  /** Ends the running agent and gives its work back to the hub. */
+  stop?: StopSwitch;
 }
 
 export type HubRunnerResult = RunnerResult & { hub: string; identity?: string };
@@ -292,7 +295,7 @@ export async function hubRunnerCommand(
       return briefs.get(channel)!;
     };
     const done: RunnerJob[] = [];
-    for (const job of jobs.slice(0, max)) {
+    const work = async (job: (typeof jobs)[number]) => {
       const claim = (await hub.call('claim_work', {
         channel: job.channel,
         kind: job.kind,
@@ -311,7 +314,7 @@ export async function hubRunnerCommand(
           id: job.id,
           why: claim.why ?? 'taken already',
         });
-        continue;
+        return;
       }
       const brief = await briefOf(job.channel);
       // The hub says which tools this work gives; a hub from before them has none.
@@ -334,10 +337,27 @@ export async function hubRunnerCommand(
         hub.call('heartbeat_work', { channel: job.channel, kind: job.kind, id: job.id, activity }),
       );
       const ran = await runRouted(job, prompt, (args) =>
-        runJob(run, job, args, prompt, { timeoutMs: minutes * 60_000 }, beats.activity, server, true),
+        runJob(
+          run,
+          job,
+          args,
+          prompt,
+          { timeoutMs: minutes * 60_000, ...(input.stop ? { signal: input.stop.signal } : {}) },
+          beats.activity,
+          server,
+          true,
+        ),
       );
       await beats.stop();
       const { exitCode, stdout } = ran;
+      if (await wasStopped(input.stop, exitCode)) {
+        const outcome = (await hub.call('release_work', { channel, kind, id }).catch((error: Error) => ({
+          exitCode: -1,
+          posted: `stopped, but the hub was not told: ${error.message}`,
+        }))) as RunnerJob['outcome'];
+        done.push({ ...strip(job), ...(outcome ? { outcome } : {}) });
+        return;
+      }
       // Redacted here before it leaves this computer, and again on the hub.
       const outcome = (await hub.call('post_result', {
         channel: job.channel,
@@ -355,6 +375,10 @@ export async function hubRunnerCommand(
         ...(ran.routing ? { routing: ran.routing } : {}),
         ...(outcome ? { outcome } : {}),
       });
+    };
+    for (const job of jobs.slice(0, max)) {
+      if (input.stop?.stopped) break;
+      await (input.stop ? input.stop.during(() => work(job)) : work(job));
     }
     const left = Math.max(0, jobs.length - max);
     return {

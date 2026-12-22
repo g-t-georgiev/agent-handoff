@@ -4,7 +4,7 @@
 // link, or to a CLI agent on this computer run headless and read-only. Both
 // preview first and act only with apply.
 
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Exchange, ExchangeError, checkChannel } from '../../core/exchange/exchange.ts';
@@ -153,6 +153,8 @@ export interface RunOptions {
   env?: Record<string, string>;
   /** Stops the agent after this long; it then counts as failed. */
   timeoutMs?: number;
+  /** Ends the agent when it aborts. */
+  signal?: AbortSignal;
   /** Called with each line the agent prints, as it prints it. */
   onLine?: (line: string) => void;
 }
@@ -169,6 +171,13 @@ export function shellArgs(args: readonly string[], shell: boolean): string[] {
   return args.map((a) =>
     /^[\w./:\\=@+-]+$/.test(a) ? a : `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`,
   );
+}
+
+/** Ends an agent and what it started. On Windows killing a .cmd shim would leave the agent itself running. */
+function endProcess(child: ChildProcess): void {
+  if (process.platform !== 'win32' || child.pid === undefined || child.exitCode !== null) return void child.kill();
+  const tree = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+  tree.on('error', () => child.kill());
 }
 
 /** Runs a CLI agent and collects its standard output. */
@@ -188,8 +197,16 @@ export function runCapture(
       windowsHide: true,
       ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
     });
-    const timer = options.timeoutMs ? setTimeout(() => child.kill(), options.timeoutMs) : undefined;
-    child.on('close', () => clearTimeout(timer));
+    const end = () => endProcess(child);
+    const timer = options.timeoutMs ? setTimeout(end, options.timeoutMs) : undefined;
+    if (options.signal?.aborted) end();
+    else options.signal?.addEventListener('abort', end, { once: true });
+    child.on('close', () => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', end);
+    });
+    // An agent that ends before it read its prompt is reported by its exit code.
+    child.stdin.on('error', () => {});
     child.stdin.end(input, 'utf8');
     let stdout = '';
     child.stdout.setEncoding('utf8');

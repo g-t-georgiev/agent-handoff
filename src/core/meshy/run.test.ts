@@ -20,7 +20,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await mock.close();
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 const client = () => createMeshyClient({ apiKey: MOCK_KEY, baseUrl: mock.url, sleep: noSleep });

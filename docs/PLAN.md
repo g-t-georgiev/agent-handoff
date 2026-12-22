@@ -302,7 +302,7 @@ Tick an item once it has worked live, with the date and version. A release that 
 **Agents and the runner**
 
 - [ ] Codex and Gemini agents (step 9, postponed; neither is installed on the maintainer's computer now). Run `bun scripts/live-agent.ts --agent codex` and `--agent gemini`. Look first at the `tools` check: how each CLI is handed agent-handoff's tools for one run (`src/cli/commands/work-start.ts`) follows its documentation and has never met the real program. For Codex, that `-c mcp_servers.…` works with `codex exec` and that `default_tools_approval_mode` is honored there; for Gemini, that `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` and `trust` work without a terminal, also in a folder it was never asked to trust.
-- [ ] `runner --watch` and `runner hub --watch` over several rounds, and a stop with Ctrl+C. Live (2026-12-22, dev after PR 81, real Claude Code): `runner --watch` over several rounds, and a run that hit its time limit. Not tried: `runner hub --watch`, and Ctrl+C in a terminal (killing the runner also ended its agent).
+- [x] `runner --watch` and `runner hub --watch` over several rounds, a run that hit its time limit, and a stop with Ctrl+C in a Windows console (2026-12-22, real Claude Code; `hub-watch` in `scripts/live-agent.ts`): the agent ended and its task went back to the hub without using an attempt.
 - [x] Work from remote agents (2026-12-22, dev after PR 80, real Claude Code; posted over HTTP with an identity key): not taken by default; read-only with `--from-remote`, even with `--write` set; files written once the identity is trusted as `peer`; trust lowered after posting counts. `owner` not tried.
 - [x] Two real agents working together in one channel (2026-12-22, dev after PR 81, real Claude Code; `team-review` and `team-plan` in `scripts/live-agent.ts`): a worker and a reviewer over two attempts, and a lead whose subtasks a worker did.
 - [x] Progress, heartbeats and the "stuck" state (2026-12-22, dev after PR 81, real Claude Code): beats during a run of 40 seconds; "stuck" within 90 seconds of killing the runner. Agents the runner wakes report their steps since branch `feat/runner-agent-tools`.
@@ -340,7 +340,6 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 **Known rough edges**
 
-- A task whose runner was killed stays "working" (shown as stuck) until someone moves it back with `task update <channel> <id> --state submitted`.
 - An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. That `localhost` and `127.0.0.1` counted as different is fixed on branch `fix/ui-cache-and-loopback-agents`.
 - After a rebuild, the browser could keep showing the old app page. The page is now sent with `Cache-Control: no-cache` (branch `fix/ui-cache-and-loopback-agents`). The original report was not reproduced, so watch for it.
 

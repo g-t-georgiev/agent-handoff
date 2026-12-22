@@ -4,7 +4,7 @@
 //
 // Checks: message, task, read-only, write, review, hub (work and a review for a
 // runner on "another computer", over HTTP on this one) and fill (`handover fill`).
-// Also tools (agent-handoff's own tools, in a run that may write and in one for a hub).
+// Also hub-watch (`runner hub --watch` over several rounds, and Ctrl+C), tools (agent-handoff's own tools, in a run that may write and in one for a hub).
 // With Claude also: team-plan (a coordinator in a session of its own plans a goal, the runner
 // works it off), team-lead (the same with a coordinator the runner wakes), team-trust (a trusted
 // coordinator has files changed and answers a question), team-review (a rejected result comes back better, a tier higher) and
@@ -116,6 +116,75 @@ async function freePort(): Promise<number> {
   const { port } = server.address() as net.AddressInfo;
   await new Promise((done) => server.close(done));
   return port;
+}
+
+/**
+ * Starts agent-handoff the way a person does in a terminal, so that Ctrl+C can be pressed there.
+ * On Windows that takes a console of its own; elsewhere Ctrl+C is the SIGINT signal.
+ */
+async function terminal(home: string, args: string[], env: Record<string, string> = {}) {
+  const all = [...program, '--home', home, ...args];
+  if (process.platform !== 'win32') {
+    const child = Bun.spawn(all, {
+      stdin: 'ignore',
+      stdout: 'ignore',
+      stderr: 'ignore',
+      env: { ...process.env, ...env },
+    });
+    return { ctrlC: async () => child.kill('SIGINT'), ended: () => child.exitCode !== null, kill: () => child.kill() };
+  }
+  const powershell = (script: string) =>
+    Bun.spawnSync(['powershell', '-NoProfile', '-Command', script], {
+      env: { ...process.env, ...env },
+    }).stdout.toString();
+  const KERNEL = `$k = Add-Type -PassThru -Name K -Namespace N -MemberDefinition '${[
+    'bool FreeConsole()',
+    'bool AttachConsole(uint p)',
+    'bool SetConsoleCtrlHandler(IntPtr h, bool a)',
+    'bool GenerateConsoleCtrlEvent(uint e, uint g)',
+  ]
+    .map((f) => `[DllImport("kernel32.dll")] public static extern ${f};`)
+    .join(' ')}'`;
+  const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
+  const pid = Number(
+    powershell(
+      // A program started by one that ignores Ctrl+C would ignore it too.
+      `${KERNEL}; [void]$k::SetConsoleCtrlHandler([IntPtr]::Zero, $false); (Start-Process -PassThru -WindowStyle Hidden -FilePath ${quote(all[0]!)} -ArgumentList ${all
+        .slice(1)
+        .map((a) => quote(a.includes(' ') ? `"${a}"` : a))
+        .join(',')}).Id`,
+    ),
+  );
+  assert.ok(pid > 0, 'the program did not start');
+  const ended = () => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  return {
+    ctrlC: async () => {
+      powershell(
+        [
+          KERNEL,
+          `[void]$k::FreeConsole(); [void]$k::AttachConsole(${pid}); [void]$k::SetConsoleCtrlHandler([IntPtr]::Zero, $true); [void]$k::GenerateConsoleCtrlEvent(0, 0); Start-Sleep -Milliseconds 500`,
+        ].join('\n'),
+      );
+    },
+    ended,
+    kill: () => {
+      if (!ended()) process.kill(pid);
+    },
+  };
+}
+async function until(what: string, done: () => Promise<boolean> | boolean, seconds: number): Promise<void> {
+  const end = Date.now() + seconds * 1000;
+  while (!(await done())) {
+    assert.ok(Date.now() < end, `${what}: not within ${seconds} s`);
+    await Bun.sleep(300);
+  }
 }
 
 /** A hub, and a runner's settings on "another computer"; `serve` runs the hub meanwhile. */
@@ -459,6 +528,31 @@ const checks: Record<string, () => Promise<string>> = {
     }
     return 'progress, a path claim and files, in a run that writes and in a read-only one for a hub';
   },
+  async 'hub-watch'() {
+    const { hub, worker, serve } = await twoComputers('hub-watch');
+    const state = async (id: number) => (await hub.board.get(CHANNEL, id)).state;
+    await serve(async (key) => {
+      const runner = await terminal(worker.home, ['runner', 'hub', '--apply', '--watch', '--timeout', '3'], key);
+      try {
+        // Two rounds: the second task is posted only after the first is done.
+        for (const id of [1, 2]) {
+          await post(hub.home, 'Say one word');
+          await until(`task ${id}`, async () => (await state(id)) === 'completed', 60);
+        }
+        await post(hub.home, 'Write a story of 3000 words about a kart race');
+        await until('the third task', async () => (await state(3)) === 'working', 30);
+        await Bun.sleep(3000);
+        await runner.ctrlC();
+        await until('the end after Ctrl+C', () => runner.ended(), 20);
+      } finally {
+        runner.kill();
+      }
+    });
+    const task = await hub.board.get(CHANNEL, 3);
+    assert.deepEqual([task.state, task.attempts], ['submitted', undefined], JSON.stringify(task.history));
+    assert.match(task.history.at(-1)?.note ?? '', /runner was stopped/);
+    return 'two rounds for a hub, then Ctrl+C gave the third task back without using an attempt';
+  },
   async fill() {
     const p = await place('fill');
     const sessions = path.join(p.home, '.claude', 'projects', 'repo');
@@ -518,5 +612,8 @@ console.log(
   `${agent}: ${wanted.length - failed} of ${wanted.length} passed in ${Math.round((Date.now() - started) / 1000)}s`,
 );
 if (values.keep) console.log(`Kept ${root}`);
-else await fs.rm(root, { recursive: true, force: true });
+else
+  await fs
+    .rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+    .catch(() => console.log(`Left ${root}`));
 process.exit(failed ? 1 : 0);

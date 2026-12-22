@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import type { Environment } from '../core/index.ts';
 import { UsageError } from './commands/errors.ts';
+import type { StopSwitch } from './commands/stop.ts';
 import { findExecutable, installHint, tailscaleUrl } from './commands/tunnel.ts';
 
 export interface HubServeOptions {
@@ -19,6 +20,8 @@ export interface HubServeOptions {
   publicUrl?: string;
   /** Read the public address from `tailscale status` (for a Funnel set up with `tailscale funnel --bg <port>`). */
   tailscale?: boolean;
+  /** Ends the hub's API workers and gives their work back. */
+  stop?: StopSwitch;
   staticToken?: string;
   allowRedirectHosts?: string[];
 }
@@ -82,7 +85,8 @@ export async function runHub(options: HubServeOptions): Promise<number> {
     const stop = (signal: string) => {
       log(`${signal}: stopping`);
       void started.stop();
-      resolve(0);
+      options.stop?.stop();
+      void (options.stop?.idle() ?? Promise.resolve()).then(() => resolve(0));
     };
     process.once('SIGINT', () => stop('SIGINT'));
     process.once('SIGTERM', () => stop('SIGTERM'));

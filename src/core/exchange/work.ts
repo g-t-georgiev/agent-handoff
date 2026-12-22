@@ -220,6 +220,20 @@ export async function filesToReview(
   return readFiles(exchange, channel, latestFiles(reviewed), { left: REVIEW_LIMITS.totalChars });
 }
 
+/** Gives work back whose agent was stopped on purpose, so that it starts again later. */
+export async function returnWork(
+  exchange: Exchange,
+  job: { identity: string; channel: string; kind: 'message' | 'task'; id: number },
+): Promise<WorkOutcome> {
+  if (job.kind === 'message') await exchange.unclaim(job.channel, job.id, job.identity);
+  else {
+    await new TaskBoard(exchange).giveBack(job.channel, job.id, job.identity, {
+      note: 'The runner was stopped while the agent worked on this. Work it began may be half done: look at what is there first.',
+    });
+  }
+  return { exitCode: -1, posted: `stopped; the ${job.kind} waits for ${job.identity} again` };
+}
+
 /** What went back to the exchange for a piece of work. */
 export interface WorkOutcome {
   exitCode: number;
@@ -254,6 +268,7 @@ export async function reportWork(
   const board = new TaskBoard(exchange);
   const output = redact(printed.trim()).text;
   const failed = exitCode !== 0;
+  if (job.kind === 'task') await board.resume(job.channel, job.id, job.identity);
   const task = job.kind === 'task' ? await board.get(job.channel, job.id) : undefined;
   if (task?.reviewOf !== undefined && !failed) return reportReview(exchange, job, task, output, retry);
   const author = { name: job.identity, ...(job.remote ? { remote: true, verified: true } : {}) };

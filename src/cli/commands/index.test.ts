@@ -60,7 +60,7 @@ describe('mcpStatusCommand', () => {
       expect(await mcpStatusCommand(env, repo)).toMatchObject([{ state: 'connected' }]);
       expect(await mcpStatusCommand(env, binary)).toMatchObject([{ state: 'stale' }]);
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });

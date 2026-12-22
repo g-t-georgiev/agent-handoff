@@ -94,6 +94,7 @@ import { identityCommand, mcpClientsCommand } from './commands/identities.ts';
 import { runnerCommand } from './commands/runner.ts';
 import { roomCommand } from './commands/room.ts';
 import { tunnelChoices } from './commands/tunnel.ts';
+import { StopSwitch, stopOnSignals } from './commands/stop.ts';
 import { rounds } from './rounds.ts';
 
 const VERSION = '0.3.0';
@@ -1020,8 +1021,9 @@ async function main(argv: string[]): Promise<number> {
           );
         {
           // Tell the people who run web chats when work waits for them (once a day per task).
-          const { chatNotices } = await import('./hub-standup.ts');
+          const { chatNotices, recoverRuns } = await import('./hub-standup.ts');
           void chatNotices(env, (line) => process.stderr.write(`${line}\n`));
+          void recoverRuns(env, (line) => process.stderr.write(`${line}\n`));
         }
         if (values.standup) {
           // A standup for every team, posted daily at this UTC time.
@@ -1030,15 +1032,16 @@ async function main(argv: string[]): Promise<number> {
           const { standupsDue } = await import('./hub-standup.ts');
           void standupsDue(env, Number(at[1]), Number(at[2]), (line) => process.stderr.write(`${line}\n`));
         }
+        const stop = new StopSwitch();
         if (values.workers) {
           // The hub's API workers, in the same process: a round every --interval seconds.
           const { apiWorkerCommand } = await import('./commands/api-worker.ts');
           const { a2aMembersCommand } = await import('./commands/a2a-members.ts');
           const every = Math.max(5, Number(values.interval ?? 30) || 30) * 1000;
           void (async () => {
-            for (;;) {
+            while (!stop.stopped) {
               try {
-                const result = await apiWorkerCommand(env, { apply: true });
+                const result = await apiWorkerCommand(env, { apply: true, stop });
                 if (result.jobs.length) process.stderr.write(`${formatApiWorker(result)}\n`);
               } catch (error) {
                 process.stderr.write(`API workers: ${(error as Error).message}\n`);
@@ -1059,8 +1062,9 @@ async function main(argv: string[]): Promise<number> {
         if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
         const { runHub } = await import('./hub-run.ts');
         const staticToken = staticTokenFromEnv();
-        return await runHub({
+        const code = await runHub({
           env,
+          stop,
           version: VERSION,
           port,
           tailscale: values.tailscale,
@@ -1069,6 +1073,8 @@ async function main(argv: string[]): Promise<number> {
           ...(staticToken ? { staticToken } : {}),
           ...(values['allow-redirect-host']?.length ? { allowRedirectHosts: values['allow-redirect-host'] } : {}),
         });
+        // The hub's own rounds (notices, workers) end with it.
+        process.exit(code);
       }
       case 'send': {
         const replyTo = values['reply-to'] ? Number(values['reply-to']) : undefined;
@@ -1188,9 +1194,12 @@ async function main(argv: string[]): Promise<number> {
           const { hubRunnerCommand, KEY_ENV } = await import('./commands/hub-runner.ts');
           // The key is read here only, at run time; never stored, logged or printed.
           const key = process.env[KEY_ENV]?.trim() || undefined;
+          const stop = new StopSwitch();
+          if (values.apply) stopOnSignals(stop, (line) => process.stderr.write(`${line}\n`));
           const hubOnce = (waitSeconds?: number) =>
             hubRunnerCommand(env, {
               apply: values.apply,
+              stop,
               ...(values.hub ? { hub: values.hub } : {}),
               ...(key ? { key } : {}),
               ...(max !== undefined ? { max } : {}),
@@ -1215,9 +1224,12 @@ async function main(argv: string[]): Promise<number> {
             }
           }
         }
+        const stop = new StopSwitch();
+        if (values.apply) stopOnSignals(stop, (line) => process.stderr.write(`${line}\n`));
         const runOnce = () =>
           runnerCommand(env, {
             apply: values.apply,
+            stop,
             ...(values.channel ? { channels: [values.channel] } : {}),
             ...(max !== undefined ? { max } : {}),
             ...(timeoutMinutes !== undefined ? { timeoutMinutes } : {}),
@@ -1396,9 +1408,12 @@ async function main(argv: string[]): Promise<number> {
           ?.split(',')
           .map((c) => c.trim())
           .filter(Boolean);
+        const stop = new StopSwitch();
+        if (values.apply) stopOnSignals(stop, (line) => process.stderr.write(`${line}\n`));
         const once = () =>
           apiWorkerCommand(env, {
             apply: values.apply,
+            stop,
             ...(channels?.length ? { channels } : {}),
             ...(values.max ? { max: Number(values.max) } : {}),
           });

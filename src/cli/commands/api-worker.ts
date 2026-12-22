@@ -19,7 +19,7 @@ import { Exchange } from '../../core/exchange/exchange.ts';
 import { Identities } from '../../core/exchange/identities.ts';
 import { PulseStore } from '../../core/exchange/pulse.ts';
 import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
-import { reportWork, workFor, type WorkItem, type WorkOutcome } from '../../core/exchange/work.ts';
+import { reportWork, returnWork, workFor, type WorkItem, type WorkOutcome } from '../../core/exchange/work.ts';
 import { taskContext } from '../../core/exchange/work-context.ts';
 import type { Environment } from '../../core/index.ts';
 import { briefsFor, briefText, loadTeams, memberOf, type LoadedTeam } from '../../core/team/brief.ts';
@@ -30,6 +30,8 @@ import { budgetChecker, recordUsage, usageEntry } from '../../core/team/usage.ts
 import { runWorker } from '../../core/workers/loop.ts';
 import { API_KEY_ENV, callModel, keyStatus } from '../../core/workers/vendors.ts';
 import { UsageError } from './errors.ts';
+import { recoverLost } from '../../core/team/recover.ts';
+import { wasStopped, type StopSwitch } from './stop.ts';
 import { askCoordinators } from '../../core/team/decisions.ts';
 import { toolSpecs, WorkSession } from './work-session.ts';
 import { startHeartbeat } from './run-activity.ts';
@@ -41,7 +43,13 @@ export interface ApiWorkerInput {
   channels?: string[];
   /** Pieces of work per round (default 5). */
   max?: number;
+  /** Ends the call under way and gives its work back. */
+  stop?: StopSwitch;
 }
+
+/** The vendor calls end when the worker is stopped. */
+const stoppable = (call: Fetch = fetch, stop: StopSwitch | undefined): Fetch =>
+  stop ? (url, init) => call(url, { ...init, signal: stop.signal }) : call;
 
 /** An API member of an applied team, and whether it can work. */
 export interface ApiMember {
@@ -154,7 +162,10 @@ export async function apiWorkerCommand(
   const jobs: Job[] = [];
   const skipped: RunnerSkip[] = [];
   const seen = new Set<string>();
-  if (input.apply) await askCoordinators(env, exchange, teams).catch(() => {});
+  if (input.apply) {
+    await recoverLost(exchange, teams).catch(() => {});
+    await askCoordinators(env, exchange, teams).catch(() => {});
+  }
   for (const api of members) {
     const identity = identities.find((i) => same(i.name, api.identity));
     if (!identity || seen.has(identity.name.toLowerCase())) continue;
@@ -267,7 +278,7 @@ export async function apiWorkerCommand(
     ...members.map((m) => m.identity.toLowerCase()),
   ]);
   const done: ApiWorkerJob[] = [];
-  for (const job of jobs.slice(0, max)) {
+  const work = async (job: Job) => {
     const pick = { identity: job.identity, channel: job.channel, kind: job.kind, id: job.id };
     const over = await budgetRefusal(exchange, teams, budgetChecker(exchange, teams), {
       ...pick,
@@ -275,7 +286,7 @@ export async function apiWorkerCommand(
     });
     if (over) {
       skipped.push({ ...pick, why: over });
-      continue;
+      return;
     }
     const agent = `${job.vendor} API`;
     if (job.task) {
@@ -283,8 +294,11 @@ export async function apiWorkerCommand(
         await board.claim(job.channel, { name: job.identity }, job.id, `started by the hub (${agent})`);
       } catch (error) {
         skipped.push({ ...pick, why: (error as Error).message });
-        continue;
+        return;
       }
+    } else if (!(await exchange.claim(job.channel, job.id, job.identity))) {
+      skipped.push({ ...pick, why: 'taken already' });
+      return;
     }
     const context = await taskContext(env, exchange, job.channel, job.task).catch(() => undefined);
     const session = new WorkSession(env, {
@@ -321,7 +335,7 @@ export async function apiWorkerCommand(
       models: job.models.map((c) => ({ alias: c.alias, model: c.model, ...(c.effort ? { effort: c.effort } : {}) })),
       system: `You are ${job.identity}, a member of the ${job.project} team on an agent-handoff hub, working in channel "${job.channel}". ${WHERE}`,
       prompt,
-      call: (request) => callModel(job.vendor, request, key, deps.fetch),
+      call: (request) => callModel(job.vendor, request, key, stoppable(deps.fetch, input.stop)),
       onActivity: beats.activity,
     }).catch((error: Error) => ({ exitCode: -1, output: error.message, attempts: 1, calls: 0 }) as const);
     await beats.stop();
@@ -359,18 +373,24 @@ export async function apiWorkerCommand(
       loaded.policy,
     );
     await recordUsage(exchange, job.channel, entry).catch(() => {});
-    const outcome = await reportWork(
-      exchange,
-      { identity: job.identity, agent, channel: job.channel, kind: job.kind, id: job.id, from: job.from },
-      result.exitCode,
-      result.output,
-      !woken.has(job.from.toLowerCase()),
-      (task, after) => retryFor(teams, job.channel, task, after),
-    );
+    const outcome = (await wasStopped(input.stop, result.exitCode))
+      ? await returnWork(exchange, job)
+      : await reportWork(
+          exchange,
+          { identity: job.identity, agent, channel: job.channel, kind: job.kind, id: job.id, from: job.from },
+          result.exitCode,
+          result.output,
+          !woken.has(job.from.toLowerCase()),
+          (task, after) => retryFor(teams, job.channel, task, after),
+        ).catch((error: Error) => ({ exitCode: result.exitCode, posted: `not posted: ${error.message}` }));
     done.push({
       ...strip(job),
       outcome: { ...outcome, calls: result.calls, tokens: entry.tokens, ...(ran ? { model: ran.model } : {}) },
     });
+  };
+  for (const job of jobs.slice(0, max)) {
+    if (input.stop?.stopped) break;
+    await (input.stop ? input.stop.during(() => work(job)) : work(job));
   }
   const left = Math.max(0, jobs.length - max);
   return {

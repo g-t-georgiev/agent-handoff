@@ -207,7 +207,7 @@ describe('hub policy file and applied configurations', () => {
     env = resolveEnvironment({ homeDir: home, platform: 'linux' });
   });
   afterEach(async () => {
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   it('uses the defaults without hub.json and refuses an invalid one', async () => {

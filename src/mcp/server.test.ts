@@ -30,7 +30,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await client.close();
-  await fs.rm(outDir, { recursive: true, force: true });
+  await fs.rm(outDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('agent-handoff MCP server', () => {

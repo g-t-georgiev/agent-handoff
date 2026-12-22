@@ -52,7 +52,7 @@ beforeEach(async () => {
   await new TeamStore(env).apply(parseTeam(team).config!, { hash: 'h' });
 });
 afterEach(async () => {
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 /** A fake Anthropic API: answers each call with the next body, and records requests. */

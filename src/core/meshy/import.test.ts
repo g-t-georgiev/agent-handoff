@@ -115,7 +115,7 @@ describe('meshy import', () => {
   afterEach(async () => {
     await source.close();
     await target.close();
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   it('re-hosts an exported catalog in another account, uploading the saved GLBs', async () => {

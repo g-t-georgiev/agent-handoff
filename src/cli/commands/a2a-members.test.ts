@@ -40,7 +40,7 @@ beforeEach(async () => {
   await new TeamStore(env).apply(parsed.config!, { hash: 'h' });
 });
 afterEach(async () => {
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 /** An outside A2A agent: its card, and tasks whose next states the test sets. */
