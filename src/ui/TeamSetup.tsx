@@ -4,6 +4,12 @@ import {
   decideSignIn,
   endPerson,
   getExtensions,
+  backupUrl,
+  getOperatorKeys,
+  getRemoteHub,
+  makeOperatorKey,
+  revokeOperatorKey,
+  setRemoteHub,
   unpairExtension,
   getPeople,
   getHubPolicy,
@@ -245,6 +251,167 @@ function NotifyTargets({
 }
 
 /** People on teams (person list): passkeys, sessions and invites; end sessions or remove passkeys. */
+/** Settings → Hub: which hub the app works with, its backup, and keys for the app on other computers. */
+function HubSection() {
+  const [hub, setHub] = useState<Awaited<ReturnType<typeof getRemoteHub>>>();
+  const [keys, setKeys] = useState<Awaited<ReturnType<typeof getOperatorKeys>>>();
+  const [address, setAddress] = useState('');
+  const [label, setLabel] = useState('');
+  const [made, setMade] = useState<{ id: string; label: string; key: string }>();
+  const [error, setError] = useState<string>();
+  const fail = (e: Error) => setError(e.message);
+  const load = useCallback(() => {
+    getRemoteHub().then((h) => {
+      setHub(h);
+      if (h.mode === 'local') getOperatorKeys().then(setKeys, fail);
+    }, fail);
+  }, []);
+  useEffect(() => load(), [load]);
+  // Every team screen now shows the other hub: start the page over.
+  const switchTo = (input: { url: string } | { off: true }) => setRemoteHub(input).then(() => location.reload(), fail);
+  const remote = hub?.mode === 'remote';
+  return (
+    <>
+      <h3>Hub</h3>
+      {error ? <p className="error">{error}</p> : null}
+      {hub ? (
+        <ul className="policy-facts">
+          <li>
+            <strong>This app works with</strong> {remote ? <code>{hub.url}</code> : 'the hub on this computer'}
+            {remote ? (
+              <>
+                {' '}
+                <span className={hub.reach === 'ok' ? 'state connected' : 'state'}>
+                  {hub.reach === 'ok'
+                    ? 'answers and takes the key'
+                    : hub.reach === 'no key'
+                      ? 'AGENT_HANDOFF_OPERATOR_KEY is not set here'
+                      : hub.reach}
+                </span>
+              </>
+            ) : null}
+          </li>
+          {remote ? (
+            <li className="meta">
+              Rooms, tasks, identities, teams, people, sign-ins, policy and the audit trail come from that hub, with the
+              operator key from <code>AGENT_HANDOFF_OPERATOR_KEY</code> in this app&apos;s environment (never stored or
+              shown). Sessions, agents, MCP servers, the runner and tunnels stay on this computer.
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+      <form
+        className="row-actions"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!address.trim()) return;
+          if (
+            confirm(
+              `Work with the hub at ${address.trim()}? The team screens will show that hub, using the operator key set on this computer.`,
+            )
+          )
+            void switchTo({ url: address.trim() });
+        }}
+      >
+        <input
+          aria-label="Hub address"
+          placeholder="https://hub.example.ts.net"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+        />
+        <button type="submit">Use this hub</button>
+        {remote ? (
+          <button type="button" onClick={() => void switchTo({ off: true })}>
+            Back to this computer
+          </button>
+        ) : null}
+      </form>
+      <p className="meta">
+        <a href={backupUrl()} download>
+          Download a backup
+        </a>{' '}
+        of {remote ? 'that hub' : 'this hub'}&apos;s data folder (<code>agent-handoff hub backup</code>). It holds
+        everything agents shared and the hub&apos;s key hashes: keep it as safe as the hub. To restore, stop the hub and
+        unzip it into an empty data folder.
+      </p>
+      {!remote ? (
+        <>
+          <h4>Operator keys</h4>
+          <p className="meta">
+            A key lets your app on another computer run this hub&apos;s team screens (
+            <code>agent-handoff hub operator-key</code>). One per computer, so each can be revoked alone.
+          </p>
+          {made ? (
+            <div className="key-once" role="alert">
+              <p>
+                <strong>Operator key for {made.label}.</strong> It is shown this once. On that computer, set{' '}
+                <code>AGENT_HANDOFF_OPERATOR_KEY</code> to it before <code>agent-handoff serve</code>, then enter this
+                hub&apos;s address under Hub.
+              </p>
+              <code className="key">{made.key}</code>
+              <div className="row-actions">
+                <button type="button" onClick={() => void navigator.clipboard.writeText(made.key)}>
+                  Copy
+                </button>
+                <button type="button" className="primary" onClick={() => setMade(undefined)}>
+                  I saved it
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {keys?.keys.length ? (
+            <ul className="policy-facts">
+              {keys.keys.map((k) => (
+                <li key={k.id}>
+                  <strong>{k.label}</strong>{' '}
+                  <span className="meta">
+                    {k.id} · made {new Date(k.created).toLocaleDateString()}
+                    {k.lastUsed ? ` · last used ${new Date(k.lastUsed).toLocaleString()}` : ' · never used'}
+                  </span>{' '}
+                  <button
+                    type="button"
+                    className="link danger"
+                    onClick={() => {
+                      if (
+                        !confirm(`Revoke the operator key for ${k.label}? That computer's app loses this hub at once.`)
+                      )
+                        return;
+                      revokeOperatorKey(k.id).then(load, fail);
+                    }}
+                  >
+                    Revoke
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="meta">No operator keys.</p>
+          )}
+          <form
+            className="row-actions"
+            onSubmit={(e) => {
+              e.preventDefault();
+              makeOperatorKey(label.trim() || 'operator').then((k) => {
+                setMade(k);
+                setLabel('');
+                load();
+              }, fail);
+            }}
+          >
+            <input
+              aria-label="Computer"
+              placeholder="Which computer, e.g. laptop"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+            <button type="submit">Make a key</button>
+          </form>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function ExtensionsSection() {
   const [list, setList] = useState<Awaited<ReturnType<typeof getExtensions>>>();
   const [error, setError] = useState<string>();
@@ -922,6 +1089,7 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
         </>
       ) : null}
 
+      <HubSection />
       <HubWorker />
 
       <HubPolicySection />

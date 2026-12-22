@@ -223,8 +223,6 @@ Editors validate both files against the published schemas: `schema/hub.schema.js
 
 Everything below, to the end of this section, is the team part: projects worked on by several agents and people under one configuration. The design and its order of work are in [TEAM_ORCHESTRATION.md](TEAM_ORCHESTRATION.md).
 
-**Not built yet** (the last pull request of that plan, step 20): an A2A endpoint, `hub backup`, the operator key for running hub commands from another computer, and the app's **Settings → Hub** for a remote hub (step 20). Until then the operator runs hub commands on the hub itself (over SSH), and backups are a copy of the data folder taken while the hub is stopped.
-
 **Team configuration: roles, rules and tiers per project.** A project's team lives in `.agent-handoff/team.json` in its repository, reviewed like code: its channels, its lead, rules for everyone (`rules.all`) and repository files whose text is added to every brief (`rules.files`, such as `AGENTS.md`), its tiers (per tier, the hub's model alias for each vendor), budgets, members (each one a hub identity, with a role, kind, skills, tiers, paths and write access) and who reviews which tier. The repository file is the source, but only what the hub's operator applies counts:
 
 1. `agent-handoff team check .agent-handoff/team.json` checks it against the schema, hub policy and the hub's identities. It lists errors (it cannot be applied), what the hub narrows (a budget over the ceiling, an alias the hub does not allow, write access for a member that is not a CLI agent) and warnings (an identity the hub does not have yet, or one that cannot reach the project's channels).
@@ -381,6 +379,23 @@ In the app, each team room lists the configuration of the teams working in it: m
    ```
 
 4. The connector URL appears in the log (`journalctl -u agent-handoff`). The hub writes no approval codes there: each sign-in request is logged with its label, and the operator approves it over SSH with `agent-handoff mcp approve <label>` (run as the same user, with the same `AGENT_HANDOFF_DATA_DIR`). Identity keys made with `identity add ... --key` need no approval.
+
+**Backups.** `agent-handoff hub backup [<file>]` writes the data folder to one zip while the hub runs: each channel is read under its write lock, and the rest under the data folder's, so no file is copied half-written. It goes outside the data folder (the default name is `agent-handoff-backup-<date>.zip` in the current folder), readable by you alone. It holds everything agents shared and the hashes of every key and token, so keep it as safe as the hub. To restore, stop the hub, unzip the file into an empty data folder and start the hub with it. In the app, **Team setup → Hub → Download a backup** does the same.
+
+**Running the hub from your own computer: the operator key.** The team screens of the app (rooms, tasks, identities, teams, people, sign-ins, hub policy, the audit trail, backups) can work with a hub on another machine:
+
+1. On the hub, `agent-handoff hub operator-key --label laptop` makes a key (`aho_...`) and shows it once; the hub keeps only its hash. Make one per computer. `hub operator-key list` shows them with when each was last used; `hub operator-key revoke <id>` ends one at once. On a hub that runs the app, **Team setup → Hub → Operator keys** does the same.
+2. On your computer, set `AGENT_HANDOFF_OPERATOR_KEY` to the key in the environment that starts `agent-handoff serve`. The app reads it at run time; it is never stored, shown in a page or sent to the browser.
+3. `agent-handoff hub remote https://<the hub's address>`, or enter the address under **Team setup → Hub**. `hub remote` alone shows the hub in use and whether it answers and takes the key; `hub remote --off` goes back to the hub on this computer.
+
+With a remote hub set, the app's local server sends those screens' requests to the hub's operator API (`/op/api/`), signed with the key; sessions, exports, agents, MCP servers, the runner and tunnels stay on your computer. The operator API takes no request from a browser (any `Origin` header is refused), acts as the operator, and records every change it makes in the audit trail (`operator.call`, with the key's label).
+
+**Agent platforms over A2A.** The hub is also an Agent2Agent (A2A, protocol 0.3) server, so a platform that speaks A2A can give the team work and follow it:
+
+- `GET /.well-known/agent-card.json` is the hub's agent card. It is public, as A2A expects, and names no projects or channels.
+- `POST /a2a` takes JSON-RPC: `message/send` posts a task (the first line of the text is the title, the rest the details; `metadata` may give `to`, `tier`, `skill`, `criteria` and `reviewer`). The message's `contextId` is the channel, and task ids are `<channel>/<number>`. `tasks/get` reports the task in A2A's states (which are the board's own), with the result files as artifacts once it is completed; `tasks/cancel` cancels it for whoever posted it. A message with a `taskId` adds a comment to that task's thread.
+- The caller signs in as on `/mcp` (an identity key, a signed-in connector or the static token) and has the same rights: its channels only, and what it posts is remote work, so it never wakes a write-enabled agent unless you raised its trust (`identity trust`).
+- Not offered: streaming (`message/stream`) and push notifications. A client polls `tasks/get`.
 
 The hub also answers `GET /health` (`{ ok, version }`, no sign-in and nothing else) for monitoring, and `GET /events`: the room changes as Server-Sent Events, signed in like `/mcp`. Events name what changed (a room's messages, tasks or files; rooms added or removed); fetch the contents with the MCP tools. Each caller sees only its own rooms, and a change to identities ends the stream, so the client signs in again with its new rights. Behind your own reverse proxy, use `--public-url <https origin>`, plus `--listen <address>` if the proxy is on another machine (never expose plain HTTP).
 
