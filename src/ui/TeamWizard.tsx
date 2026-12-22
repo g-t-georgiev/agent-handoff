@@ -12,6 +12,7 @@ import {
   type TeamCheckResult,
   type TeamInitResult,
 } from './api.ts';
+import { leftOut } from './left-out.ts';
 import { ConfirmButton, KeyOnce } from './TeamSetup.tsx';
 
 // The new-team wizard and team settings (docs/TEAM_ORCHESTRATION.md, section 9.2).
@@ -308,6 +309,12 @@ export function TeamWizard(props: { editing?: AppliedView; onDone: (channel?: st
       void loadIdentities();
     }, fail);
   };
+
+  const warnings = leftOut(form).map((text) => (
+    <p key={text} className="error" role="status">
+      {text}
+    </p>
+  ));
 
   const canNext =
     STEPS[step] === 'Project'
@@ -664,6 +671,7 @@ export function TeamWizard(props: { editing?: AppliedView; onDone: (channel?: st
 
       {STEPS[step] === 'Review' ? (
         <div className="wizard-body">
+          {warnings}
           {tierNames.length ? (
             tierNames.map((tier) => (
               <div key={tier} className="review-row">
@@ -755,6 +763,7 @@ export function TeamWizard(props: { editing?: AppliedView; onDone: (channel?: st
             </div>
           </div>
           <div>
+            {edited ? null : warnings}
             <h3>Check against this hub</h3>
             {check ? (
               <>

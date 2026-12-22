@@ -328,6 +328,9 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
       }
       await pick(page, select, model);
     }
+    await fill(page, 'input[placeholder="New tier, e.g. standard"]', 'spare');
+    await press(page, 'input[placeholder="New tier, e.g. standard"] + button');
+    await page.waitForSelector('select[aria-label="spare claude model"]', { timeout: WAIT });
     await click(page, 'Next');
     await shows(page, 'standard tasks are reviewed by');
     const row = 'xpath///div[contains(@class,"review-row")][contains(.,"standard tasks")]//select';
@@ -335,6 +338,7 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
     await pick(page, 'select[aria-label="Tier for reviews of standard tasks"]', 'light');
     await click(page, 'Next');
     await shows(page, 'It can be applied.');
+    await shows(page, 'Tier spare has no model, so it is left out');
     await click(page, 'Start team');
     await click(page, 'Save and apply');
     await shows(page, 'Board');
