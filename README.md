@@ -423,6 +423,7 @@ Add the printed URL as a custom connector in claude.ai or ChatGPT, and type the 
 ```sh
 bun run dev       # API on :4317 and the UI with hot reload on http://localhost:5173
 bun run test      # unit and end-to-end tests
+bun run test:browsers   # the app in the installed Chrome, Edge and Firefox (scratch data)
 bun run check     # format, lint and type check
 bun run build     # production build of the UI into dist/ui
 bun run compile   # standalone binary into AGENT_HANDOFF_BIN_DIR or dist/bin (see above)

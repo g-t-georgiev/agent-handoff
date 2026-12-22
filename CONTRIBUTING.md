@@ -48,7 +48,7 @@ Name work branches `<type>/<description>`:
 - **Release PRs** go from `dev` into `main`, are titled `chore: merge dev into main`, and use a **merge commit** with a blank body.
 - **Hotfixes** branch from `main`, merge into `main` with a merge commit titled `chore: merge <branch> into main`, and are then merged back into `dev`.
 - The PR description says what changed, why, and how it was verified.
-- `bun run check` and `bun run test` must pass before review.
+- `bun run check` and `bun run test` must pass before review; for changes to the app or the extension, `bun run test:browsers` too.
 - For changes to how agents are started or prompted, also run `bun scripts/live-agent.ts --agent claude|codex|gemini` (add `--binary <path>` for a compiled build). It starts the real agent on your plan, about eight short runs and, with Claude, a dozen more for its team checks (`--only` picks checks), in temporary homes.
 - Prefer small PRs.
 

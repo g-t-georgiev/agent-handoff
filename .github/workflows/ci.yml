@@ -25,6 +25,20 @@ jobs:
       - run: bun run test
       - run: bun run build
 
+  browsers:
+    # The app, the team page and the extension in the browsers the runner comes with.
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run test:browsers
+
   binary:
     # Builds the standalone executable and checks it works without the repo's sources.
     strategy:

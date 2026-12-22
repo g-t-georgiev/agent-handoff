@@ -58,4 +58,4 @@ This writes `extension/dist`. In Chrome, Edge, Brave or another Chromium browser
 
 ## Tests
 
-The adapters are tested against reduced page fixtures in `tests/fixtures/extension/` (only the chat box and replies of each site, not saved pages); pairing and the token's limits against the hub's routes in `src/mcp/extension-http.test.ts`.
+The adapters are tested against reduced page fixtures in `tests/fixtures/extension/` (only the chat box and replies of each site, not saved pages); pairing and the token's limits against the hub's routes in `src/mcp/extension-http.test.ts`. `bun run test:browsers` loads the built extension into Chrome and Edge and uses it on a stand-in for chatgpt.com.
