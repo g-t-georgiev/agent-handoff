@@ -144,3 +144,42 @@ describe('briefs for web chats', () => {
     expect(notes).toContainEqual(expect.objectContaining({ path: 'members.Master.notify', level: 'warning' }));
   });
 });
+
+describe('the person who runs a web chat', () => {
+  const withRunner = (runBy: string, kind = 'person') =>
+    parseTeam({
+      ...team,
+      members: {
+        ...team.members,
+        Dana: { identity: 'dana', kind },
+        Master: { ...team.members.Master, runBy },
+      },
+    }).config!;
+
+  it('links the brief notice to the task on their team page, when the hub has an address', async () => {
+    await new TeamStore(env).apply(withRunner('Dana'), { hash: 'h2' });
+    await fs.mkdir(path.join(env.dataDir, 'mcp-http'), { recursive: true });
+    await fs.writeFile(
+      path.join(env.dataDir, 'mcp-http', 'address.json'),
+      JSON.stringify({ url: 'https://hub.example.ts.net/' }),
+    );
+    await post({ title: 'Write the season plan', to: 'claude-ai', tier: 'heavy' });
+    await noticeWaitingChats(env);
+    expect(sent[0]!.body).toContain('Copy its brief: https://hub.example.ts.net/team/#task=kart/1');
+  });
+
+  it('must be a person on the same team', async () => {
+    const policy = await loadPolicy(env);
+    expect(checkTeam(withRunner('Dana'), policy).notes.filter((n) => n.path.endsWith('runBy'))).toEqual([]);
+    expect(checkTeam(withRunner('Nobody'), policy).notes).toContainEqual(
+      expect.objectContaining({ path: 'members.Master.runBy', level: 'error' }),
+    );
+    expect(checkTeam(withRunner('Lead'), policy).notes).toContainEqual(
+      expect.objectContaining({
+        path: 'members.Master.runBy',
+        level: 'error',
+        message: expect.stringContaining('names a person'),
+      }),
+    );
+  });
+});

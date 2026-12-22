@@ -14,6 +14,7 @@
     "dev:server": "bun --watch src/cli/main.ts serve --port 4317",
     "dev:ui": "vp dev",
     "build": "vp build",
+    "build:extension": "vp build extension && vp build extension --mode content",
     "compile": "vp build && bun scripts/compile.ts",
     "compile:all": "vp build && bun scripts/compile.ts --all",
     "smoke:binary": "bun scripts/smoke-binary.ts",
@@ -36,6 +37,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "^21.0.4",
     "typescript": "^7.1.2",
     "vite-plus": "^1.11.1"
   },

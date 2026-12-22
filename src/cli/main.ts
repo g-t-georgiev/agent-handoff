@@ -292,6 +292,9 @@ Commands:
       --notify             Also tell the people who run those chats (hub notification targets)
   brief <project> <member>   The brief to paste into that member's chat: charter and task
       --task <id>          That task (the oldest one waiting by default); --channel <name> if needed
+  extension pair <project> <member>   A one-time code that pairs the browser extension with a web chat
+  extension unpair <project> <member> End that pairing now (or --id <id>)
+  extension list         Pairings of the browser extension, with when each was last used
   person invite <project> <member>  A one-time link for a person on the team (kind "person")
       --hours <n>          How long the link works (72)
       --url <address>      The hub's address, if hub serve has not recorded it
@@ -492,6 +495,7 @@ async function main(argv: string[]): Promise<number> {
         release: { type: 'boolean', default: false },
         hours: { type: 'string' },
         task: { type: 'string' },
+        id: { type: 'string' },
         notify: { type: 'boolean', default: false },
         standup: { type: 'string' },
         post: { type: 'boolean', default: false },
@@ -998,6 +1002,19 @@ async function main(argv: string[]): Promise<number> {
             (r.redacted ? `, ${r.redacted} likely secret(s) redacted` : '') +
             (r.note ? `. ${r.note}` : '.'),
         );
+        return 0;
+      }
+      case 'extension':
+      case 'extensions': {
+        const { extensionCommand } = await import('./commands/extension.ts');
+        const { formatExtension } = await import('./format.ts');
+        const result = await extensionCommand(env, {
+          ...(rest[0] ? { action: rest[0] } : {}),
+          ...(rest[1] ? { project: rest[1] } : {}),
+          ...(rest[2] ? { member: rest[2] } : {}),
+          ...(values.id ? { id: values.id } : {}),
+        });
+        print(result, formatExtension);
         return 0;
       }
       case 'person':

@@ -34,6 +34,8 @@ export const AUDIT_ACTIONS = [
   'sign-in',
   'standup',
   'notify',
+  'extension.pair',
+  'extension.unpair',
   'person.invite',
   'person.sign-in',
   'person.end',

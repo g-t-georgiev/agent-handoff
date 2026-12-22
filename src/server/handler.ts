@@ -37,6 +37,8 @@
 //   GET  /api/teams/<project>/report?since=&by=  usage and today's budgets          (team report <project>)
 //   GET  /api/teams/<project>/work-brief/<member>?task=&channel=  what to paste into a web chat  (brief <project> <member>)
 //   GET  /api/briefs                 work waiting for web-chat members                (brief)
+//   GET  /api/extensions             browser extension pairings                       (extension list)
+//   POST /api/extensions             { action: pair|unpair, project, member | id }    (extension pair|unpair)
 //   GET  /api/workers                API members, keys set or missing, waiting work    (worker)
 //   GET  /api/teams/<project>/standup  the standup; POST posts it                  (team standup <project> [--post])
 //   GET  /api/audit?project=&action=&actor=&limit=  the audit trail, newest first  (team audit)
@@ -57,6 +59,7 @@
 import { eventStreamResponse } from '../core/exchange/event-stream.ts';
 import { personCommand, type PersonInput } from '../cli/commands/people.ts';
 import { briefCommand } from '../cli/commands/brief.ts';
+import { extensionCommand, type ExtensionInput } from '../cli/commands/extension.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
 import {
   agentsCommand,
@@ -314,6 +317,13 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
         );
       }
       if (request.method === 'POST' && route === 'hub-notify-test') return json(await notifyTestCommand(env));
+      if (route === 'extensions' && request.method === 'GET')
+        return json(await extensionCommand(env, { action: 'list' }));
+      if (route === 'extensions' && request.method === 'POST') {
+        const body = await readJson<ExtensionInput>(request);
+        if (!['pair', 'unpair'].includes(body.action ?? '')) throw new UsageError('action is pair or unpair.');
+        return json(await extensionCommand(env, body));
+      }
       if (route === 'people' && request.method === 'GET') return json(await personCommand(env, { action: 'list' }));
       if (route === 'people' && request.method === 'POST') {
         const body = await readJson<PersonInput>(request);

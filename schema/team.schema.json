@@ -171,6 +171,11 @@
             "description": "People: may create tasks in the team app",
             "type": "boolean"
           },
+          "runBy": {
+            "description": "Web chats: the person member who runs this chat; brief notices link to the task on their team page",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$"
+          },
           "notify": {
             "description": "Web chats: the hub notification targets told when work waits for it (all that take \"brief\" when left out)",
             "maxItems": 5,

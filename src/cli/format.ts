@@ -24,6 +24,7 @@ import type { AreaClaim } from '../core/team/areas.ts';
 import type { PersonResult } from './commands/people.ts';
 import type { HandoverRequestResult } from './commands/handover-request.ts';
 import type { MeshyRunResult, RunTask } from '../core/meshy/run.ts';
+import type { ExtensionResult } from './commands/extension.ts';
 import type {
   AgentInfo,
   ExportResult,
@@ -911,4 +912,23 @@ export function formatRoom(result: RoomResult): string {
     }
   }
   return lines.join('\n');
+}
+
+/** Formats `agent-handoff extension`. */
+export function formatExtension(r: ExtensionResult): string {
+  if (r.action === 'pair') {
+    return [
+      `Pairing code for ${r.member}'s browser extension (${r.project}): ${r.code}`,
+      `Type it into the extension's panel within 10 minutes (until ${r.expires.slice(11, 16)} UTC), with the hub address ${r.hub ?? "(the hub's public address; run hub serve with --tailscale or --public-url to have it recorded)"}.`,
+      'The code works once. The pairing lasts 30 days; extension unpair ends it at once.',
+    ].join('\n');
+  }
+  if (r.action === 'unpair') return r.removed ? `Unpaired (${r.removed}).` : 'No such pairing.';
+  if (!r.pairings.length) return 'No extension is paired. Pair one with: extension pair <project> <member>';
+  return r.pairings
+    .map(
+      (p) =>
+        `${p.member} in ${p.project} (${p.identity}): ${p.state}, until ${p.expires.slice(0, 16).replace('T', ' ')}${p.lastUsed ? ` · last used ${p.lastUsed.slice(0, 16).replace('T', ' ')}` : ''} · id ${p.id}`,
+    )
+    .join('\n');
 }

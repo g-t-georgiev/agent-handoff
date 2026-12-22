@@ -151,6 +151,9 @@ export const memberSchema = z
     paths: z.array(repoPath).max(50).optional().describe('Where it may change files; checked after each run'),
     write: z.boolean().default(false).describe('May change files (CLI members, for trusted work)'),
     mayPost: z.boolean().default(false).describe('People: may create tasks in the team app'),
+    runBy: name('runBy')
+      .optional()
+      .describe('Web chats: the person member who runs this chat; brief notices link to the task on their team page'),
     notify: z
       .array(key('target name'))
       .max(5)

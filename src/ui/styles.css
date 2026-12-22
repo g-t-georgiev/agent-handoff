@@ -1481,3 +1481,9 @@ label.inline {
   white-space: pre-wrap;
   font-size: 0.8em;
 }
+
+.pair-code {
+  font-family: var(--mono, monospace);
+  font-size: 1.6em;
+  letter-spacing: 0.15em;
+}

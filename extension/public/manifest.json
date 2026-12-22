@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "agent-handoff relay",
+  "version": "0.1.0",
+  "description": "Fills agent-handoff briefs into your own web chats and returns their answers, one click at a time. It never sends a message.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "sidePanel", "scripting"],
+  "optional_host_permissions": [
+    "https://chatgpt.com/*",
+    "https://claude.ai/*",
+    "https://gemini.google.com/*",
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "side_panel": { "default_path": "panel.html" },
+  "action": { "default_title": "agent-handoff relay" }
+}

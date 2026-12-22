@@ -3,6 +3,8 @@ import { useExchangeEvents, usePolling } from './events.ts';
 import {
   decideSignIn,
   endPerson,
+  getExtensions,
+  unpairExtension,
   getPeople,
   getHubPolicy,
   getHubPreview,
@@ -243,6 +245,51 @@ function NotifyTargets({
 }
 
 /** People on teams (person list): passkeys, sessions and invites; end sessions or remove passkeys. */
+function ExtensionsSection() {
+  const [list, setList] = useState<Awaited<ReturnType<typeof getExtensions>>>();
+  const [error, setError] = useState<string>();
+  const load = () => getExtensions().then(setList, (e: Error) => setError(e.message));
+  useEffect(() => void load(), []);
+  const unpair = (id: string, who: string) => {
+    if (!confirm(`End the pairing of ${who}'s browser extension? It stops working at once.`)) return;
+    unpairExtension(id).then(
+      () => void load(),
+      (e: Error) => setError(e.message),
+    );
+  };
+  return (
+    <>
+      <h3>Browser extensions</h3>
+      <p className="meta">
+        The agent-handoff extension lists a web chat&apos;s waiting tasks, fills the brief into the chat on a click and
+        returns the answer. Pair it from the member list in a team room (<strong>Pair extension</strong> beside a web
+        chat), or with <code>agent-handoff extension pair &lt;project&gt; &lt;member&gt;</code>. A pairing lasts 30
+        days.
+      </p>
+      {error ? <p className="error">{error}</p> : null}
+      {list && !list.pairings.length ? <p className="meta">No extension is paired.</p> : null}
+      {list?.pairings.length ? (
+        <ul className="policy-facts">
+          {list.pairings.map((p) => (
+            <li key={p.id}>
+              <strong>
+                {p.member} in {p.project}
+              </strong>{' '}
+              <span className="meta">
+                {p.state} · until {new Date(p.expires).toLocaleString()}
+                {p.lastUsed ? ` · last used ${new Date(p.lastUsed).toLocaleString()}` : ''}
+              </span>{' '}
+              <button type="button" className="link danger" onClick={() => unpair(p.id, p.member)}>
+                Unpair
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
 function PeopleSection() {
   const [list, setList] = useState<Awaited<ReturnType<typeof getPeople>>>();
   const [error, setError] = useState<string>();
@@ -879,6 +926,7 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
 
       <HubPolicySection />
       <PeopleSection />
+      <ExtensionsSection />
 
       <h3>Online access (tunnel)</h3>
       <p className="meta">

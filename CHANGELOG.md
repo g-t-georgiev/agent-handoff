@@ -22,7 +22,8 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
   - Standups (`team standup`, `get_standup`), notifications to webhooks (`hub notify test`), path claims (`task paths`, `claim_paths`, `release_paths`) and an audit log (`team audit`).
   - People on the team: one-time invites, passkey sign-in on the hub's `/team/` page, chat, comments (`task comment`, `comment_task`) and tasks (`person invite|list|end|remove`).
   - Briefs for web chats: `brief`, `get_brief` with a task, notices when work waits for a chat, and Copy brief in the app.
-  - Not built yet: the browser extension and the notice link to a task (step 19); an A2A endpoint, `hub backup`, the operator key and the app's remote-hub settings (step 20).
+  - The browser extension (`extension/`, step 19): pairing with a one-time code (`extension pair|unpair|list`, **Pair extension** in a team room), a side panel that lists a web chat's waiting tasks, fills the brief into the chat and returns its answer on a click, never sending, with site adapters for ChatGPT, Claude and Gemini that are off until turned on. A web chat's `runBy` names the person who runs it, and brief notices link to the task on their team page.
+  - Not built yet (step 20): an A2A endpoint, `hub backup`, the operator key and the app's remote-hub settings.
 
 - `bun run compile` writes to the folder in `AGENT_HANDOFF_BIN_DIR`, read from the environment or the repo's `.env` (see `.env.example`), and still defaults to `dist/bin`. A copy that agents are running is moved aside to `.old` instead of failing the build on Windows. `/bin/` is ignored by Git.
 
