@@ -126,7 +126,7 @@ async function team(home: string, project: string): Promise<void> {
 
 /** Fails when a page needs scrolling sideways in a wide window, or in one as narrow as a phone's. */
 async function fits(page: Page, what: string): Promise<void> {
-  for (const width of [420, 1280]) {
+  for (const width of [360, 420, 1280]) {
     await page.setViewport({ width, height: 900 });
     const over = await page.evaluate(() => {
       const wide = [...document.querySelectorAll('body *')].find(
