@@ -269,6 +269,8 @@ A brief is guidance, not enforcement: an agent can ignore its rules, so review i
 - `--criteria "<statement>"` (repeatable): acceptance criteria. The worker sees them in its prompt, and the reviewer checks each.
 - `--parent <id>` and `--depends-on <ids>`: a plan. A task is held, so nobody can take it and the runner skips it, until every task it depends on is completed. `task tree <channel> <id>` shows a plan with its holds and reviews.
 - `--reviewer <agent>`: who approves the result. On a team's channel it defaults to the team's `review` member for the task's tier, and a member never reviews its own work.
+  - A review runs on the task's own tier, so on the model that tier names for the reviewer. To choose another, give the tier with the member: `"review": { "light": "QA", "heavy": { "by": "QA", "tier": "standard" } }`, or pick it in the app's **Review** step.
+  - A review is never refused for its tier: when the reviewer has no model there, the nearest tier it has one for is used (higher first), and failing that the CLI's default model.
 - `--skill <skill>`, for a task meant for nobody: it is offered to the team members with that skill (and the task's tier), and the first to claim it wins.
 
 On a team's channel, posting also checks the task against the configuration: a tier the project lacks or the member may not run, a skill nobody has, or a reviewer who is not a member is refused.

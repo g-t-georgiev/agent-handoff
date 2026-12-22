@@ -19,7 +19,7 @@ import type { ExchangeTask, Retry, TaskInput } from '../exchange/tasks.ts';
 import type { LoadedTeam } from './brief.ts';
 import { memberOf } from './brief.ts';
 import { TeamError } from './check.ts';
-import type { TeamConfig } from './schema.ts';
+import { reviewOfTier, type TeamConfig } from './schema.ts';
 
 /** Without a team, a rejected task goes back this many times before a coordinator decides. */
 export const DEFAULT_MAX_ATTEMPTS = 3;
@@ -74,8 +74,8 @@ export function prepareTask(teams: LoadedTeam[], channel: string, input: TaskInp
     const reviewer = identityOf(config, input.reviewer);
     if (!reviewer) throw new TeamError(`${input.reviewer} is not a member of ${project}, so it cannot review.`);
     out.reviewer = reviewer;
-  } else if (tier && config.review?.[tier]) {
-    const reviewer = identityOf(config, config.review[tier]!);
+  } else if (tier && reviewOfTier(config, tier)) {
+    const reviewer = identityOf(config, reviewOfTier(config, tier)!.by);
     // A member does not review its own work; the operator can still name another reviewer.
     if (reviewer && !same(reviewer, out.to)) out.reviewer = reviewer;
   }

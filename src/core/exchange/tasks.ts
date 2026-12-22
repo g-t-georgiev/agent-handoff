@@ -565,6 +565,8 @@ export class TaskBoard {
             to: task.reviewer,
             parent: id,
             reviewOf: id,
+            // The model routing starts from the task's tier (core/team/route.ts).
+            ...(task.tier ? { tier: task.tier } : {}),
             ...(task.project ? { project: task.project } : {}),
             ...(task.criteria ? { criteria: task.criteria } : {}),
           },

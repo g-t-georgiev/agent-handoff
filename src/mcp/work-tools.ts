@@ -45,7 +45,7 @@ import type { HubPolicy } from '../core/team/schema.ts';
 import { budgetRefusal } from '../cli/commands/runner.ts';
 import { askCoordinators } from '../core/team/decisions.ts';
 import { WorkSession } from '../cli/commands/work-session.ts';
-import { logRouting, routeWork, type RouteDecision } from '../core/team/route.ts';
+import { logRouting, routeWork, tierOf, type RouteDecision } from '../core/team/route.ts';
 
 /** The longest wait_for_work holds a request (the server's idle limit is 60 s). */
 export const MAX_WAIT_SECONDS = 50;
@@ -117,10 +117,10 @@ export function registerWorkTools(
           const tier = item.task?.tier;
           let route: RouteDecision =
             teams instanceof Error
-              ? tier
+              ? tier && item.task?.reviewOf === undefined
                 ? { refused: teams.message }
                 : { route: { fallbacks: [] } }
-              : routeWork(teams, { identity: me, agent, channel: item.channel, ...(tier ? { tier } : {}) });
+              : routeWork(teams, { identity: me, agent, channel: item.channel, ...tierOf(item.task) });
           if ('route' in route) {
             const over = await budgetRefusal(exchange, teamList, budget, {
               identity: me,
@@ -164,12 +164,13 @@ export function registerWorkTools(
   }) => {
     if (!(RUN_AGENTS as readonly string[]).includes(run.agent)) return;
     const agent = run.agent as RunAgent;
-    const tier = run.kind === 'task' ? (await board.get(run.channel, run.id)).tier : undefined;
+    const ranTask = run.kind === 'task' ? await board.get(run.channel, run.id) : undefined;
     const teams = run.teams;
     const decided = teams
-      ? routeWork(teams, { identity: me, agent, channel: run.channel, ...(tier ? { tier } : {}) })
+      ? routeWork(teams, { identity: me, agent, channel: run.channel, ...tierOf(ranTask) })
       : undefined;
     const route = decided && 'route' in decided ? decided.route : undefined;
+    const tier = route?.tier ?? ranTask?.tier;
     const chain = route?.choice ? [route.choice, ...route.fallbacks] : [];
     const used = chain.find((c) => c.alias === run.alias);
     await logRouting(exchange, run.channel, {

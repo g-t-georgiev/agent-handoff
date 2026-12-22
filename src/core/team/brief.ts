@@ -12,7 +12,7 @@
 import type { Environment } from '../env.ts';
 import { Identities } from '../exchange/identities.ts';
 import { checkTeam, TeamError } from './check.ts';
-import type { HubPolicy, TeamConfig } from './schema.ts';
+import { reviewOfTier, type HubPolicy, type TeamConfig } from './schema.ts';
 import { loadPolicy, TeamStore, type AppliedTeam } from './store.ts';
 
 export interface Teammate {
@@ -65,6 +65,9 @@ export function memberOf(config: TeamConfig, who: string): string | undefined {
  * The brief of one member, from an applied configuration and its effective copy (narrowed by hub policy).
  * Undefined when `who` is not on the team.
  */
+const reviewers = (config: TeamConfig): Record<string, string | null> =>
+  Object.fromEntries(Object.keys(config.review ?? {}).map((tier) => [tier, reviewOfTier(config, tier)?.by ?? null]));
+
 export function buildBrief(applied: AppliedTeam, effective: TeamConfig, who: string): Brief | undefined {
   const name = memberOf(effective, who);
   if (!name) return undefined;
@@ -73,7 +76,7 @@ export function buildBrief(applied: AppliedTeam, effective: TeamConfig, who: str
   const tiers = (m.tiers?.length ? m.tiers : allTiers)
     .filter((t) => effective.tiers[t])
     .map((tier) => ({ tier, models: { ...effective.tiers[tier] } as Record<string, string> }));
-  const reviewedBy = Object.fromEntries(Object.entries(effective.review ?? {}).map(([t, r]) => [t, r]));
+  const reviewedBy = reviewers(effective);
   return {
     project: applied.project,
     version: applied.version,
@@ -261,7 +264,7 @@ export async function rosterFor(env: Environment, project: string, who?: string)
     channels: effective.channels,
     ...(effective.lead ? { lead: effective.lead } : {}),
     tiers: effective.tiers as Record<string, Record<string, string>>,
-    review: effective.review ?? {},
+    review: reviewers(effective),
     budget: {
       ...(effective.budget?.daily ? { daily: effective.budget.daily.tokens } : {}),
       ...(effective.budget?.perTask ? { perTask: effective.budget.perTask } : {}),

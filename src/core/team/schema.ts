@@ -213,9 +213,23 @@ export const teamConfigSchema = z
       message: 'at least one member',
     }),
     review: z
-      .record(key('tier'), name('reviewer').nullable())
+      .record(
+        key('tier'),
+        z.union([
+          name('reviewer'),
+          z
+            .object({
+              by: name('reviewer').describe('The member that reviews'),
+              tier: key('tier').optional().describe("The tier the review runs on; the task's own when left out"),
+            })
+            .strict(),
+          z.null(),
+        ]),
+      )
       .optional()
-      .describe('Per tier, the member that reviews before a task is done (null: none)'),
+      .describe(
+        'Per tier, the member that reviews before a task is done (null: none), or that member and the tier its review runs on',
+      ),
     escalation: z
       .object({
         retryUp: z.number().int().min(0).max(3).default(1),
@@ -229,6 +243,12 @@ export const teamConfigSchema = z
 
 export type TeamConfig = z.infer<typeof teamConfigSchema>;
 export type TeamMember = z.infer<typeof memberSchema>;
+
+/** Who reviews a tier's tasks, and on which tier; undefined when nobody does. */
+export function reviewOfTier(config: TeamConfig, tier: string): { by: string; tier?: string } | undefined {
+  const set = config.review?.[tier];
+  return typeof set === 'string' ? { by: set } : (set ?? undefined);
+}
 
 /** The JSON Schemas published in schema/ for editors. */
 export function jsonSchemas(): { team: unknown; hub: unknown } {
