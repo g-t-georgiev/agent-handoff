@@ -12,7 +12,9 @@ type StatusListener = (live: boolean) => void;
 
 const listeners = new Set<Listener>();
 const statusListeners = new Set<StatusListener>();
+const RETRY_MS = 10_000;
 let source: EventSource | undefined;
+let retry: ReturnType<typeof setTimeout> | undefined;
 let live = false;
 
 function setLive(value: boolean) {
@@ -35,11 +37,21 @@ function open() {
     for (const l of listeners) l(event);
   };
   // The browser reconnects by itself (after the server's retry hint); until then, poll.
-  source.onerror = () => setLive(false);
+  // It gives up for good on an error answer, such as a remote hub that is down: open anew then.
+  source.onerror = () => {
+    setLive(false);
+    if (source?.readyState !== EventSource.CLOSED) return;
+    source = undefined;
+    clearTimeout(retry);
+    retry = setTimeout(() => {
+      if (listeners.size || statusListeners.size) open();
+    }, RETRY_MS);
+  };
 }
 
 function close() {
   if (listeners.size || statusListeners.size) return;
+  clearTimeout(retry);
   source?.close();
   source = undefined;
   setLive(false);

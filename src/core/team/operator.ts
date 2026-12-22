@@ -98,6 +98,11 @@ export class OperatorKeys {
     return Boolean(gone);
   }
 
+  /** Whether the key with this id is still there. */
+  async has(id: string): Promise<boolean> {
+    return (await this.load()).some((k) => k.id === id);
+  }
+
   /** The key's id and label when it is valid. */
   async verify(key: string): Promise<OperatorKeyView | undefined> {
     if (!key.startsWith('aho_')) return undefined;

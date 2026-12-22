@@ -29,7 +29,14 @@ afterEach(async () => {
   await fs.rm(home, { recursive: true, force: true });
 });
 
-const hub = () => createHttpMcpHandler({ env, version: 'test', port: PORT, onApprovalRequest: () => {} });
+const hub = () =>
+  createHttpMcpHandler({
+    operatorCheckMs: 20,
+    env,
+    version: 'test',
+    port: PORT,
+    onApprovalRequest: () => {},
+  });
 
 async function rpc(method: string, params: unknown, token: string | null = key) {
   const res = await hub().handle(
@@ -153,5 +160,24 @@ describe('the operator API', () => {
 
     await new OperatorKeys(env).revoke(made.id);
     expect((await op('rooms', { token: made.key })).status).toBe(401);
+  });
+
+  it('ends an open event stream when its key is revoked, and leaves the others', async () => {
+    const keys = new OperatorKeys(env);
+    const gone = await keys.create('old laptop');
+    const kept = await keys.create('laptop');
+    const stream = async (token: string) => {
+      const response = await op('events', { token });
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+      const reader = response.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain('event: ready');
+      return reader;
+    };
+    const [a, b] = [await stream(gone.key), await stream(kept.key)];
+    await keys.revoke(gone.id);
+    expect((await a.read()).done).toBe(true);
+    const still = await Promise.race([b.read(), new Promise((resolve) => setTimeout(() => resolve('open'), 100))]);
+    expect(still).toBe('open');
+    await b.cancel();
   });
 });

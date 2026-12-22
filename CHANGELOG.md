@@ -39,6 +39,9 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 - After an update, the browser could keep showing the old app: the page is now sent with `Cache-Control: no-cache`, and its hashed files may be kept.
 - An outside A2A agent on this computer is accepted when its card says `127.0.0.1` and its address says `localhost` (or the other way round).
+- `runner`, `worker` and `a2a` with `--watch` try again after a round that failed, instead of stopping.
+- Revoking an operator key also ends the live updates of an app that is still connected with it.
+- The app's live updates come back by themselves after a remote hub was down.
 - Agents the runner wakes for a review could not open the result files. The runner now puts them in the prompt, also when it works for a hub on another computer.
 
 ### Security
