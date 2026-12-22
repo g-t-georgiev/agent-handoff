@@ -227,6 +227,14 @@ Commands:
       --port <n>           Port (default: ${DEFAULT_MCP_HTTP_PORT})
       --workers            Also run the API workers (agent-handoff worker --apply) every --interval s (30)
       --standup <HH:MM>    Post every team's standup daily at this UTC time, and tell the operator
+  hub backup [<file>]    A consistent copy of the data folder, as a zip readable by you alone
+                         (stop the hub and unzip it into an empty data folder to restore)
+  hub operator-key       Make a key for your app on another computer (shown once)
+      --label <name>       Which computer it is for
+  hub operator-key list | revoke <id>
+  hub remote [<url>]     Work with the hub at <url> from this computer's app (Team setup → Hub);
+                         the key comes from AGENT_HANDOFF_OPERATOR_KEY. With no address: show it
+      --off                Back to the hub on this computer
   hub notify test        Send a test notice to each webhook in hub policy (notify)
   hub policy             Show the hub policy (hub.json): model aliases, allowed vendors, budget ceilings,
                          the trust new identities start with
@@ -496,6 +504,8 @@ async function main(argv: string[]): Promise<number> {
         hours: { type: 'string' },
         task: { type: 'string' },
         id: { type: 'string' },
+        label: { type: 'string' },
+        off: { type: 'boolean' },
         notify: { type: 'boolean', default: false },
         standup: { type: 'string' },
         post: { type: 'boolean', default: false },
@@ -917,9 +927,66 @@ async function main(argv: string[]): Promise<number> {
           );
           return result.deliveries.every((d) => d.ok) ? 0 : 1;
         }
+        if (rest[0] === 'backup') {
+          const { backupCommand } = await import('./commands/hub-ops.ts');
+          const result = await backupCommand(env, rest[1] ? { file: rest[1] } : {});
+          print(
+            result,
+            (r) =>
+              `Backed up ${r.files} files (${Math.ceil(r.bytes / 1024)} KB) to ${r.file}.\nIt holds everything agents shared and the hub's key hashes: keep it as safe as the hub.`,
+          );
+          return 0;
+        }
+        if (rest[0] === 'operator-key') {
+          const { operatorKeyCommand, OPERATOR_KEY_ENV } = await import('./commands/hub-ops.ts');
+          const result = await operatorKeyCommand(env, {
+            ...(rest[1] ? { action: rest[1] } : {}),
+            ...(rest[2] ? { id: rest[2] } : {}),
+            ...(values.label ? { label: values.label } : {}),
+          });
+          print(result, (r) => {
+            if (r.action === 'new') {
+              return [
+                `Operator key ${r.id} (${r.label}), shown once:`,
+                '',
+                `  ${r.key}`,
+                '',
+                `On the other computer, set ${OPERATOR_KEY_ENV} to it before agent-handoff serve, and set the hub with hub remote <address>.`,
+                `Revoke it with: agent-handoff hub operator-key revoke ${r.id}`,
+              ].join('\n');
+            }
+            if (r.action === 'revoke') return r.revoked ? `Revoked operator key ${r.id}.` : `No operator key ${r.id}.`;
+            return r.keys.length
+              ? r.keys
+                  .map(
+                    (k) =>
+                      `${k.id}  ${k.label}  made ${k.created.slice(0, 10)}${k.lastUsed ? `, last used ${k.lastUsed.slice(0, 16).replace('T', ' ')}` : ', never used'}`,
+                  )
+                  .join('\n')
+              : 'No operator keys. Make one with: agent-handoff hub operator-key --label <computer>';
+          });
+          return result.action === 'revoke' && !result.revoked ? 1 : 0;
+        }
+        if (rest[0] === 'remote') {
+          const { remoteHubCommand, OPERATOR_KEY_ENV } = await import('./commands/hub-ops.ts');
+          const result = await remoteHubCommand(env, {
+            ...(rest[1] ? { url: rest[1] } : {}),
+            ...(values.off ? { off: true } : {}),
+          });
+          print(result, (r) =>
+            r.mode === 'local'
+              ? 'The app works with the hub on this computer.'
+              : [
+                  `The app works with the hub at ${r.url}.`,
+                  `${OPERATOR_KEY_ENV}: ${r.key}.`,
+                  `The hub: ${r.reach === 'ok' ? 'answers and takes the key' : r.reach === 'no key' ? 'not checked without a key' : r.reach}.`,
+                ].join('\n'),
+          );
+          return result.mode === 'remote' && result.reach !== 'ok' ? 1 : 0;
+        }
         if (rest[0] !== 'serve')
           throw new UsageError(
-            'Usage: agent-handoff hub serve [--tailscale | --public-url <url>] [--workers] [--standup <HH:MM>] | hub policy | hub notify test',
+            'Usage: agent-handoff hub serve [--tailscale | --public-url <url>] [--workers] [--standup <HH:MM>] | hub backup [<file>] | hub operator-key [list | revoke <id>] | hub remote [<url> | --off] | hub policy | hub notify test',
           );
         {
           // Tell the people who run web chats when work waits for them (once a day per task).

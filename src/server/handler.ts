@@ -53,6 +53,14 @@
 //   GET  /api/sign-ins               live-link sign-in requests waiting for approval (mcp pending)
 //   POST /api/sign-ins     body: { action: 'approve' | 'deny', request }   (mcp approve | deny)
 //   GET  /api/events                 exchange changes as Server-Sent Events (names only, never contents)
+//   GET  /api/hub-backup             a backup of the data folder, as a zip download    (hub backup)
+//   GET  /api/hub-remote             the hub the app works with, and whether the key is set  (hub remote)
+//   POST /api/hub-remote   body: { url } or { off: true }                              (hub remote <url> | --off)
+//   GET  /api/operator-keys          operator keys of the hub on this computer          (hub operator-key list)
+//   POST /api/operator-keys body: { action: new|revoke, label?, id? }   (hub operator-key [--label] | revoke <id>)
+//
+// With a remote hub set, the team routes (operator-routes.ts) go to that hub's operator
+// API with the key from AGENT_HANDOFF_OPERATOR_KEY; the rest stay on this computer.
 //
 // Writes happen only when the body says `apply: true`; the UI always asks first.
 
@@ -105,6 +113,16 @@ import { teamCommand, type TeamInput } from '../cli/commands/team.ts';
 import { apiWorkerCommand } from '../cli/commands/api-worker.ts';
 import { hubRunnerCommand, KEY_ENV, runnerConfigCommand, type RunnerConfigInput } from '../cli/commands/hub-runner.ts';
 import { signInsCommand } from '../cli/commands/sign-ins.ts';
+import {
+  OPERATOR_KEY_ENV,
+  operatorKey,
+  operatorKeyCommand,
+  remoteHub,
+  remoteHubCommand,
+} from '../cli/commands/hub-ops.ts';
+import { backupBytes, backupName } from '../core/backup.ts';
+import { audit } from '../core/exchange/audit.ts';
+import { isTeamRoute } from './operator-routes.ts';
 import { taskCommand, type TaskInput } from '../cli/commands/tasks.ts';
 import { tunnelChoices } from '../cli/commands/tunnel.ts';
 import type { Environment } from '../core/index.ts';
@@ -159,7 +177,59 @@ async function readJson<T>(request: Request): Promise<T> {
 }
 
 /** Builds the API handler. Returns undefined for paths outside `/api`, so the caller can serve static files. */
-export function createApiHandler(env: Environment): (request: Request) => Promise<Response | undefined> {
+/** Options of {@link createApiHandler}. */
+export interface ApiHandlerOptions {
+  /** The hub's operator API calls this handler for its own data: never forward to a remote hub. */
+  onHub?: boolean;
+  /** For tests: how the app reaches a remote hub. */
+  fetch?: typeof fetch;
+}
+
+/** Sends a team route to the remote hub's operator API with the operator key. */
+async function toRemoteHub(hub: string, request: Request, route: string, search: string, fetchFn: typeof fetch) {
+  const key = operatorKey();
+  if (!key) {
+    return json(
+      {
+        error: `The app works with the hub at ${hub}, but ${OPERATOR_KEY_ENV} is not set here. Set it to an operator key (hub operator-key on the hub) and start agent-handoff serve again, or switch back to this computer in Team setup → Hub.`,
+      },
+      400,
+    );
+  }
+  const headers: Record<string, string> = { authorization: `Bearer ${key}` };
+  for (const name of ['content-type', 'accept']) {
+    const value = request.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  let response: Response;
+  try {
+    response = await fetchFn(`${hub}/op/api/${route}${search}`, {
+      method: request.method,
+      headers,
+      ...(request.method === 'GET' || request.method === 'HEAD' ? {} : { body: await request.arrayBuffer() }),
+      signal: request.signal,
+    });
+  } catch {
+    return json({ error: `Could not reach the hub at ${hub}.` }, 502);
+  }
+  if (response.status === 401) {
+    return json(
+      { error: `The hub at ${hub} refused the operator key: make a new one there with hub operator-key.` },
+      502,
+    );
+  }
+  const out = new Headers();
+  for (const name of ['content-type', 'content-disposition', 'cache-control']) {
+    const value = response.headers.get(name);
+    if (value) out.set(name, value);
+  }
+  return new Response(response.body, { status: response.status, headers: out });
+}
+
+export function createApiHandler(
+  env: Environment,
+  options: ApiHandlerOptions = {},
+): (request: Request) => Promise<Response | undefined> {
   return async (request) => {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return undefined;
@@ -167,6 +237,42 @@ export function createApiHandler(env: Environment): (request: Request) => Promis
 
     try {
       const route = url.pathname.slice('/api/'.length);
+      if (route === 'hub-remote') {
+        if (request.method === 'GET') return json(await remoteHubCommand(env, {}, options.fetch));
+        if (request.method === 'POST') {
+          const body = await readJson<{ url?: string; off?: boolean }>(request);
+          return json(
+            await remoteHubCommand(
+              env,
+              { ...(body.url ? { url: body.url } : {}), ...(body.off ? { off: true } : {}) },
+              options.fetch,
+            ),
+          );
+        }
+      }
+      if (route === 'operator-keys' && !options.onHub) {
+        if (request.method === 'GET') return json(await operatorKeyCommand(env, { action: 'list' }));
+        if (request.method === 'POST') {
+          const body = await readJson<{ action?: string; label?: string; id?: string }>(request);
+          if (body.action !== 'new' && body.action !== 'revoke') throw new UsageError('action is new or revoke.');
+          return json(await operatorKeyCommand(env, body));
+        }
+      }
+      if (!options.onHub && isTeamRoute(route)) {
+        const hub = await remoteHub(env);
+        if (hub) return await toRemoteHub(hub, request, route, url.search, options.fetch ?? fetch);
+      }
+      if (request.method === 'GET' && route === 'hub-backup') {
+        const { zip } = await backupBytes(env);
+        await audit(env.dataDir, { actor: 'user', action: 'backup', text: 'backup downloaded from the app' });
+        return new Response(zip as Uint8Array<ArrayBuffer>, {
+          headers: {
+            'content-type': 'application/zip',
+            'content-disposition': `attachment; filename="${backupName()}"`,
+            'cache-control': 'no-store',
+          },
+        });
+      }
       if (request.method === 'GET' && route === 'health') return json({ ok: true });
       if (request.method === 'GET' && route === 'events') {
         return eventStreamResponse(sharedWatcher(env), { signal: request.signal });

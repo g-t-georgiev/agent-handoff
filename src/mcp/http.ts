@@ -39,6 +39,12 @@ import { audit } from '../core/exchange/audit.ts';
 import { createHandoffMcpServer } from './server.ts';
 import { createExtensionRoutes } from './extension-http.ts';
 import { createPeopleRoutes } from './people-http.ts';
+import { agentCard, createA2A } from './a2a.ts';
+import { Exchange } from '../core/exchange/exchange.ts';
+import { loadTeams } from '../core/team/brief.ts';
+import { OperatorKeys } from '../core/team/operator.ts';
+import { createApiHandler } from '../server/handler.ts';
+import { isTeamRoute } from '../server/operator-routes.ts';
 
 /** Environment variable holding an optional static bearer token. */
 export const MCP_TOKEN_ENV = 'AGENT_HANDOFF_MCP_TOKEN';
@@ -214,6 +220,17 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
       .catch(() => {});
   }
   const streams = new Map<string, number>();
+  const a2a = createA2A({
+    exchange: new Exchange(options.env),
+    teams: () =>
+      loadTeams(options.env).then(
+        (r) => r.teams,
+        () => [],
+      ),
+  });
+  // The operator's app on another computer runs the team commands here (hub operator-key).
+  const operatorKeys = new OperatorKeys(options.env);
+  const operatorApi = createApiHandler(options.env, { onHub: true });
   const signInRequired = () =>
     plain(401, 'Sign in required.', {
       'www-authenticate': `Bearer realm="agent-handoff", resource_metadata="${oauth.resourceMetadataUrl}"`,
@@ -334,6 +351,77 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
                 else streams.delete(id);
               },
             });
+          }
+
+          if (
+            (url.pathname === '/.well-known/agent-card.json' || url.pathname === '/.well-known/agent.json') &&
+            request.method === 'GET'
+          ) {
+            return new Response(JSON.stringify(agentCard(issuer, options.version)), {
+              headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+            });
+          }
+
+          if (url.pathname === '/a2a') {
+            if (request.method !== 'POST') return plain(405, 'Send JSON-RPC with POST.', { allow: 'POST' });
+            const who = await authenticate(request);
+            if (!who) return plain(401, 'Sign in required.', { 'www-authenticate': 'Bearer realm="agent-handoff"' });
+            clientId = who.clientId;
+            const wait = mcpLimit.take(who.clientId);
+            if (wait) return plain(429, 'Too many requests.', { 'retry-after': String(wait) });
+            let body: unknown;
+            try {
+              body = await request.json();
+            } catch {
+              body = undefined;
+            }
+            const answered =
+              body === undefined
+                ? { reply: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Body must be JSON.' } } }
+                : await a2a(who.caller, body);
+            tool = answered.method ? `a2a:${answered.method}` : 'a2a';
+            return new Response(JSON.stringify(answered.reply), {
+              headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+            });
+          }
+
+          if (url.pathname.startsWith('/op/api/')) {
+            // Server to server only: a browser never holds the operator key.
+            if (origin) return plain(403, 'Origin not allowed.');
+            const header = request.headers.get('authorization') ?? '';
+            const key = header.startsWith('Bearer ') ? await operatorKeys.verify(header.slice(7).trim()) : undefined;
+            if (!key) {
+              const wait = authLimit.take('operator');
+              if (wait) return plain(429, 'Too many sign-in requests.', { 'retry-after': String(wait) });
+              return plain(401, 'Operator key required.');
+            }
+            clientId = `operator:${key.id}`;
+            const wait = mcpLimit.take(clientId);
+            if (wait) return plain(429, 'Too many requests.', { 'retry-after': String(wait) });
+            const route = url.pathname.slice('/op/api/'.length);
+            if (route === 'health' && request.method === 'GET') {
+              return new Response(JSON.stringify({ ok: true, version: options.version, key: key.label }), {
+                headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+              });
+            }
+            if (!isTeamRoute(route)) return plain(404, 'Not found.');
+            if (request.method !== 'GET') {
+              await audit(options.env.dataDir, {
+                actor: `operator key ${key.id} (${key.label})`,
+                action: 'operator.call',
+                text: `${request.method} /api/${route}`,
+              });
+            }
+            const headers: Record<string, string> = {};
+            const type = request.headers.get('content-type');
+            if (type) headers['content-type'] = type;
+            const inner = new Request(`http://127.0.0.1/api/${route}${url.search}`, {
+              method: request.method,
+              headers,
+              ...(request.method === 'GET' || request.method === 'HEAD' ? {} : { body: await request.arrayBuffer() }),
+              signal: request.signal,
+            });
+            return (await operatorApi(inner)) ?? plain(404, 'Not found.');
           }
 
           const forPeople = await people(request, url);

@@ -64,6 +64,7 @@ import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 import type { PersonResult } from '../cli/commands/people.ts';
 import type { BriefResult } from '../cli/commands/brief.ts';
 import type { ExtensionResult } from '../cli/commands/extension.ts';
+import type { OperatorKeyResult, RemoteHubResult } from '../cli/commands/hub-ops.ts';
 import { apiPath, type PersonInfo } from './mode.ts';
 
 const post = <T>(path: string, body: unknown) =>
@@ -331,3 +332,17 @@ export type { PendingView } from '../mcp/pending.ts';
 export type { ExchangeMessage, ExchangeTask, IdentityView, Participant, RoomSummary, TaskState, TeamRoom };
 export type { RoutingEntry } from '../core/team/route.ts';
 export type { Run } from '../core/exchange/pulse.ts';
+
+/** Same as `agent-handoff hub remote`: which hub the app works with; never the key. */
+export const getRemoteHub = () => request<RemoteHubResult>('/api/hub-remote');
+/** Same as `agent-handoff hub remote <url>` or `hub remote --off`. */
+export const setRemoteHub = (input: { url: string } | { off: true }) => post<RemoteHubResult>('/api/hub-remote', input);
+/** Same as `agent-handoff hub operator-key list`, for the hub on this computer. */
+export const getOperatorKeys = () => request<Extract<OperatorKeyResult, { action: 'list' }>>('/api/operator-keys');
+/** Same as `agent-handoff hub operator-key --label <name>`: the key is shown once. */
+export const makeOperatorKey = (label: string) =>
+  post<Extract<OperatorKeyResult, { action: 'new' }>>('/api/operator-keys', { action: 'new', label });
+export const revokeOperatorKey = (id: string) =>
+  post<Extract<OperatorKeyResult, { action: 'revoke' }>>('/api/operator-keys', { action: 'revoke', id });
+/** Where `hub backup` downloads from (the remote hub's, when one is set). */
+export const backupUrl = () => apiPath('/api/hub-backup');
