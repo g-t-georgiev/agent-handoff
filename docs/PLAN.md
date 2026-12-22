@@ -282,8 +282,8 @@ A2A (checked 2026-12-20): v1.0 is current (A2A-Version header; absent means 0.3)
 Live tests with real agents (`scripts/live-agent.ts`: message, task, read-only, write, review, review through a hub, `handover fill`):
 
 - [x] Claude Code 2.1.319 on Windows: 7 of 7 on the compiled build (2026-12-22).
-- [ ] Codex CLI: 0.179.0 is installed on the test computer; needs a sign-in. Run one check first (`--agent codex --only task`): OpenAI's help center lists Codex in the ChatGPT Free plan, but its pricing page names only the desktop app for Free, so the CLI may refuse a free account.
-- [ ] Gemini, with a personal Google account (tried 2026-12-22, stopped at the sign-in). Since 2026-06-18 Gemini CLI no longer serves personal accounts, free or Google AI Pro/Ultra; it still takes Code Assist Standard/Enterprise licenses and paid API keys. Google's replacement is Antigravity CLI (`agy`), which the runner does not support yet. In order:
+- [ ] Codex CLI: postponed (2026-12-22), nothing run yet. 0.179.0 is installed on the test computer; needs a sign-in. When it is taken up, run one check first (`--agent codex --only task`): OpenAI's help center lists Codex in the ChatGPT Free plan, but its pricing page names only the desktop app for Free, so the CLI may refuse a free account.
+- [ ] Gemini, with a personal Google account: postponed (2026-12-22, stopped at the sign-in). Since 2026-06-18 Gemini CLI no longer serves personal accounts, free or Google AI Pro/Ultra; it still takes Code Assist Standard/Enterprise licenses and paid API keys. Google's replacement is Antigravity CLI (`agy`), which the runner does not support yet. In order:
   1. Research `agy`: read-only and write modes for headless runs (`agy -p`; its `--dangerously-skip-permissions` is not an option), the prompt on standard input, whether Google's terms allow a runner to start it on a personal account, and the reported hang without a terminal (google-antigravity/antigravity-cli issue 318).
   2. Add it as an agent of the runner, `handover request` and `handover fill`, beside `gemini`, and to `scripts/live-agent.ts`.
   3. Sign in with the personal account and run the live test.
