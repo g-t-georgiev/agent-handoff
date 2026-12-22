@@ -12,6 +12,9 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 - Collaboration mode, part 3: the runner. `identity run <name> --run claude|codex|gemini --cwd <folder>` makes an identity a CLI agent on this computer, and `runner` wakes it headless for messages and tasks addressed to it (a preview unless `--apply`; `--watch` keeps going). Replies and task results go back to the channel, redacted. Agents run read-only unless `--write`, and then edit files only for work the user posted. Work from remote agents is marked as such, wakes an agent only with `--from-remote`, and always runs read-only. `AGENT_HANDOFF_AGENT` makes `mcp serve` act as that identity.
 - Exchange writes hold a lock file, so the CLI, the local MCP server and `mcp serve --http` never interleave. A lock left by a process that died is taken over after 30 seconds.
 
+- A manual for newcomers (docs/MANUAL.md): the words it uses, installing, first start, every screen of the app, step-by-step recipes and every command. A test keeps it in step with the CLI help.
+- A guided tour of the app. It runs on first start, spotlighting each part with a card that says what it is for, and the ? button in the top bar starts it again.
+
 - Teams (docs/TEAM_ORCHESTRATION.md, steps 1 to 21):
   - Team rooms in the app: participants with what each does now, a live board and the team chat. `AGENT_HANDOFF_DATA_DIR` and `--data-dir` move the data folder. `hub serve` runs the exchange on an always-on host, with health and an events stream.
   - Live-link sign-ins approved from the CLI and the app (`mcp pending|approve|deny`). Trust levels for identities (`identity trust <name> remote|peer|owner`). The runner works against a remote hub (`runner hub`, `runner config`).

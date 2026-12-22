@@ -19,6 +19,8 @@ import { GroupControls } from './GroupControls.tsx';
 import { MeshyPanel } from './MeshyPanel.tsx';
 import { McpPanel } from './McpPanel.tsx';
 import { TeamsPanel } from './TeamsPanel.tsx';
+import { Tour } from './Tour.tsx';
+import { TOUR_KEY } from './tour.ts';
 
 type View = 'sessions' | 'teams' | 'agents' | 'mcp' | 'meshy';
 const VIEWS: readonly View[] = ['sessions', 'teams', 'agents', 'mcp', 'meshy'];
@@ -60,7 +62,7 @@ function formatDate(iso?: string): string {
 /** Installed agents as chips; the rest are listed dimmed so it is clear what was looked for. */
 function AgentBar({ agents }: { agents: AgentInfo[] }) {
   return (
-    <ul className="agents" aria-label="Agents">
+    <ul className="agents" aria-label="Agents" data-tour="agent-bar">
       {agents.map((a) => (
         <li
           key={a.id}
@@ -222,7 +224,7 @@ function ExportPanel({ project, chosen }: { project: ProjectGroup; chosen: Set<s
 
   const count = chosen.size || project.sessions.length;
   return (
-    <div className="export">
+    <div className="export" data-tour="export">
       <label>
         Output folder
         <input value={outDir} onChange={(e) => setOutDir(e.target.value)} />
@@ -342,6 +344,12 @@ export function App() {
   const [notice, setNotice] = useState<string>();
   // The view lives in the URL hash so a reload or a bookmark keeps it.
   const [view, setViewState] = useState<View>(viewFromHash);
+  // The tour starts by itself the first time; the ? button starts it again.
+  const [touring, setTouring] = useState(() => localStorage.getItem(TOUR_KEY) !== 'done');
+  const endTour = () => {
+    localStorage.setItem(TOUR_KEY, 'done');
+    setTouring(false);
+  };
   const setView = (next: View) => {
     setViewState(next);
     history.replaceState(null, '', next === 'sessions' ? '#' : `#${next}`);
@@ -404,16 +412,29 @@ export function App() {
             Meshy
           </button>
         </nav>
-        <ImportButton
-          onImported={(message) => {
-            setNotice(message);
-            load();
-          }}
-        />
-        <button type="button" onClick={load}>
-          Rescan
+        <span className="top-actions" data-tour="import">
+          <ImportButton
+            onImported={(message) => {
+              setNotice(message);
+              load();
+            }}
+          />
+          <button type="button" onClick={load}>
+            Rescan
+          </button>
+        </span>
+        <button
+          type="button"
+          className="tour-button"
+          data-tour="tour-button"
+          aria-label="Show the tour of the app"
+          title="Show the tour of the app"
+          onClick={() => setTouring(true)}
+        >
+          ?
         </button>
       </header>
+      {touring ? <Tour view={view} setView={setView} onClose={endTour} /> : null}
       <AgentBar agents={agents} />
       {view !== 'agents' ? <ConnectBanner count={connectable} onOpen={() => setView('agents')} /> : null}
       {error ? <p className="error">Could not reach the local API: {error}</p> : null}
@@ -424,7 +445,7 @@ export function App() {
       {view === 'teams' ? <TeamsPanel /> : null}
       {view === 'sessions' ? (
         <main className="layout">
-          <aside>
+          <aside data-tour="projects">
             <h2>Projects</h2>
             {projects ? (
               <ProjectList projects={projects} selected={selectedKey} onSelect={selectProject} />

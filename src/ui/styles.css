@@ -1487,3 +1487,106 @@ label.inline {
   font-size: 1.6em;
   letter-spacing: 0.15em;
 }
+
+/* The top bar's import and rescan, and the tour button */
+.top-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.top .tour-button {
+  margin-left: 8px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  font-weight: 700;
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* The guided tour */
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.tour-shade {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 55%);
+}
+
+.tour-spot {
+  position: fixed;
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 3px var(--accent),
+    0 0 0 9999px rgb(0 0 0 / 55%);
+  transition:
+    top 0.2s,
+    left 0.2s,
+    width 0.2s,
+    height 0.2s;
+  pointer-events: none;
+}
+
+.tour-card {
+  position: fixed;
+  width: min(380px, calc(100vw - 16px));
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 30%);
+}
+
+.tour-card h2 {
+  color: var(--text);
+  font-size: 17px;
+}
+
+.tour-card p {
+  line-height: 1.45;
+  margin: 0 0 12px;
+}
+
+.tour-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tour-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.tour-actions button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+
+.tour-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.tour-actions .tour-skip {
+  margin-right: auto;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-spot {
+    transition: none;
+  }
+}

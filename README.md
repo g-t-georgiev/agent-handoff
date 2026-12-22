@@ -123,7 +123,7 @@ There are two ways to use agent-handoff. Both read the same data on your compute
 bun run start
 ```
 
-This builds the UI and starts the app at **http://127.0.0.1:4317**. Open that address in your browser. Press `Ctrl+C` in the terminal to stop it.
+This builds the UI and starts the app at **http://127.0.0.1:4317**. Open that address in your browser. Press `Ctrl+C` in the terminal to stop it. The first time, a short tour shows each part of the app; the **?** button at the top right shows it again.
 
 In the app:
 
