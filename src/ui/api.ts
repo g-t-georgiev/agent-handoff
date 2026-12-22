@@ -63,6 +63,7 @@ export type { NotifyTestResult };
 import type { TunnelChoice } from '../cli/commands/tunnel.ts';
 import type { PersonResult } from '../cli/commands/people.ts';
 import type { BriefResult } from '../cli/commands/brief.ts';
+import type { ExtensionResult } from '../cli/commands/extension.ts';
 import { apiPath, type PersonInfo } from './mode.ts';
 
 const post = <T>(path: string, body: unknown) =>
@@ -82,6 +83,15 @@ export const getWorkBrief = (project: string, member: string, task?: number, cha
     `/api/teams/${encodeURIComponent(project)}/work-brief/${encodeURIComponent(member)}?${q.toString()}`,
   );
 };
+
+/** Same as `agent-handoff extension list`. */
+export const getExtensions = () => request<Extract<ExtensionResult, { action: 'list' }>>('/api/extensions');
+
+/** Same as `agent-handoff extension pair|unpair`: the code is shown once. */
+export const pairExtension = (project: string, member: string) =>
+  post<Extract<ExtensionResult, { action: 'pair' }>>('/api/extensions', { action: 'pair', project, member });
+export const unpairExtension = (id: string) =>
+  post<Extract<ExtensionResult, { action: 'unpair' }>>('/api/extensions', { action: 'unpair', id });
 
 /** Same as `agent-handoff person list`. */
 export const getPeople = () => request<Extract<PersonResult, { action: 'list' }>>('/api/people');

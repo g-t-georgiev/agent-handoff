@@ -16,6 +16,7 @@ import { TaskBoard, type ExchangeTask } from '../exchange/tasks.ts';
 import { redact } from '../redact.ts';
 import { audit, currentNotifyOptions } from '../exchange/audit.ts';
 import { notifyOperator } from './notify.ts';
+import { recordedHubAddress } from './people.ts';
 import { briefText, buildBrief, loadTeams, memberOf, type Brief, type LoadedTeam } from './brief.ts';
 import { offeredTo } from './tasks.ts';
 import { VENDORS, type HubPolicy } from './schema.ts';
@@ -252,12 +253,15 @@ export async function noticeWaitingChats(env: Environment): Promise<WaitingWork[
   const { policy, teams } = await loadTeams(env);
   if (!policy.notify.length) return [];
   const exchange = new Exchange(env);
+  const hub = await recordedHubAddress(env.dataDir);
   const told: WaitingWork[] = [];
   for (const team of teams) {
     for (const [member, m] of Object.entries(team.effective.members)) {
       if (m.kind !== 'connector') continue;
       for (const w of await waitingWork(exchange, teams, team, member)) {
         const advice = modelAdvice(policy, team, member, w.task.tier);
+        // A link to the task on the team page of the person who runs the chat, when the hub has an address.
+        const link = m.runBy ? hub : undefined;
         const model = advice.models.length ? `, on ${advice.models.map((a) => a.model).join(' or ')}` : '';
         const sent = await notifyOperator(
           env.dataDir,
@@ -268,7 +272,11 @@ export async function noticeWaitingChats(env: Environment): Promise<WaitingWork[
             task: { id: w.task.id, title: w.task.title },
             key: `brief ${w.channel} ${w.task.id}`,
             ...(m.notify?.length ? { targets: m.notify } : {}),
-            text: `${member}'s chat has work: task #${w.task.id} "${w.task.title.slice(0, 60)}"${model}. Brief: agent-handoff brief ${w.project} ${member} --task ${w.task.id}, or Copy brief on the task in the app.`,
+            text: `${member}'s chat has work: task #${w.task.id} "${w.task.title.slice(0, 60)}"${model}. ${
+              link
+                ? `Copy its brief: ${link}/team/#task=${encodeURIComponent(w.channel)}/${w.task.id}`
+                : `Brief: agent-handoff brief ${w.project} ${member} --task ${w.task.id}, or Copy brief on the task in the app.`
+            }`,
           },
           currentNotifyOptions(),
         ).catch(() => []);

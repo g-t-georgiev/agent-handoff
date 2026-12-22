@@ -10,8 +10,6 @@
 // remote agent. These take the person, worked out from today's team configurations, so
 // a person never reaches another team's room, setup, keys or hub policy.
 
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { Exchange, ExchangeError, type ExchangeMessage } from '../../core/exchange/exchange.ts';
 import { Identities } from '../../core/exchange/identities.ts';
 import type { TeamRoom } from '../../core/exchange/room.ts';
@@ -30,6 +28,7 @@ import { UsageError } from './errors.ts';
 import { roomCommand } from './room.ts';
 import { briefCommand, type BriefResult } from './brief.ts';
 import { taskCommand, type TaskInput, type TaskResult } from './tasks.ts';
+import { hubAddressFile as coreAddressFile, recordedHubAddress } from '../../core/team/people.ts';
 import { teamsForChannel, type AppliedView } from './team.ts';
 
 export const PERSON_USAGE = [
@@ -65,17 +64,10 @@ export type PersonResult =
   | { action: 'end' | 'remove'; identity: string; sessions: number; passkeys: number };
 
 /** Where `hub serve` records the address people open (mcp/http.ts). */
-export const hubAddressFile = (env: Environment) => path.join(env.dataDir, 'mcp-http', 'address.json');
+export const hubAddressFile = (env: Environment) => coreAddressFile(env.dataDir);
 
 /** The address people reach the hub at, as `hub serve` recorded it. */
-export async function hubAddress(env: Environment): Promise<string | undefined> {
-  try {
-    const value = JSON.parse(await fs.readFile(hubAddressFile(env), 'utf8')) as { url?: unknown };
-    return typeof value.url === 'string' ? value.url : undefined;
-  } catch {
-    return undefined;
-  }
-}
+export const hubAddress = (env: Environment) => recordedHubAddress(env.dataDir);
 
 const people = <T>(run: () => Promise<T>) =>
   run().catch((error: unknown) => {

@@ -125,13 +125,24 @@ function SignIn({ onIn }: { onIn: () => void }) {
 export function PeopleApp() {
   const [me, setMe] = useState<PersonInfo | null>();
   const [channel, setChannel] = useState<string>();
+  // A brief notice links to a task: #task=<channel>/<id>.
+  const [linked] = useState(() => {
+    const m = /[#&]task=([^/&]+)\/(\d+)/.exec(location.hash);
+    return m ? { channel: decodeURIComponent(m[1]!), id: Number(m[2]) } : undefined;
+  });
   const [error, setError] = useState<string>();
   const load = () =>
     people.me().then(
       (info) => {
         setPerson(info);
         setMe(info);
-        setChannel((c) => (c && info.channels.includes(c) ? c : info.channels[0]));
+        setChannel((c) =>
+          c && info.channels.includes(c)
+            ? c
+            : linked && info.channels.includes(linked.channel)
+              ? linked.channel
+              : info.channels[0],
+        );
       },
       (e: Error) => {
         setPerson(undefined);
@@ -182,7 +193,15 @@ export function PeopleApp() {
           </button>
         </span>
       </header>
-      {channel ? <TeamRoom key={channel} channel={channel} /> : <p className="meta">You are in no room yet.</p>}
+      {channel ? (
+        <TeamRoom
+          key={channel}
+          channel={channel}
+          {...(linked && linked.channel === channel ? { openTask: linked.id } : {})}
+        />
+      ) : (
+        <p className="meta">You are in no room yet.</p>
+      )}
     </div>
   );
 }

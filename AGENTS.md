@@ -12,7 +12,7 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 
 ## Commits
 
-Conventional Commits. Scopes in use: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `deps`.
+Conventional Commits. Scopes in use: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `extension`, `deps`.
 
 ## Code rules
 

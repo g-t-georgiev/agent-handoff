@@ -37,6 +37,7 @@ import { sharedWatcher, type ExchangeEvent, type ExchangeWatcher } from '../core
 import { OAuthServer, type ApprovalRequest } from './oauth.ts';
 import { audit } from '../core/exchange/audit.ts';
 import { createHandoffMcpServer } from './server.ts';
+import { createExtensionRoutes } from './extension-http.ts';
 import { createPeopleRoutes } from './people-http.ts';
 
 /** Environment variable holding an optional static bearer token. */
@@ -194,6 +195,11 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
     ...(options.ui ? { ui: options.ui } : {}),
     now,
   });
+  const extension = createExtensionRoutes({
+    env: options.env,
+    limit: (key, auth) => (auth ? authLimit.take(key) : mcpLimit.take(key)),
+    now,
+  });
   // The address people open, for `person invite` links: the public one, or localhost (passkeys need a name).
   if (publicUrl || options.port) {
     void fs
@@ -289,6 +295,13 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
         const response = await (async (): Promise<Response> => {
           const hostHeader = request.headers.get('host') ?? url.host;
           if (!allowedHosts.has(hostHeader.toLowerCase())) return plain(421, 'Unknown host.');
+          // The browser extension calls from its own origin; its routes check that themselves.
+          const forExtension = await extension(request, url);
+          if (forExtension) {
+            if (forExtension.who) clientId = `extension:${forExtension.who}`;
+            return forExtension.response;
+          }
+
           const origin = request.headers.get('origin');
           if (origin && !allowedOrigins.has(origin)) return plain(403, 'Origin not allowed.');
           if (request.headers.get('sec-fetch-site') === 'cross-site' && !origin)

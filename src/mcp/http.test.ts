@@ -451,6 +451,16 @@ describe('mcp serve --http', () => {
     expect((await call(make(), `http://attacker.example:${PORT}/health`)).status).toBe(421);
   });
 
+  it('lets the browser extension call its routes from its own origin, and nothing else', async () => {
+    const ext = { headers: { origin: 'chrome-extension://abcdefghijklmnop' } };
+    expect((await call(make(), `${LOCAL}/ext/api/work`, ext)).status).toBe(401);
+    expect((await call(make(), `${LOCAL}/health`, ext)).status).toBe(403);
+    expect((await call(make(), `${LOCAL}/ext/api/work`, { headers: { origin: 'https://evil.example' } })).status).toBe(
+      403,
+    );
+    expect((await call(make(), `http://attacker.example:${PORT}/ext/api/work`, ext)).status).toBe(421);
+  });
+
   it("streams events only after sign-in, narrowed to the caller's channels", async () => {
     const watcher = new ExchangeWatcher(env, 60_000);
     const h = make({ watcher });

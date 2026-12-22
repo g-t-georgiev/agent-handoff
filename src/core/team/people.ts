@@ -32,6 +32,19 @@ import {
   type StoredPasskey,
 } from './webauthn.ts';
 
+/** Where `hub serve` records the address people open (mcp/http.ts). */
+export const hubAddressFile = (dataDir: string) => path.join(dataDir, 'mcp-http', 'address.json');
+
+/** The address people reach the hub at, as `hub serve` recorded it. */
+export async function recordedHubAddress(dataDir: string): Promise<string | undefined> {
+  try {
+    const value = JSON.parse(await fs.readFile(hubAddressFile(dataDir), 'utf8')) as { url?: unknown };
+    return typeof value.url === 'string' ? value.url.replace(/\/+$/, '') : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const INVITE_HOURS = 72;
 export const SESSION_HOURS = 12;
 const CHALLENGE_MS = 5 * 60_000;

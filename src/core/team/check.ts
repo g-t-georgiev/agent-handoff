@@ -182,6 +182,19 @@ export function checkTeam(config: TeamConfig, policy: HubPolicy, identities?: Id
       narrowed(`${path}.write`, `Only CLI members change files; a ${member.kind} member does not.`);
       effective.members[name]!.write = false;
     }
+    if (member.runBy !== undefined) {
+      const runner = Object.entries(config.members).find(([n]) => n.toLowerCase() === member.runBy!.toLowerCase());
+      if (member.kind !== 'connector') {
+        warning(`${path}.runBy`, 'Only web chats (kind connector) are run by a person.');
+      } else if (!runner) {
+        error(`${path}.runBy`, `${member.runBy} is not a member of this team.`);
+      } else if (runner[1].kind !== 'person') {
+        error(
+          `${path}.runBy`,
+          `${runner[0]} is a ${runner[1].kind} member; runBy names a person (kind person) who signs in to the hub.`,
+        );
+      }
+    }
     for (const target of member.notify ?? []) {
       if (!policy.notify.some((t) => t.name === target)) {
         warning(`${path}.notify`, `Hub policy has no notification target named ${target}; nobody is told.`);

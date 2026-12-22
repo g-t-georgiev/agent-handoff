@@ -5,6 +5,7 @@ import {
   getRoom,
   getTeamsIn,
   invitePerson,
+  pairExtension,
   getWorkBrief,
   getBrief,
   type AppliedView,
@@ -364,6 +365,7 @@ function TeamConfigPanel({
   const hasApi =
     !peopleMode && teams.some((t) => Object.values((t.effective ?? t.config).members).some((m) => m.kind === 'api'));
   const [invite, setInvite] = useState<{ who: string; text: string; error?: boolean }>();
+  const [pairing, setPairing] = useState<{ who: string; code?: string; hub?: string; error?: string }>();
   const sendInvite = (project: string, member: string) =>
     invitePerson(project, member).then(
       (r) =>
@@ -374,6 +376,17 @@ function TeamConfigPanel({
             : `The hub's address followed by ${r.path} (start hub serve with --tailscale or --public-url to get the whole link)`,
         }),
       (e: Error) => setInvite({ who: `${member} in ${project}`, text: e.message, error: true }),
+    );
+  const sendPairing = (project: string, member: string) =>
+    pairExtension(project, member).then(
+      (r) =>
+        setPairing({
+          who: `${member} in ${project}`,
+          code: r.code,
+          hub:
+            r.hub ?? "the hub's public address (run hub serve with --tailscale or --public-url to have it shown here)",
+        }),
+      (e: Error) => setPairing({ who: `${member} in ${project}`, error: e.message }),
     );
   useEffect(() => {
     if (hasApi) getWorkers().then(setWorkers, () => setWorkers(undefined));
@@ -432,6 +445,19 @@ function TeamConfigPanel({
                   {t.config.lead === name ? ' · lead' : ''}
                   {present.has(m.identity.toLowerCase()) ? '' : ' · not here yet'}
                 </span>
+                {m.kind === 'connector' && !peopleMode ? (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="link"
+                      title="A one-time code for the browser extension, which fills briefs into this web chat and returns its answers"
+                      onClick={() => void sendPairing(t.project, name)}
+                    >
+                      Pair extension
+                    </button>
+                  </>
+                ) : null}
                 {m.kind === 'person' && !peopleMode ? (
                   <>
                     {' '}
@@ -467,6 +493,30 @@ function TeamConfigPanel({
           ) : null}
         </details>
       ))}
+      {pairing ? (
+        <div className="brief" role="dialog" aria-label={`Extension pairing for ${pairing.who}`}>
+          <div className="row-actions">
+            <strong>Browser extension for {pairing.who}</strong>
+            <button type="button" onClick={() => setPairing(undefined)}>
+              Close
+            </button>
+          </div>
+          {pairing.error ? (
+            <p className="error">{pairing.error}</p>
+          ) : (
+            <>
+              <p className="meta">
+                In the agent-handoff extension&apos;s panel, enter the hub address and this code within 10 minutes. It
+                works once; the pairing lasts 30 days and can be ended in Team setup.
+              </p>
+              <p>
+                Hub: <code>{pairing.hub}</code>
+              </p>
+              <p className="pair-code">{pairing.code}</p>
+            </>
+          )}
+        </div>
+      ) : null}
       {invite ? (
         <div className="brief" role="dialog" aria-label={`Invite for ${invite.who}`}>
           <div className="row-actions">
@@ -1471,7 +1521,16 @@ function Chat(props: { room: Room; onSent: () => void }) {
 }
 
 /** One team room: participants on the left, the board in the middle, the chat on the right. Refreshes every few seconds. */
-export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?: (team: AppliedView) => void }) {
+export function TeamRoom({
+  channel,
+  onEditTeam,
+  openTask,
+}: {
+  channel: string;
+  onEditTeam?: (team: AppliedView) => void;
+  /** A task to open first (a link from a notice). */
+  openTask?: number;
+}) {
   const [room, setRoom] = useState<Room>();
   const [error, setError] = useState<string>();
   const [openId, setOpenId] = useState<number>();
@@ -1497,9 +1556,12 @@ export function TeamRoom({ channel, onEditTeam }: { channel: string; onEditTeam?
     [channel],
   );
 
+  // The linked task opens once, on the first load.
+  const linkedTask = useRef(openTask);
   useEffect(() => {
     setRoom(undefined);
-    setOpenId(undefined);
+    setOpenId(linkedTask.current);
+    linkedTask.current = undefined;
     setFilter(undefined);
     void load();
   }, [load]);
