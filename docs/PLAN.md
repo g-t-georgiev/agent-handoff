@@ -295,42 +295,53 @@ Live tests with real agents (`scripts/live-agent.ts`: message, task, read-only, 
 
 ### 9b. Not yet tested live (listed 2026-12-22)
 
-Collaboration mode and the team features ([TEAM_ORCHESTRATION.md](TEAM_ORCHESTRATION.md)) for which no live test is recorded. Nearly all have automated tests, but with stand-ins: fake agents, vendor answers, webhooks and passkeys, and hubs on the same computer. Tick an item once it has worked with the real thing, with the date and version. A release that comes first should name what is still open here.
+Collaboration mode and the team features ([TEAM_ORCHESTRATION.md](TEAM_ORCHESTRATION.md)) that have not worked with the real thing yet. "Live" means a real agent, vendor API, account, device, chat site or second computer. The list comes from the live test in step 9 and from the session that built the teams, which tested by hand with scratch data on one Windows computer, over localhost, with stand-ins (scripted agents, a fake vendor, a fake passkey, a local webhook listener). Nearly everything also has automated tests.
+
+Tick an item once it has worked live, with the date and version. A release that comes first should name what is still open here.
 
 **Agents and the runner**
 
 - [ ] Codex and Gemini agents (step 9, postponed).
-- [ ] `runner --watch` and `runner hub --watch` over a longer time: several rounds, a stop with Ctrl+C, a run that hits its timeout.
-- [ ] Work from remote agents: read-only with `--from-remote`; with write access from an identity trusted as `peer` or `owner`.
-- [ ] Two agents working together in one channel, each answering the other's messages and tasks.
+- [ ] `runner --watch` and `runner hub --watch` over several rounds, a stop with Ctrl+C, a run that hits its timeout. No hand test recorded.
+- [ ] Work from remote agents: read-only with `--from-remote`; with write access from an identity trusted as `peer` or `owner`. By hand: scripted calls with identity keys.
+- [ ] Two real agents working together in one channel. By hand: a script played the agents.
+- [ ] Progress, heartbeats and the "stuck" state during a long real run. By hand: scripted. Short Claude runs did report activity and usage.
 
 **Hub and live link**
 
-- [ ] A hub on a separate computer, over a real tunnel (step 9), kept running with `hub serve`.
-- [ ] claude.ai, ChatGPT and the Gemini app as connectors: sign-in, approval (`mcp approve` and in the app), binding to an identity, messages, files and tasks.
-- [ ] `hub backup` and restoring it into an empty data folder.
-- [ ] The app working with a remote hub: `hub operator-key`, `hub remote`.
+- [ ] A hub on a separate computer, over a real tunnel (step 9), kept running with `hub serve` and the GUIDE's systemd unit.
+- [ ] A hub on Linux or macOS. CI only runs the tests and the binary's smoke test on Linux.
+- [ ] claude.ai, ChatGPT and the Gemini app as connectors: sign-in, approval, binding to an identity, messages, files and tasks. By hand: approval of local sign-in requests, in the CLI and the app.
+- [ ] Restoring a `hub backup` into an empty data folder and starting the hub from it. By hand: making and downloading the backup.
+- [ ] The app with a remote hub (`hub operator-key`, `hub remote`) on another computer over https, live updates included. By hand: both on one computer; live updates not checked.
+- [ ] `hub serve` over days: `--standup` at its time, `--workers` looping, and several loops at once on the same data folder.
 
 **Teams**
 
-- [ ] Setting up a real project: `team init`, `check`, `apply`, and hub policy.
+- [ ] Setting up a real project: `team init`, `check`, `apply`, and hub policy. By hand: a made-up project.
 - [ ] Briefs reaching a real agent, and a coordinator that plans, posts subtasks and proposes team changes.
-- [ ] Model routing by tier, with a fallback when a model is not available.
-- [ ] Dependencies, and a rejected review: back to the owner, a second attempt, escalation.
-- [ ] Budgets stopping real work, and `team report` compared with the vendors' own numbers.
-- [ ] Standups, the audit log, path claims, and notices to a real webhook (`hub notify test`).
+- [ ] Model routing by tier starting real models, with a fallback when one is not available. By hand: previews only.
+- [ ] Dependencies, and a rejected review: back to the owner, a second attempt, escalation. By hand: scripted. Live with Claude: an approved review only.
+- [ ] Budgets stopping real work, and `team report` compared with the vendors' own numbers. By hand: made-up usage.
+- [ ] Standups, the audit log and path claims in real team work, and notices to a real webhook service. By hand: a local listener.
 
 **Members other than CLI agents**
 
 - [ ] API workers with real Anthropic, OpenAI and Gemini keys (billed per token).
-- [ ] People: an invite, a passkey on a real device, chat, comments and tasks on the hub's `/team/` page.
-- [ ] Web chats with `brief`: paste the brief, bring the answer back.
-- [ ] The browser extension on chatgpt.com, claude.ai and gemini.google.com: pairing, Fill, Read, Send answer. Read the sites' terms again first (extension/README.md).
-- [ ] A2A: an outside client using the hub's endpoint, and an outside agent as a team member.
+- [ ] People: an invite, a passkey on a real device, chat, comments and tasks on the hub's `/team/` page, and `person end` or `remove` during a session. By hand: a fake passkey.
+- [ ] Web chats with `brief`: paste the brief into a real chat, bring the answer back.
+- [ ] The browser extension, loaded into Chrome and used on chatgpt.com, claude.ai and gemini.google.com: pairing, Fill, Read, Send answer, unpairing. By hand: its panel as a page, against a local hub. The selectors in its site adapters have never met the real pages, so expect fixes. Read the sites' terms again first (extension/README.md).
+- [ ] A2A: an outside client using the hub's endpoint, and an outside agent as a team member. By hand: two of our own hubs talking to each other.
 
 **The app**
 
-- [ ] Every team screen in a browser: Teams, New team, the team room (board, chat, live updates), Team setup, and the guided tour. The screens have no automated tests of their own; only the tour's steps do, and the binary's smoke test checks that the page loads.
+- [x] The team screens in a real browser (the desktop app's built-in Chromium, on scratch data, during team steps 19 to 21): Teams, New team, team rooms, Team setup, the `/team/` page and the guided tour. The problems found were fixed.
+- [ ] The same screens in ordinary Chrome, Edge and Firefox, with a real team's data. They have no automated tests of their own; only the tour's steps do.
+
+**Known rough edges**
+
+- An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. `localhost` and `127.0.0.1` count as different, which can confuse in local tests.
+- In development, a running `serve` keeps the old page after `bun run build`: restart it and reload the browser.
 
 ### 10. Later
 
