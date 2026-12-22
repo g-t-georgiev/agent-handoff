@@ -61,7 +61,7 @@ const BROWSERS: Record<string, string[]> = {
     '/Applications/Firefox.app/Contents/MacOS/firefox',
   ],
 };
-const WAIT = 8_000;
+const WAIT = 20_000;
 
 interface Context {
   name: string;
@@ -84,8 +84,42 @@ async function cli(home: string, ...args: string[]): Promise<Record<string, unkn
 }
 
 const exact = (text: string) => `xpath/.//button[normalize-space(.)=${JSON.stringify(text)}]`;
-const click = (page: Page, text: string) => page.locator(exact(text)).setTimeout(WAIT).click();
-const fill = (page: Page, selector: string, text: string) => page.locator(selector).setTimeout(WAIT).fill(text);
+/** Where a page is and what it says, for an error: a timeout alone tells neither. */
+const state = (page: Page) =>
+  page
+    .evaluate(() => `${location.href} says: ${document.body.innerText.replace(/\s+/g, ' ').slice(0, 700)}`)
+    .catch((error: Error) => `the page does not answer: ${error.message}`);
+const naming = (page: Page, what: string) => async (error: Error) => {
+  throw new Error(`${what}: ${error.message}\n${await state(page)}`);
+};
+const press = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .setTimeout(WAIT)
+    .click()
+    .catch(naming(page, `click ${selector}`));
+/** Clicks what may still be moving (a live update, a late part of the page) until it opened what it should. */
+async function opens(page: Page, selector: string, result: string): Promise<void> {
+  const until = Date.now() + WAIT;
+  for (;;) {
+    await press(page, selector);
+    const there = await page.waitForSelector(result, { timeout: 2_000 }).catch(() => null);
+    if (there) return;
+    if (Date.now() > until) throw new Error(`${selector} does not open ${result}\n${await state(page)}`);
+  }
+}
+const click = (page: Page, text: string) => press(page, exact(text));
+const fill = (page: Page, selector: string, text: string) =>
+  page
+    .locator(selector)
+    .setTimeout(WAIT)
+    .fill(text)
+    .catch(naming(page, `fill ${selector}`));
+/** Picks an option once it is there: lists load after the page, and picking a missing one does nothing. */
+async function pick(page: Page, select: string, value: string): Promise<void> {
+  await page.waitForSelector(`${select} option[value="${value}"]`, { timeout: WAIT });
+  assert.deepEqual(await page.select(select, value), [value], `${select} did not take ${value}`);
+}
 /** Waits until the page, or one part of it, shows a text. */
 const shows = (page: Page, text: string, within = 'body') =>
   page
@@ -97,8 +131,7 @@ const shows = (page: Page, text: string, within = 'body') =>
       within,
     )
     .catch(async () => {
-      const now = await page.evaluate((w) => document.querySelector<HTMLElement>(w)?.innerText.slice(0, 600), within);
-      throw new Error(`"${text}" does not show in ${within}, which has: ${now}`);
+      throw new Error(`"${text}" does not show in ${within}\n${await state(page)}`);
     });
 
 /** Sets up a team with a lead, a person and a ChatGPT chat, without the app. */
@@ -126,6 +159,16 @@ async function team(home: string, project: string): Promise<void> {
 
 /** Fails when a page needs scrolling sideways in a wide window, or in one as narrow as a phone's. */
 async function fits(page: Page, what: string): Promise<void> {
+  // Parts of a page load after it shows; measure once its text has been the same for half a second.
+  await page.waitForFunction(
+    () => {
+      const w = window as unknown as { seen?: { text: string; at: number } };
+      const text = document.body.innerText;
+      if (w.seen?.text !== text) w.seen = { text, at: Date.now() };
+      return Date.now() - w.seen!.at > 500;
+    },
+    { polling: 100, timeout: 10_000 },
+  );
   for (const width of [360, 420, 1280]) {
     await page.setViewport({ width, height: 900 });
     const over = await page.evaluate(() => {
@@ -244,7 +287,7 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
     const page = await open(`${app}/#teams`);
     // Once the room list is there, the button stays where it is.
     await shows(page, 'No rooms yet');
-    await page.locator('[data-tour="new-team"]').setTimeout(WAIT).click();
+    await opens(page, '[data-tour="new-team"]', 'section.wizard');
     await fill(page, 'input[placeholder="C:\\\\path\\\\to\\\\repo"]', folder);
     await fill(page, 'input[placeholder="racing-game"]', 'kart');
     await fill(page, 'label:nth-of-type(3) input', 'kart');
@@ -254,6 +297,10 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
       page.$$eval('.member-form legend input', (all) => all.map((i) => (i as HTMLInputElement).value));
     for (const name of ['Boss', 'Builder']) {
       if (!(await names()).includes(name)) {
+        // This list goes back to its first entry once the member is added.
+        await page.waitForSelector(`[aria-label="Add an identity as a member"] option[value="${name}"]`, {
+          timeout: WAIT,
+        });
         await page.select('[aria-label="Add an identity as a member"]', name);
         await page.waitForFunction(
           (n) =>
@@ -266,7 +313,7 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
     const boss = (await names()).indexOf('Boss');
     const roles = await page.$$('.member-form select:has(option[value="coordinator"])');
     await roles[boss]!.select('coordinator');
-    await page.locator('.member-form input[type="radio"]').setTimeout(WAIT).click();
+    await press(page, '.member-form input[type="radio"]');
     await click(page, 'Next');
     await shows(page, 'Rules for everyone');
     await click(page, 'Next');
@@ -277,17 +324,15 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
       const select = `select[aria-label="${tier} claude model"]`;
       if (!(await page.$(select))) {
         await fill(page, 'input[placeholder="New tier, e.g. standard"]', tier);
-        await page.locator('input[placeholder="New tier, e.g. standard"] + button').click();
+        await press(page, 'input[placeholder="New tier, e.g. standard"] + button');
       }
-      await page.waitForSelector(select, { timeout: WAIT });
-      await page.select(select, model);
+      await pick(page, select, model);
     }
     await click(page, 'Next');
     await shows(page, 'standard tasks are reviewed by');
     const row = 'xpath///div[contains(@class,"review-row")][contains(.,"standard tasks")]//select';
     await (await page.waitForSelector(row))!.select('Boss');
-    await page.waitForSelector('select[aria-label="Tier for reviews of standard tasks"]', { timeout: WAIT });
-    await page.select('select[aria-label="Tier for reviews of standard tasks"]', 'light');
+    await pick(page, 'select[aria-label="Tier for reviews of standard tasks"]', 'light');
     await click(page, 'Next');
     await shows(page, 'It can be applied.');
     await click(page, 'Start team');
@@ -303,12 +348,12 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
   async room({ app, open, home }) {
     await team(home, 'pit');
     const page = await open(`${app}/#teams`);
-    await page.locator('xpath///button[.//span[normalize-space(.)="pit"]]').setTimeout(WAIT).click();
-    await page.locator('section.board button.primary').setTimeout(WAIT).click();
+    await opens(page, 'xpath///button[.//span[normalize-space(.)="pit"]]', 'section.board');
+    await press(page, 'section.board button.primary');
     await fill(page, 'input[placeholder="Task title"]', 'Change the tyres');
     await click(page, 'Post task');
     await shows(page, 'Change the tyres', '.board');
-    await page.locator('.drawer button[aria-label="Close"]').setTimeout(WAIT).click();
+    await press(page, '.drawer button[aria-label="Close"]');
     await fits(page, 'the room');
     // Another program changes the room: the page follows without a reload.
     const ex = new Exchange(resolveEnvironment({ homeDir: home }));
@@ -316,15 +361,12 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
     await ex.post('pit', 'pit-Planner', 'Box, box!');
     await shows(page, 'Box, box!', '.chat');
     await fill(page, '.chat textarea', 'Coming in');
-    await page.locator('.chat button.primary').click();
+    await press(page, '.chat button.primary');
     await shows(page, 'Coming in', '.chat');
     const id = (await tasks.list('pit'))[0]!.id;
     await tasks.claim('pit', { name: 'pit-Planner' }, id);
     await tasks.update('pit', { name: 'pit-Planner' }, id, { state: 'input-required', note: 'Soft or hard?' });
-    await page
-      .locator('xpath///section[contains(@class,"board")]//button[contains(.,"Change the tyres")]')
-      .setTimeout(WAIT)
-      .click();
+    await opens(page, 'xpath///section[contains(@class,"board")]//button[contains(.,"Change the tyres")]', '.drawer');
     await shows(page, 'Soft or hard?', '.drawer');
     await fill(page, '.drawer textarea[placeholder^="A note for the history"]', 'Soft.');
     await click(page, 'Answer');
@@ -365,7 +407,7 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
       await click(page, 'Make a passkey and join');
       await shows(page, 'Maria in crew');
       await fill(page, '.chat textarea', 'Hello from my phone');
-      await page.locator('.chat button.primary').click();
+      await press(page, '.chat button.primary');
       await shows(page, 'Hello from my phone', '.chat');
       await fits(page, 'the team page');
       await click(page, 'Sign out');
@@ -401,13 +443,14 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
       const panel = await open(`chrome-extension://${id}/panel.html`);
       // The panel works on the chat in front, as it does from the browser's side panel.
       await chat.bringToFront();
-      const press = (label: string) =>
+      const push = (label: string) =>
         panel.evaluate((text) => {
           const button = [...document.querySelectorAll('button')].find((b) => b.textContent!.startsWith(text));
           if (!button) throw new Error(`no button ${text}`);
           button.click();
         }, label);
       const { code } = await cli(home, 'extension', 'pair', 'relay', 'Chat');
+      await panel.waitForSelector('input[name="code"]', { timeout: WAIT });
       await panel.evaluate(
         (hubUrl, pairing) => {
           document.querySelector<HTMLInputElement>('input[name="hub"]')!.value = hubUrl;
@@ -416,11 +459,11 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
         url,
         code as string,
       );
-      await press('Pair');
+      await push('Pair');
       await shows(panel, 'Paired with Chat in relay');
-      await press('#1 Plan the season');
+      await push('#1 Plan the season');
       await shows(panel, 'Fill into this chat');
-      await press('Fill into this chat');
+      await push('Fill into this chat');
       await shows(panel, 'adapter is off');
       for (const n of [0, 1]) {
         await panel.evaluate((at) => {
@@ -433,17 +476,17 @@ const CHECKS: Record<string, (c: Context) => Promise<string>> = {
           n,
         );
       }
-      await press('Fill into this chat');
+      await push('Fill into this chat');
       await shows(chat, 'Plan the season', '#prompt-textarea');
-      await press('Read the last reply');
+      await push('Read the last reply');
       await shows(panel, 'The reply is in the answer box');
-      await press('Send answer');
+      await push('Send answer');
       await shows(panel, 'Answer for #1 sent');
       const task = await board(home).get('relay', 1);
       const result = await new Exchange(resolveEnvironment({ homeDir: home })).get('relay', task.files[0]!.name);
       assert.match(result.text ?? '', /Six races over the summer/);
       panel.on('dialog', (d) => void d.accept());
-      await press('Unpair');
+      await push('Unpair');
       await shows(panel, 'Unpaired');
       return 'paired, filled, read, sent and unpaired';
     } finally {
