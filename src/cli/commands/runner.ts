@@ -47,6 +47,7 @@ import {
 import { Exchange, type ExchangeMessage } from '../../core/exchange/exchange.ts';
 import {
   AGENT_ENV,
+  UNTRUSTED_ENV,
   Identities,
   mayUse,
   RUN_AGENTS,
@@ -54,7 +55,8 @@ import {
   type RunConfig,
   type Trust,
 } from '../../core/exchange/identities.ts';
-import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
+import { BOARD_ACTOR, TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
+import { askCoordinators } from '../../core/team/decisions.ts';
 import { type ReviewFile, reportWork, workFor, type WorkItem } from '../../core/exchange/work.ts';
 import { taskContext, type TaskContext } from '../../core/exchange/work-context.ts';
 import type { Environment } from '../../core/index.ts';
@@ -87,8 +89,12 @@ export interface RunnerJob {
   remote: boolean;
   /** Set when remote work came from a verified identity trusted as peer or owner. */
   trust?: Trust;
+  /** A remote agent nobody vouched for asked for it. */
+  untrusted?: true;
   /** Whether the agent may edit files in cwd. */
   write: boolean;
+  /** Why an agent that may edit files does not for this work. */
+  readOnly?: string;
   /** The model routing chose from the task's tier (docs/TEAM_ORCHESTRATION.md, phase 4). */
   routing?: JobRouting;
   /** agent-handoff's own tools it gets for this work (work-session.ts). */
@@ -338,6 +344,16 @@ export function decideJob(
     return { identity, channel: item.channel, kind: item.kind, id: item.id, why };
   }
   const write = run.write && item.trust !== undefined;
+  const readOnly =
+    run.write && !write
+      ? item.task?.reviewOf !== undefined
+        ? 'reviews change nothing'
+        : item.from === BOARD_ACTOR
+          ? 'a notice from the board'
+          : item.message?.replyTo !== undefined && !item.remote
+            ? `${item.from} answers a message there, and is not trusted or passes on a stranger's words`
+            : `${item.from} is not trusted (agent-handoff identity trust ${item.from} peer changes that)`
+      : undefined;
   const spec = agentSpec(run.agent, write);
   const route = routing?.route;
   return {
@@ -351,7 +367,9 @@ export function decideJob(
     remote: item.remote,
     // Shown for remote work only: the user's own work needs no label.
     ...(item.remote && item.trust ? { trust: item.trust } : {}),
+    ...(item.remote && !item.trust ? { untrusted: true as const } : {}),
     write,
+    ...(readOnly ? { readOnly } : {}),
     summary: item.summary.length > 200 ? `${item.summary.slice(0, 200)}...` : item.summary,
     command: spec.command,
     args: withModel(run.agent, spec.args, route?.choice),
@@ -406,6 +424,8 @@ export async function budgetRefusal(
       `${work.kind} ${work.id}`,
       coordinatorOf(team),
       `${what} for ${work.identity} was not started: ${over}.`,
+      undefined,
+      work.task?.id,
     ).catch(() => {});
   }
   return `${OVER_BUDGET}${over}`;
@@ -524,6 +544,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
   };
   const teamList = teams instanceof Error ? [] : teams.teams;
   const budget = budgetChecker(exchange, teamList);
+  if (input.apply) await askCoordinators(env, exchange, teamList).catch(() => {});
   for (const identity of identities) {
     const offer =
       teams instanceof Error
@@ -647,7 +668,10 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
         job,
         args,
         prompt,
-        { env: { [AGENT_ENV]: job.identity }, timeoutMs: minutes * 60_000 },
+        {
+          env: { [AGENT_ENV]: job.identity, ...(job.untrusted ? { [UNTRUSTED_ENV]: '1' } : {}) },
+          timeoutMs: minutes * 60_000,
+        },
         beats.activity,
         server,
       ),

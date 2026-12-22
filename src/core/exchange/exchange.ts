@@ -76,6 +76,8 @@ export interface ExchangeMessage {
   remote?: true;
   /** The sender proved an identity (its key, or a connector bound to it). */
   verified?: true;
+  /** The task a message by the board itself is about. Agents cannot set it. */
+  task?: number;
   /** Who acknowledged it. */
   ackedBy?: string[];
 }
@@ -115,6 +117,8 @@ export interface PostOptions {
   remote?: boolean;
   /** Set by `mcp serve --http`: the sender proved an identity. */
   verified?: boolean;
+  /** For the board's own messages: the task it is about. */
+  task?: number;
 }
 
 interface MessageLine {
@@ -127,6 +131,7 @@ interface MessageLine {
   to?: string;
   remote?: true;
   verified?: true;
+  task?: number;
 }
 interface AckLine {
   kind: 'ack';
@@ -375,6 +380,7 @@ export class Exchange {
       ...(to !== undefined ? { to } : {}),
       ...(options.remote ? { remote: true as const } : {}),
       ...(options.remote && options.verified ? { verified: true as const } : {}),
+      ...(options.task !== undefined ? { task: options.task } : {}),
     };
     await this.append(channel, line);
     const { kind: _kind, ...message } = line;
@@ -398,6 +404,7 @@ export class Exchange {
         ...(l.to !== undefined ? { to: l.to } : {}),
         ...(l.remote ? { remote: true as const } : {}),
         ...(l.verified ? { verified: true as const } : {}),
+        ...(l.task !== undefined ? { task: l.task } : {}),
         ...(acks.get(l.id) ? { ackedBy: [...new Set(acks.get(l.id))] } : {}),
       }));
   }

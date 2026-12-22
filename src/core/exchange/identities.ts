@@ -42,6 +42,9 @@ export const KEY_PREFIX = 'ahk_';
  */
 export const AGENT_ENV = 'AGENT_HANDOFF_AGENT';
 /** The name the user at this computer posts under; no agent may take it. */
+/** Set for an agent woken for untrusted work: its own agent-handoff server then posts as a remote agent. */
+export const UNTRUSTED_ENV = 'AGENT_HANDOFF_UNTRUSTED';
+
 export const USER_NAME = 'user';
 
 const MAX_IDENTITIES = 100;
@@ -187,6 +190,8 @@ export class Identities {
   ): Promise<{ identity: IdentityView; key?: string }> {
     const checked = checkAgentName(name);
     if (same(checked, USER_NAME)) throw new ExchangeError(`"${USER_NAME}" is you; pick another name.`);
+    if (same(checked, 'agent-handoff'))
+      throw new ExchangeError('The board itself writes as "agent-handoff"; pick another name.');
     if (!input.channels.length) throw new ExchangeError('Give the channels it may use (or * for all).');
     const state = await this.load();
     if (state.identities.some((i) => same(i.name, checked))) throw new ExchangeError(`${checked} exists already.`);

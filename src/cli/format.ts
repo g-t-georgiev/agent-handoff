@@ -857,6 +857,7 @@ export function formatRunner(result: RunnerResult): string {
       );
     } else {
       lines.push(`  ${job.command} ${job.args.join(' ')}   in ${job.cwd}`);
+      if (job.readOnly) lines.push(`  read-only: ${job.readOnly}`);
       if (job.tools?.length) lines.push(`  agent-handoff tools: ${job.tools.join(', ')}`);
     }
   }

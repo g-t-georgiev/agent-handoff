@@ -7,16 +7,19 @@
 // says how far it is trusted:
 //
 //   owner/peer  the user at the hub's computer posted it, or an identity
-//               trusted as owner or peer posted it after proving who it is
-//               (checked now, not when it was posted)
-//   none        everything else: remote or unproven work, and work local
-//               agents posted. It runs read-only, and only for agents that
-//               take remote work.
+//               trusted as owner or peer did: on this computer, or over the
+//               live link after proving who it is (checked now, not when it
+//               was posted)
+//   none        everything else. It runs read-only; when it is remote, only
+//               for agents that take remote work.
+//
+// A reply counts only as far as what it answers: an agent's answer to a
+// stranger may pass on what the stranger asked for.
 
 import { redact } from '../redact.ts';
 import { EXCHANGE_LIMITS, Exchange, type ExchangeMessage } from './exchange.ts';
 import { directsWork, mayUse, USER_NAME, type Trust } from './identities.ts';
-import { TASK_LIMITS, TaskBoard, type ExchangeTask, type Retry } from './tasks.ts';
+import { BOARD_ACTOR, TASK_LIMITS, TaskBoard, type ExchangeTask, type Retry } from './tasks.ts';
 
 const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
 
@@ -50,17 +53,57 @@ export async function allMessages(exchange: Exchange, channel: string): Promise<
 }
 
 /**
- * How far a piece of work is trusted: the user at this computer is the owner;
- * a remote sender counts only with proof and a trust of peer or owner now.
+ * How far a piece of work is trusted: the user at this computer is the owner; anyone
+ * else needs a trust of peer or owner now, and over the live link also proof.
  */
 export function trustOfWork(
   item: { from: string; remote: boolean; verified: boolean },
   trust: Map<string, Trust>,
 ): Trust | undefined {
-  if (!item.remote) return same(item.from, USER_NAME) ? 'owner' : undefined;
-  if (!item.verified) return undefined;
+  if (!item.remote && same(item.from, USER_NAME)) return 'owner';
+  if (item.remote && !item.verified) return undefined;
   const level = trust.get(item.from.toLowerCase());
   return directsWork(level) ? level : undefined;
+}
+
+/** Whether a message, or one it answers, came from a remote agent nobody vouched for. */
+export function passesOnStrangers(
+  message: ExchangeMessage,
+  messages: Map<number, ExchangeMessage>,
+  trust: Map<string, Trust>,
+): boolean {
+  for (
+    let m: ExchangeMessage | undefined = message;
+    m;
+    m = m.replyTo === undefined ? undefined : messages.get(m.replyTo)
+  ) {
+    if (m.remote && !trustOfWork({ from: m.from, remote: true, verified: Boolean(m.verified) }, trust)) return true;
+  }
+  return false;
+}
+
+/**
+ * How far a message is trusted. The board's own notice about a task counts as far as
+ * the task does, so a coordinator can act on it.
+ */
+export function trustOfMessage(
+  message: ExchangeMessage,
+  messages: Map<number, ExchangeMessage>,
+  tasks: ExchangeTask[],
+  trust: Map<string, Trust>,
+): Trust | undefined {
+  const of = (i: { from: string; remote?: boolean; verified?: boolean }) =>
+    trustOfWork({ from: i.from, remote: Boolean(i.remote), verified: Boolean(i.verified) }, trust);
+  if (message.task !== undefined && message.from === BOARD_ACTOR && !message.remote) {
+    const task = tasks.find((t) => t.id === message.task);
+    return task && of(task);
+  }
+  const level = of(message);
+  // The user's own words are the user's, whatever they answer.
+  if (level && !(same(message.from, USER_NAME) && !message.remote) && passesOnStrangers(message, messages, trust)) {
+    return undefined;
+  }
+  return level;
 }
 
 /** The work addressed to an identity in the channels it may use (optionally only some). */
@@ -79,11 +122,14 @@ export async function workFor(
     .filter((c) => mayUse(identity, c) && (!wanted || wanted.includes(c)));
   const items: WorkItem[] = [];
   for (const channel of channels) {
-    for (const m of await allMessages(exchange, channel)) {
+    const messages = await allMessages(exchange, channel);
+    const byId = new Map(messages.map((m) => [m.id, m]));
+    const tasks = await board.list(channel);
+    for (const m of messages) {
       if (!same(m.to, identity.name) || same(m.from, identity.name)) continue;
       if (m.ackedBy?.some((by) => same(by, identity.name))) continue;
       const base = { from: m.from, remote: Boolean(m.remote), verified: Boolean(m.verified) };
-      const level = trustOfWork(base, trust);
+      const level = trustOfMessage(m, byId, tasks, trust);
       items.push({
         channel,
         kind: 'message',
@@ -94,7 +140,7 @@ export async function workFor(
         message: m,
       });
     }
-    const open = await board.list(channel, { state: 'submitted' });
+    const open = tasks.filter((t) => t.state === 'submitted');
     const mine = open.filter((t) => (same(t.to, identity.name) || (!t.to && offer?.(channel, t))) && !t.held?.length);
     for (const t of mine) {
       const base = { from: t.from, remote: Boolean(t.remote), verified: Boolean(t.verified) };
@@ -262,7 +308,8 @@ export async function reportWork(
       : output || '(no output)';
   const posted = await exchange.post(job.channel, job.identity, text, {
     replyTo: job.id,
-    ...(address ? { to: job.from } : {}),
+    // What a coordinator answers the board is for the user.
+    ...(address ? { to: job.from === BOARD_ACTOR ? USER_NAME : job.from } : {}),
     ...(job.remote ? { remote: true, verified: true } : {}),
   });
   await exchange.ack(job.channel, job.id, job.identity);

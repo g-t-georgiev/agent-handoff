@@ -30,11 +30,15 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
   - Outside agents as team members (`"kind": "a2a"` with `agent` and `keyEnv`): `agent-handoff a2a [--apply] [--watch]` and `hub serve --workers` send them their tasks and chat messages over A2A and follow each task (progress, questions answered from the card, results into review); **Team setup → Outside agents (A2A)** and **Outside agent (A2A)** in New team.
 
 - Agents the runner wakes get agent-handoff's own tools for the work they were woken for, on this computer and for a hub: they report progress, ask questions, comment, claim paths and save files. A team's coordinator can also post, answer and cancel tasks, read the roster, usage and standup, and propose team changes, so it can plan and hand out work without a session you start. API workers use the same tools.
+- A coordinator is woken when a task of its team waits for an answer or a decision, once per question, and can answer it, give it to someone else, or pass it on to you.
+- `runner`, and its preview in the app, say why work runs read-only.
 - Files in the exchange record who put each version there.
 - `bun run compile` writes to the folder in `AGENT_HANDOFF_BIN_DIR`, read from the environment or the repo's `.env` (see `.env.example`), and still defaults to `dist/bin`. A copy that agents are running is moved aside to `.old` instead of failing the build on Windows. `/bin/` is ignored by Git.
 
 ### Changed
 
+- An identity's trust (`identity trust`) also counts for work it posts on this computer, so a trusted coordinator can have files changed. Before, such work always ran read-only. Identities you trusted for the live link get this too.
+- What a trusted agent replies to an untrusted message is no longer trusted.
 - A file put into the exchange under a name that exists becomes its next version (`notes@v2.md` on disk), no longer `notes-2.md`. `list_files` shows each name once, and `handover import exchange:<channel>` reads every version of the reply file.
 
 ### Fixed

@@ -47,7 +47,7 @@ It runs on your own computer. Nothing leaves it unless you put it online yoursel
 | **Live link**          | The exchange served over HTTP, so web chats can reach it as a **connector** (a custom MCP server you add in claude.ai or ChatGPT).                                                                                    |
 | **Tunnel**             | A secure public https address for the live link on your computer (Tailscale Funnel or Cloudflare).                                                                                                                    |
 | **Identity**           | A name for an agent on the exchange, with the channels it may use and, if it needs one, its own key.                                                                                                                  |
-| **Trust**              | How far work an identity posts is trusted: `remote` (the default: read-only), `peer` or `owner` (like your own work).                                                                                                 |
+| **Trust**              | How far work an identity posts is trusted, on this computer and over the live link: `remote` (the default: read-only), `peer` or `owner` (like your own work).                                                        |
 | **Runner**             | The part that wakes Claude Code, Codex or Gemini CLI on a computer when work is addressed to them.                                                                                                                    |
 | **Hub**                | The computer that holds the exchange for a team: your PC, or a small always-on server (`hub serve`).                                                                                                                  |
 | **Operator**           | The person who runs the hub. Only the operator applies team configurations, approves sign-ins and changes policy.                                                                                                     |
@@ -209,7 +209,7 @@ People on a team do not use this app. The operator invites them (section 6.7); t
 2. In **Teams**, press **New team** and fill in the project, channels, members (with kind and role), tiers, rules and reviewers. Or draft it with `agent-handoff team init --project racing-game --apply` and edit `.agent-handoff/team.json`.
 3. Check it: `agent-handoff team check .agent-handoff/team.json`. Fix any errors.
 4. Apply it: `agent-handoff team apply .agent-handoff/team.json --apply` (the wizard does this for you). Add `--goal "Ship the first track"` to give the lead a first job.
-5. Keep the runner going (`runner --apply --watch`); members now get their briefs, and tasks are routed to models by tier. Give the coordinator a goal as a task: it hands out the subtasks itself and is woken again to put the results together.
+5. Keep the runner going (`runner --apply --watch`); members now get their briefs, and tasks are routed to models by tier. If the work it hands out should change files, trust it: `agent-handoff identity trust Lead peer` (or **Trust** in Team setup). Give the coordinator a goal as a task: it hands out the subtasks itself and is woken again to put the results together.
 6. Follow it in the room: the board, the standup, **team report** for usage, **team audit** for who did what.
 
 ### 6.7 Invite a person to the team

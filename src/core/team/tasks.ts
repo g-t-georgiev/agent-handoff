@@ -96,6 +96,12 @@ export function offeredTo(teams: LoadedTeam[], channel: string, identity: string
 }
 
 /** What happens to an attempt that failed or was rejected. */
+export const maxAttempts = (team: LoadedTeam): number => team.effective.escalation?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+
+/** Coordinators may answer a task until it was tried twice as often as the team allows; then the user decides. */
+export const answerable = (team: LoadedTeam, task: Pick<ExchangeTask, 'attempts'>): boolean =>
+  (task.attempts ?? 1) < 2 * maxAttempts(team);
+
 export function retryFor(
   teams: LoadedTeam[],
   channel: string,
@@ -105,7 +111,7 @@ export function retryFor(
   const team = teamIn(teams, channel, task.project);
   if (!team && after === 'failed') return undefined;
   const attempts = task.attempts ?? 1;
-  const max = team?.effective.escalation?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const max = team ? maxAttempts(team) : DEFAULT_MAX_ATTEMPTS;
   if (attempts >= max) {
     return { inputRequired: `${attempts} of ${max} attempts used; a coordinator decides what happens next.` };
   }
