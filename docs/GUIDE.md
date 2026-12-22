@@ -1,6 +1,6 @@
 # Guide: hand a project over to another account or agent
 
-Everything you need to move a project's context (what was decided, what is open, what comes next) from one agent or account to another. The [README](../README.md) has the full command reference.
+Everything you need to move a project's context (what was decided, what is open, what comes next) from one agent or account to another. New to agent-handoff? Read [the manual](MANUAL.md) first: it explains the words, the app and every command. The [README](../README.md) covers building from source.
 
 ## 0. Before you start
 
