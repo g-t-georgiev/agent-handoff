@@ -4,6 +4,9 @@
 //
 // Checks: message, task, read-only, write, review, hub (work and a review for a
 // runner on "another computer", over HTTP on this one) and fill (`handover fill`).
+// With Claude also: team-plan (a coordinator plans a goal through the MCP tools, the runner
+// works it off), team-review (a rejected result comes back better, a tier higher) and
+// team-limits (a model fallback, a budget, a time limit).
 // Every check gets its own temporary home; the real one is never used by agent-handoff.
 
 import assert from 'node:assert/strict';
@@ -111,6 +114,179 @@ async function freePort(): Promise<number> {
   await new Promise((done) => server.close(done));
   return port;
 }
+
+/** A team in channel "test", its members woken by the runner unless `run` is false. */
+async function team(
+  name: string,
+  members: Record<string, { run?: false; [setting: string]: unknown }>,
+  config: Record<string, unknown> = {},
+  models: Record<string, unknown> = {},
+): Promise<Place> {
+  const p = await place(name);
+  const data = path.join(p.home, '.agent-handoff');
+  await fs.mkdir(data, { recursive: true });
+  const claude = (id: string) => ({ vendor: 'claude', id });
+  const policy = { version: 1, models: { small: claude('haiku'), medium: claude('sonnet'), ...models } };
+  await fs.writeFile(path.join(data, 'hub.json'), JSON.stringify(policy));
+  const team: Record<string, unknown> = {};
+  for (const [member, { run, ...settings }] of Object.entries(members)) {
+    await cli(p.home, ['identity', 'add', member, '--channels', CHANNEL]);
+    if (run !== false) await cli(p.home, ['identity', 'run', member, '--run', agent, '--cwd', p.repo]);
+    team[member] = { identity: member, ...settings };
+  }
+  const file = path.join(p.home, 'team.json');
+  await fs.writeFile(
+    file,
+    JSON.stringify({
+      version: 1,
+      project: 'demo',
+      channels: [CHANNEL],
+      tiers: { light: { claude: 'small' }, standard: { claude: 'medium' } },
+      members: team,
+      ...config,
+    }),
+  );
+  await cli(p.home, ['team', 'apply', file, '--apply']);
+  return p;
+}
+
+/** Leaves `runner --watch` running until `done`, or until `seconds` pass. */
+async function watch(p: Place, done: () => Promise<boolean>, seconds: number): Promise<void> {
+  const runner = Bun.spawn(
+    [...program, '--home', p.home, 'runner', '--apply', '--watch', '--interval', '5', '--timeout', '3'],
+    { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' },
+  );
+  try {
+    const until = Date.now() + seconds * 1000;
+    while (!(await done())) {
+      assert.equal(runner.exitCode, null, 'the runner stopped by itself');
+      if (Date.now() > until) {
+        const board = (await p.board.list(CHANNEL)).map((t) => `#${t.id} ${t.state} (${t.owner ?? t.to})`);
+        throw new Error(`not done after ${seconds} s: ${board.join(', ')}`);
+      }
+      await Bun.sleep(1000);
+    }
+  } finally {
+    runner.kill();
+    await runner.exited;
+  }
+}
+const read = async (p: Place, file: string) => (await p.exchange.get(CHANNEL, file)).text ?? '';
+
+const teamChecks: Record<string, () => Promise<string>> = {
+  async 'team-plan'() {
+    const p = await team(
+      'team-plan',
+      { Lead: { role: 'coordinator', write: true, run: false }, Builder: {} },
+      { lead: 'Lead' },
+    );
+    await cli(p.home, ['task', 'post', CHANNEL, 'Plan the garage screen', '--to', 'Lead']);
+    // The lead is a session a person would start, with agent-handoff connected.
+    const mcp = {
+      mcpServers: {
+        'agent-handoff': { command: program[0], args: [...program.slice(1), '--home', p.home, 'mcp', 'serve'] },
+      },
+    };
+    const lead = Bun.spawn(
+      [
+        agent,
+        '-p',
+        '--model',
+        'sonnet',
+        '--strict-mcp-config',
+        '--mcp-config',
+        JSON.stringify(mcp),
+        '--tools',
+        '',
+        '--allowedTools',
+        'mcp__agent-handoff',
+      ],
+      {
+        cwd: p.repo,
+        env: { ...process.env, AGENT_HANDOFF_AGENT: 'Lead' },
+        stdin: new TextEncoder().encode(
+          [
+            `You are Lead on the agent-handoff team in channel ${CHANNEL}. Read your brief and the team, then work on task 1 with the agent-handoff tools only:`,
+            '- claim it, report a plan of 3 steps, and claim the path src/garage/** for it;',
+            '- post two subtasks of it for Builder, both on tier light: "Name one kart" (one invented name, nothing else), and "Write a slogan for the kart", which depends on the first and must contain the exact name the first one chose. Do not name the kart yourself;',
+            '- propose one team change: the rule "Keep texts short" for everyone;',
+            '- report the last step and complete task 1. Do not wait for Builder.',
+          ].join('\n'),
+        ),
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    );
+    const said = await new Response(lead.stdout).text();
+    assert.equal(await lead.exited, 0, said);
+    const planned = await p.board.list(CHANNEL);
+    assert.equal(planned[0]!.state, 'completed', said);
+    const [first, second] = planned.filter((t) => t.to === 'Builder');
+    assert.ok(first && second, `the lead posted no two subtasks: ${said}`);
+    assert.deepEqual([first.parent, second.parent, second.dependsOn, first.tier], [1, 1, [first.id], 'light']);
+    assert.deepEqual(second.held, [first.id]);
+    const proposed = planned.find((t) => t.to === 'user');
+    assert.ok(proposed, `no proposal for the user: ${said}`);
+    const trail = await cli(p.home, ['team', 'audit', 'demo', '--json']);
+    assert.match(trail, /src\/garage/, 'the path claim is not in the audit trail');
+
+    await watch(p, async () => (await p.board.get(CHANNEL, second.id)).state === 'completed', 100);
+    const kart = (await read(p, `task-${first.id}-result.md`)).replace(/[*_"`.]/g, '').trim();
+    const slogan = await read(p, `task-${second.id}-result.md`);
+    assert.ok(slogan.toLowerCase().includes(kart.toLowerCase()), `the slogan does not name "${kart}": ${slogan}`);
+    assert.match(await cli(p.home, ['team', 'standup', 'demo']), /slogan/i);
+    return `planned, proposed a change; the held task ran second and used its result (${kart})`;
+  },
+  async 'team-review'() {
+    const line = 'Checked for Monday';
+    const p = await team(
+      'team-review',
+      {
+        Builder: {},
+        QA: { rules: [`Reject a text whose last line is not exactly "${line}", and say that this line is missing.`] },
+      },
+      { review: { light: 'QA', standard: 'QA' }, escalation: { retryUp: 1, maxAttempts: 3 } },
+    );
+    const what = 'Write one sentence that invites players to a kart race';
+    await cli(p.home, ['task', 'post', CHANNEL, what, '--to', 'Builder', '--tier', 'light']);
+    await watch(p, async () => ['completed', 'input-required'].includes((await p.board.get(CHANNEL, 1)).state), 150);
+    const task = await p.board.get(CHANNEL, 1);
+    const notes = task.history.map((e) => `${e.state}: ${e.note ?? ''}`).join('\n');
+    assert.equal(task.state, 'completed', notes);
+    assert.match(notes, /Rejected by QA/);
+    assert.deepEqual([task.attempts, task.tier], [2, 'standard'], notes);
+    assert.ok((await read(p, 'task-1-result.md')).includes(line), 'the second attempt ignored the note');
+    return 'rejected with a note, done again a tier higher, approved';
+  },
+  async 'team-limits'() {
+    const p = await team(
+      'team-limits',
+      { Lead: { role: 'coordinator', run: false }, Builder: { budget: { daily: { tokens: 1 } } }, Slow: {} },
+      { lead: 'Lead', escalation: { retryUp: 0, maxAttempts: 1 } },
+      { small: { vendor: 'claude', id: 'claude-no-such-model-9', fallback: 'medium' } },
+    );
+    const say = ['--tier', 'light', '--text', 'Print the word and nothing else.'];
+    for (const word of ['apple', 'pear']) {
+      await cli(p.home, ['task', 'post', CHANNEL, `Say ${word}`, '--to', 'Builder', ...say]);
+    }
+    const printed = await cli(p.home, ['runner', '--apply', '--timeout', '3']);
+    const [one, two] = [await p.board.get(CHANNEL, 1), await p.board.get(CHANNEL, 2)];
+    assert.equal(one.state, 'completed', `${await note(p, 1)}\n${printed}`);
+    const routing = await fs.readFile(path.join(p.exchange.channelDir(CHANNEL), 'routing.jsonl'), 'utf8');
+    assert.match(routing, /"fellBackFrom":"small"/, routing);
+    assert.equal(two.state, 'submitted', 'a member over its budget was woken');
+    assert.match(printed, /over budget/);
+    const told = (await p.exchange.read(CHANNEL)).find((m) => m.to === 'Lead');
+    assert.match(told?.text ?? '', /not started/, 'the lead was not told');
+
+    // Three seconds: too short for any answer.
+    await cli(p.home, ['task', 'post', CHANNEL, 'Write a story of 500 words', '--to', 'Slow', '--tier', 'standard']);
+    await cli(p.home, ['runner', '--apply', '--timeout', '0.05']);
+    const slow = await p.board.get(CHANNEL, 3);
+    assert.equal(slow.state, 'input-required', await note(p, 3));
+    return 'fell back to a model that exists, stopped at the budget and at the time limit';
+  },
+};
 
 const checks: Record<string, () => Promise<string>> = {
   async message() {
@@ -224,6 +400,9 @@ const checks: Record<string, () => Promise<string>> = {
     return printed.trim().split('\n').slice(-4).join(' / ');
   },
 };
+
+// The team checks use Claude's model names.
+if (agent === 'claude') Object.assign(checks, teamChecks);
 
 const wanted = values.only ? values.only.split(',') : Object.keys(checks);
 for (const name of wanted)

@@ -31,6 +31,7 @@ import {
   type RegistrationResponse,
   type StoredPasskey,
 } from './webauthn.ts';
+import { readState, replaceFile } from '../state-file.ts';
 
 /** Where `hub serve` records the address people open (mcp/http.ts). */
 export const hubAddressFile = (dataDir: string) => path.join(dataDir, 'mcp-http', 'address.json');
@@ -144,17 +145,13 @@ export class PeopleStore {
   }
 
   private async load(): Promise<State> {
-    try {
-      const value = JSON.parse(await fs.readFile(this.file, 'utf8')) as Partial<State>;
-      return {
-        invites: value.invites ?? [],
-        passkeys: value.passkeys ?? [],
-        sessions: value.sessions ?? [],
-        challenges: value.challenges ?? [],
-      };
-    } catch {
-      return { invites: [], passkeys: [], sessions: [], challenges: [] };
-    }
+    const value = ((await readState(this.file)) ?? {}) as Partial<State>;
+    return {
+      invites: value.invites ?? [],
+      passkeys: value.passkeys ?? [],
+      sessions: value.sessions ?? [],
+      challenges: value.challenges ?? [],
+    };
   }
 
   /** Changes the state under the data folder's lock; expired entries go on every write. */
@@ -169,7 +166,7 @@ export class PeopleStore {
       await fs.mkdir(this.env.dataDir, { recursive: true, mode: 0o700 });
       const temp = `${this.file}.${process.pid}.tmp`;
       await fs.writeFile(temp, `${JSON.stringify(state, null, 1)}\n`, { mode: 0o600 });
-      await fs.rename(temp, this.file);
+      await replaceFile(temp, this.file);
       return result;
     });
   }

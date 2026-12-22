@@ -263,6 +263,7 @@ When the owner of a reviewed task reports it done, it stays in progress, "in rev
 
 - Approval completes the task, which releases any task waiting for it.
 - Rejection sends it back to its owner with the reviewer's note. On a team, the next attempt runs `escalation.retryUp` tiers higher (as far as the owner may go), and after `escalation.maxAttempts` attempts it goes to `input-required` for a coordinator. Outside any team it goes back up to 3 times.
+- The next attempt's prompt holds the notes and the earlier result. A task that builds on others gets their results, and every task its comments. An agent that may change files gets none of this from a remote agent you have not trusted (`identity trust`); its prompt says what was left out.
 - On a team's channel, a run the runner sees fail (the agent's exit code) is retried the same way. A failure an agent reports itself stays final.
 - You, at this computer, can complete a task without its review ("Done without review" in the room, or `task done`).
 
@@ -407,7 +408,7 @@ With a remote hub set, the app's local server sends those screens' requests to t
   "Partner": { "identity": "partner", "kind": "a2a", "agent": "https://agent.example.com", "keyEnv": "PARTNER_A2A_TOKEN" }
   ```
 
-  `agent` is its agent card's address, or the base address it serves `/.well-known/agent-card.json` under; https only, except on this computer. `keyEnv` names the environment variable on the hub that holds its bearer token, if it needs one; the hub reads it at run time and never stores or shows it. Add the identity too (`identity add partner --channels <channel>`), and give it a key if the agent should also call the hub itself.
+  `agent` is its agent card's address, or the base address it serves `/.well-known/agent-card.json` under; https only, except on this computer. The card must point to the address it was read from (`localhost` and `127.0.0.1` count as the same); any other is refused. `keyEnv` names the environment variable on the hub that holds its bearer token, if it needs one; the hub reads it at run time and never stores or shows it. Add the identity too (`identity add partner --channels <channel>`), and give it a key if the agent should also call the hub itself.
 
 - **Run it:** `agent-handoff a2a` previews what would go out (each token only as set or missing); `--apply` sends it and follows what was sent, `--apply --watch` keeps going. On the hub, `hub serve --workers` does both every round. In the app, **Team setup → Outside agents (A2A)** shows the members, their tokens, what waits and what is out, with **Send and check now**.
 - **Tasks.** A2A agents only answer, so the hub is their client. Each task waiting for an A2A member, or offered to its skills, is claimed for it and its brief (with the text of the task's small files) is sent with `message/send`. On each round the hub asks for the outside task:

@@ -13,6 +13,7 @@
 import type { Environment } from '../env.ts';
 import { Exchange, type ExchangeFile } from '../exchange/exchange.ts';
 import { TaskBoard, type ExchangeTask } from '../exchange/tasks.ts';
+import { notesForNextAttempt } from '../exchange/work-context.ts';
 import { redact } from '../redact.ts';
 import { audit, currentNotifyOptions } from '../exchange/audit.ts';
 import { notifyOperator } from './notify.ts';
@@ -150,6 +151,15 @@ export function workBriefText(b: Omit<WorkBrief, 'text'>): string {
   }
   if (t.dependsOn?.length)
     out.push('', `It builds on tasks ${t.dependsOn.map((d) => `#${d}`).join(', ')}, which are completed.`);
+  const notes = notesForNextAttempt(t);
+  if (notes.length) {
+    out.push(
+      '',
+      '## Why it came back',
+      'It was tried before. Do what these notes ask, and give the complete result again.',
+    );
+    for (const n of notes) out.push(`- ${n.by}: ${n.text}`);
+  }
   if (t.comments?.length) {
     out.push('', '## Comments on it');
     for (const c of t.comments.slice(-20)) out.push(`- ${c.by} (${c.time.slice(0, 16).replace('T', ' ')}): ${c.text}`);

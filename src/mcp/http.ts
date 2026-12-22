@@ -68,6 +68,8 @@ export interface HttpServerOptions {
   /** Requests per minute per client on /mcp (default 240). */
   rateLimit?: number;
   cwd?: string;
+  /** How often an operator's open event stream checks that its key is still there (default 5 s). */
+  operatorCheckMs?: number;
   /** Source of /events; one shared per data folder by default. */
   watcher?: ExchangeWatcher;
   now?: () => number;
@@ -405,6 +407,21 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
               });
             }
             if (!isTeamRoute(route)) return plain(404, 'Not found.');
+            if (route === 'events' && request.method === 'GET') {
+              // A stream outlives the check above: end it once the key is revoked.
+              const revoked = new AbortController();
+              const timer = setInterval(() => {
+                void operatorKeys.has(key.id).then(
+                  (there) => there || revoked.abort(),
+                  () => revoked.abort(),
+                );
+              }, options.operatorCheckMs ?? 5000);
+              (timer as { unref?: () => void }).unref?.();
+              return eventStreamResponse(watcher, {
+                signal: AbortSignal.any([request.signal, revoked.signal]),
+                onClose: () => clearInterval(timer),
+              });
+            }
             if (request.method !== 'GET') {
               await audit(options.env.dataDir, {
                 actor: `operator key ${key.id} (${key.label})`,

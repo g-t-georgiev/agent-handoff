@@ -29,6 +29,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Environment } from '../env.ts';
 import { checkAgentName, checkChannel, ExchangeError } from './exchange.ts';
+import { readState, replaceFile } from '../state-file.ts';
 
 /** Every channel. */
 export const ALL_CHANNELS = '*';
@@ -141,22 +142,18 @@ export class Identities {
   }
 
   private async load(): Promise<State> {
-    try {
-      const parsed = JSON.parse(await fs.readFile(this.file, 'utf8')) as Partial<State>;
-      return {
-        identities: Array.isArray(parsed.identities) ? parsed.identities : [],
-        unbound: parsed.unbound === 'none' ? 'none' : 'all',
-      };
-    } catch {
-      return { identities: [], unbound: 'all' };
-    }
+    const parsed = ((await readState(this.file)) ?? {}) as Partial<State>;
+    return {
+      identities: Array.isArray(parsed.identities) ? parsed.identities : [],
+      unbound: parsed.unbound === 'none' ? 'none' : 'all',
+    };
   }
 
   private async save(state: State): Promise<void> {
     await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
     const temp = `${this.file}.${process.pid}.tmp`;
     await fs.writeFile(temp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-    await fs.rename(temp, this.file);
+    await replaceFile(temp, this.file);
     await fs.chmod(this.file, 0o600).catch(() => {});
   }
 

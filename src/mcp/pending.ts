@@ -20,6 +20,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { locked } from '../core/exchange/exchange.ts';
+import { readState, replaceFile } from '../core/state-file.ts';
 
 /** How long a request waits for a decision. */
 export const APPROVAL_TTL_MS = 10 * 60 * 1000;
@@ -120,19 +121,15 @@ export class PendingSignIns {
   ) {}
 
   private async read(): Promise<PendingRecord[]> {
-    try {
-      const parsed = JSON.parse(await fs.readFile(this.file, 'utf8')) as { pending?: PendingRecord[] };
-      const now = this.now();
-      return (parsed.pending ?? []).filter((p) => p.expires_at > now);
-    } catch {
-      return [];
-    }
+    const parsed = ((await readState(this.file)) ?? {}) as { pending?: PendingRecord[] };
+    const now = this.now();
+    return (parsed.pending ?? []).filter((p) => p.expires_at > now);
   }
 
   private async write(pending: PendingRecord[]): Promise<void> {
     const temp = `${this.file}.${process.pid}.tmp`;
     await fs.writeFile(temp, JSON.stringify({ pending }, null, 2), { mode: 0o600 });
-    await fs.rename(temp, this.file);
+    await replaceFile(temp, this.file);
     await fs.chmod(this.file, 0o600).catch(() => {});
   }
 

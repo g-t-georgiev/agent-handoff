@@ -94,6 +94,7 @@ import { identityCommand, mcpClientsCommand } from './commands/identities.ts';
 import { runnerCommand } from './commands/runner.ts';
 import { roomCommand } from './commands/room.ts';
 import { tunnelChoices } from './commands/tunnel.ts';
+import { rounds } from './rounds.ts';
 
 const VERSION = '0.3.0';
 const DEFAULT_PORT = 4317;
@@ -331,7 +332,7 @@ Commands:
   identity remove <name> Remove an identity
   runner                 Wake CLI agents for messages and tasks addressed to them (a preview unless --apply)
       --apply              Start the agents (they use your own plans)
-      --watch              With --apply: keep going, checking every --interval seconds (default 30)
+      --watch              With --apply: keep going, checking every --interval seconds (default 30, at least 5)
       --channel <name>     Only this channel
       --max <n>            At most n agents per round (default 5)
       --timeout <minutes>  Stop an agent after this long (default 20)
@@ -341,14 +342,14 @@ Commands:
                          to them; keys from ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY
                          (a preview unless --apply; shows each key only as set or missing)
       --apply              Call the vendors' APIs (billed per token)
-      --watch              With --apply: keep going, checking every --interval seconds (default 30)
+      --watch              With --apply: keep going, checking every --interval seconds (default 30, at least 5)
       --channel <name>     Only this channel
       --max <n>            At most n pieces of work per round (default 5)
   a2a                    Send work to the team's outside agents (members with "kind": "a2a") over A2A,
                          and follow what was sent; tokens from each member's keyEnv
                          (a preview unless --apply; shows each token only as set or missing)
       --apply              Send the work and follow it
-      --watch              With --apply: keep going, every --interval seconds (default 30)
+      --watch              With --apply: keep going, every --interval seconds (default 30, at least 5)
       --channel <name>     Only this channel
       --max <n>            At most n new pieces of work per round (default 5)
   runner hub             The same, with the hub address saved by runner config
@@ -1206,11 +1207,13 @@ async function main(argv: string[]): Promise<number> {
           return 0;
         }
         process.stderr.write(`Watching the exchange every ${interval} s; Ctrl+C stops.\n`);
-        for (;;) {
-          const result = await runOnce();
-          if (result.jobs.length || values.json) print(result, formatRunner);
-          await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-        }
+        return await rounds(
+          async () => {
+            const result = await runOnce();
+            if (result.jobs.length || values.json) print(result, formatRunner);
+          },
+          { intervalMs: interval * 1000, log: (line) => process.stderr.write(`${line}\n`) },
+        );
       }
       case 'brief': {
         const { briefCommand } = await import('./commands/brief.ts');
@@ -1354,12 +1357,14 @@ async function main(argv: string[]): Promise<number> {
           return 0;
         }
         process.stderr.write(`Following A2A members every ${interval} s; Ctrl+C stops.\n`);
-        for (;;) {
-          const result = await once();
-          if (result.jobs.length || result.followed.some((f) => f.outcome) || values.json)
-            print(result, formatA2AMembers);
-          await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-        }
+        return await rounds(
+          async () => {
+            const result = await once();
+            if (result.jobs.length || result.followed.some((f) => f.outcome) || values.json)
+              print(result, formatA2AMembers);
+          },
+          { intervalMs: interval * 1000, log: (line) => process.stderr.write(`${line}\n`) },
+        );
       }
       case 'worker':
       case 'workers': {
@@ -1382,11 +1387,13 @@ async function main(argv: string[]): Promise<number> {
           return 0;
         }
         process.stderr.write(`Running API workers every ${interval} s; Ctrl+C stops.\n`);
-        for (;;) {
-          const result = await once();
-          if (result.jobs.length || values.json) print(result, formatApiWorker);
-          await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-        }
+        return await rounds(
+          async () => {
+            const result = await once();
+            if (result.jobs.length || values.json) print(result, formatApiWorker);
+          },
+          { intervalMs: interval * 1000, log: (line) => process.stderr.write(`${line}\n`) },
+        );
       }
       case 'serve': {
         const port = values.port ? Number(values.port) : DEFAULT_PORT;

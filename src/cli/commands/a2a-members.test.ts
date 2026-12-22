@@ -9,6 +9,7 @@ import { TaskBoard } from '../../core/exchange/tasks.ts';
 import { checkTeam, parseTeam } from '../../core/team/check.ts';
 import { TeamStore } from '../../core/team/store.ts';
 import { a2aMembersCommand } from './a2a-members.ts';
+import { resolveAgent } from '../../core/team/a2a-client.ts';
 
 let home: string;
 let env: Environment;
@@ -230,6 +231,27 @@ describe('outside agents over A2A', () => {
     expect(round.skipped[0]!.why).toContain("only calls the card's own origin");
     expect(agent.calls).toEqual([]);
     expect((await board().get('kart', 1)).state).toBe('submitted');
+  });
+});
+
+describe('resolveAgent on this computer', () => {
+  const resolve = (agent: string, url: string) =>
+    resolveAgent(agent, (async () => Response.json({ url, name: 'Local' })) as unknown as typeof fetch);
+
+  it('takes another name of this computer, but keeps calling the one the card was read from', async () => {
+    expect((await resolve('http://localhost:4402', 'http://127.0.0.1:4402/a2a')).endpoint).toBe(
+      'http://localhost:4402/a2a',
+    );
+    expect((await resolve('http://127.0.0.1:4402', 'http://[::1]:4402/a2a')).endpoint).toBe(
+      'http://127.0.0.1:4402/a2a',
+    );
+  });
+
+  it('refuses another port or scheme here, and any other host', async () => {
+    for (const url of ['http://127.0.0.1:4403/a2a', 'https://127.0.0.1:4402/a2a', 'http://192.168.1.5:4402/a2a']) {
+      await expect(resolve('http://localhost:4402', url)).rejects.toThrow(/only calls the card's own origin/);
+    }
+    await expect(resolve('https://agent.example.com', 'https://127.0.0.1/a2a')).rejects.toThrow(/own origin/);
   });
 });
 

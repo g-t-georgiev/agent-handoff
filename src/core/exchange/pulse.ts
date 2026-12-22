@@ -15,6 +15,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { redact } from '../redact.ts';
 import type { Exchange } from './exchange.ts';
+import { readState, replaceFile } from '../state-file.ts';
 
 /** How often a runner beats while an agent runs. */
 export const HEARTBEAT_MS = 30_000;
@@ -77,7 +78,7 @@ export class PulseStore {
   /** What is running in a channel; empty when nothing ever ran. */
   async read(channel: string): Promise<Pulse> {
     try {
-      const value = JSON.parse(await fs.readFile(this.file(channel), 'utf8')) as Partial<Pulse>;
+      const value = ((await readState(this.file(channel))) ?? {}) as Partial<Pulse>;
       return { runs: value.runs ?? {}, seen: value.seen ?? {} };
     } catch {
       return { runs: {}, seen: {} };
@@ -99,7 +100,7 @@ export class PulseStore {
       const file = path.join(dir, 'pulse.json');
       const temp = `${file}.${process.pid}.tmp`;
       await fs.writeFile(temp, `${JSON.stringify(pulse)}\n`, { mode: 0o600 });
-      await fs.rename(temp, file);
+      await replaceFile(temp, file);
     });
   }
 

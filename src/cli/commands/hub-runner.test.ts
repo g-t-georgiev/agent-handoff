@@ -294,6 +294,16 @@ describe('runner for a remote hub', () => {
     expect((await board.get('game', 1)).state).toBe('completed');
   });
 
+  it('sends why a task came back with the claim', async () => {
+    await runnerConfigCommand(workerEnv, { hub: HUB, run: 'codex', cwd: repo });
+    await board.post('game', { name: 'user', admin: true }, { title: 'Name the car', to: 'Codex', reviewer: 'Dana' });
+    await hubRunnerCommand(workerEnv, { key, apply: true }, fakeRun('Red Fox'), connect);
+    await board.review('game', { name: 'Dana' }, 2, { approve: false, note: 'Add a number.' });
+    await hubRunnerCommand(workerEnv, { key, apply: true }, fakeRun('Red Fox 7'), connect);
+    expect(calls[1]!.input).toContain('Add a number.');
+    expect(calls[1]!.input).toContain('=== task-1-result.md, version 1 ===\nRed Fox');
+  });
+
   it("records the worker's usage, and refuses a claim over budget", async () => {
     await new TeamStore(hubEnv).apply(
       parseTeam({
