@@ -30,6 +30,7 @@ import { budgetChecker, recordUsage, usageEntry } from '../../core/team/usage.ts
 import { runWorker } from '../../core/workers/loop.ts';
 import { API_KEY_ENV, callModel, keyStatus } from '../../core/workers/vendors.ts';
 import { UsageError } from './errors.ts';
+import { askCoordinators } from '../../core/team/decisions.ts';
 import { toolSpecs, WorkSession } from './work-session.ts';
 import { startHeartbeat } from './run-activity.ts';
 import { budgetRefusal, runnerPrompt, type RunnerSkip } from './runner.ts';
@@ -153,6 +154,7 @@ export async function apiWorkerCommand(
   const jobs: Job[] = [];
   const skipped: RunnerSkip[] = [];
   const seen = new Set<string>();
+  if (input.apply) await askCoordinators(env, exchange, teams).catch(() => {});
   for (const api of members) {
     const identity = identities.find((i) => same(i.name, api.identity));
     if (!identity || seen.has(identity.name.toLowerCase())) continue;

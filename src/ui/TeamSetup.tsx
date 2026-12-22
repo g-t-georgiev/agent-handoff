@@ -908,8 +908,8 @@ function RunEditor({ run, onSave }: { run: IdentityView['run']; onSave: (input: 
 }
 
 const TRUST_HELP: Record<IdentityView['trust'], string> = {
-  remote: 'remote: its live-link work runs read-only, and only for agents that take remote work',
-  peer: 'peer: its live-link work wakes agents like yours, with file edits where they may edit',
+  remote: 'remote: its work runs read-only, and over the live link only for agents that take remote work',
+  peer: 'peer: its work wakes agents like yours, with file edits where they may edit (for a team, its coordinator)',
   owner: 'owner: your own tools; for now the same as peer',
 };
 
@@ -944,8 +944,8 @@ function TrustControl(props: {
           danger={raising}
           explain={
             level === 'remote'
-              ? 'Its live-link work runs read-only again, at once.'
-              : `Work ${i.name} posts over the live link then wakes agents on computers that run them, with file edits where they may edit.${
+              ? 'Its work runs read-only again, at once.'
+              : `Work ${i.name} posts then wakes agents, here and on computers that run them, with file edits where they may edit.${
                   i.clients.length ? ' Whoever is signed in to its connector account directs that work.' : ''
                 }`
           }
@@ -1162,6 +1162,7 @@ export function TeamSetup({ onChanged }: { onChanged?: () => void }) {
                 <li key={`${j.identity}:${j.channel}:${j.kind}:${j.id}`}>
                   Wake <strong>{j.identity}</strong> ({j.agent}, {j.write ? 'may edit' : 'read-only'}) for {j.kind} #
                   {j.id} in {j.channel}: <span className="meta">{j.summary.slice(0, 120)}</span>
+                  {j.readOnly ? <div className="meta">Read-only: {j.readOnly}</div> : null}
                 </li>
               ))}
             </ul>

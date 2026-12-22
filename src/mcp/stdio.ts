@@ -1,5 +1,5 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { AGENT_ENV, Identities } from '../core/exchange/identities.ts';
+import { AGENT_ENV, Identities, UNTRUSTED_ENV } from '../core/exchange/identities.ts';
 import type { Environment } from '../core/index.ts';
 import { createHandoffMcpServer } from './server.ts';
 
@@ -9,7 +9,12 @@ export async function serveStdio(env: Environment, version: string, agent = proc
   if (agent) {
     // An unknown name gets no channels rather than every channel.
     const caller = await new Identities(env).byName(agent).catch(() => ({ name: `${agent} (unknown)`, channels: [] }));
-    options = { from: caller.name, channels: caller.channels };
+    options = {
+      from: caller.name,
+      channels: caller.channels,
+      // Woken for a stranger's request: what it posts must not count as this computer's own work.
+      ...(process.env[UNTRUSTED_ENV] ? { mode: 'remote' } : {}),
+    };
   }
   const server = createHandoffMcpServer(env, version, process.cwd(), options);
   const transport = new StdioServerTransport();

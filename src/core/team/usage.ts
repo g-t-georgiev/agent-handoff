@@ -319,6 +319,7 @@ export async function noticeOnce(
   to: string,
   text: string,
   now = new Date(),
+  task?: number,
 ): Promise<boolean> {
   const day = now.toISOString().slice(0, 10);
   const dir = await exchange.ensureChannel(channel);
@@ -336,6 +337,6 @@ export async function noticeOnce(
     await fs.writeFile(notices, `${JSON.stringify(seen)}\n`, { mode: 0o600 });
     return true;
   });
-  if (fresh) await exchange.post(channel, BOARD_ACTOR, text, { to });
+  if (fresh) await exchange.post(channel, BOARD_ACTOR, text, { to, ...(task !== undefined ? { task } : {}) });
   return fresh;
 }

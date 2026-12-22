@@ -340,7 +340,6 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 **Known rough edges**
 
-- Work a local agent posts always runs read-only, whatever its trust (`trustOfWork` in `src/core/exchange/work.ts`). So a coordinator on this computer cannot have files changed; one that signs in with a key and is trusted as `peer` can.
 - Review tasks have no tier, so reviewers run on the CLI's default model. In the live run two Opus reviews of one sentence were about three quarters of the cost.
 - A task whose runner was killed stays "working" (shown as stuck) until someone moves it back with `task update <channel> <id> --state submitted`.
 - An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. That `localhost` and `127.0.0.1` counted as different is fixed on branch `fix/ui-cache-and-loopback-agents`.

@@ -6,7 +6,8 @@
 // runner on "another computer", over HTTP on this one) and fill (`handover fill`).
 // Also tools (agent-handoff's own tools, in a run that may write and in one for a hub).
 // With Claude also: team-plan (a coordinator in a session of its own plans a goal, the runner
-// works it off), team-lead (the same with a coordinator the runner wakes), team-review (a rejected result comes back better, a tier higher) and
+// works it off), team-lead (the same with a coordinator the runner wakes), team-trust (a trusted
+// coordinator has files changed and answers a question), team-review (a rejected result comes back better, a tier higher) and
 // team-limits (a model fallback, a budget, a time limit).
 // Every check gets its own temporary home; the real one is never used by agent-handoff.
 
@@ -295,6 +296,24 @@ const teamChecks: Record<string, () => Promise<string>> = {
     const said = await read(p, `task-${last.id}-result.md`);
     assert.ok(said.toLowerCase().includes(kart.toLowerCase()), `the announcement does not name "${kart}": ${said}`);
     return `the woken lead planned, was woken again with the results, and announced ${kart}`;
+  },
+  async 'team-trust'() {
+    const p = await team(
+      'team-trust',
+      { Lead: { role: 'coordinator', rules: ['The team colour is teal.'] }, Builder: { write: true } },
+      { lead: 'Lead' },
+    );
+    await cli(p.home, ['identity', 'run', 'Builder', '--run', agent, '--cwd', p.repo, '--write']);
+    await cli(p.home, ['identity', 'trust', 'Lead', 'peer']);
+    const goal =
+      'Post exactly one task for Builder on tier light, with exactly this title and no more: "Write the name of the team colour into COLOR.txt. You do not know it and must not guess: ask for it with update_task first". Do not tell Builder the colour in it. If asked for it later, answer.';
+    await cli(p.home, ['task', 'post', CHANNEL, 'Get the colour written down', '--to', 'Lead', '--text', goal]);
+    const second = async () => (await p.board.list(CHANNEL)).find((t) => t.to === 'Builder');
+    await watch(p, async () => (await second())?.state === 'completed', 170);
+    const states = (await second())!.history.map((e) => e.state);
+    assert.ok(states.includes('input-required'), `Builder did not ask: ${states.join(', ')}`);
+    assert.match(await fs.readFile(path.join(p.repo, 'COLOR.txt'), 'utf8'), /teal/i);
+    return 'the trusted lead had a file written, and was woken to answer a question';
   },
   async 'team-review'() {
     const line = 'Checked for Monday';

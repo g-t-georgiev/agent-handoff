@@ -43,6 +43,7 @@ import { offeredTo, retryFor, teamIn } from '../core/team/tasks.ts';
 import { budgetChecker, recordUsage, usageEntry, type RunUsage } from '../core/team/usage.ts';
 import type { HubPolicy } from '../core/team/schema.ts';
 import { budgetRefusal } from '../cli/commands/runner.ts';
+import { askCoordinators } from '../core/team/decisions.ts';
 import { WorkSession } from '../cli/commands/work-session.ts';
 import { logRouting, routeWork, type RouteDecision } from '../core/team/route.ts';
 
@@ -98,6 +99,7 @@ export function registerWorkTools(
     const trust = await identities.trustByName();
     // An invalid hub policy refuses tiered work rather than guessing a model.
     const teams = await loadTeams(env).catch((error: Error) => error);
+    if (!(teams instanceof Error)) await askCoordinators(env, exchange, teams.teams).catch(() => {});
     const items = await workFor(
       exchange,
       { name: me, channels: caller.channels },

@@ -20,12 +20,12 @@ import { z } from 'zod';
 import { claimPaths, releasePaths } from '../../core/team/areas.ts';
 import { loadTeams, memberOf, rosterFor, type LoadedTeam } from '../../core/team/brief.ts';
 import { proposeTeamChange } from '../../core/team/propose.ts';
-import { prepareTask, teamIn } from '../../core/team/tasks.ts';
+import { answerable, prepareTask, teamIn } from '../../core/team/tasks.ts';
 import { Exchange, ExchangeError, isTextFile } from '../../core/exchange/exchange.ts';
 import { Identities } from '../../core/exchange/identities.ts';
 import { PulseStore } from '../../core/exchange/pulse.ts';
 import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
-import { allMessages, trustOfWork } from '../../core/exchange/work.ts';
+import { allMessages, passesOnStrangers, trustOfMessage, trustOfWork } from '../../core/exchange/work.ts';
 import { vouching, type Vouch } from '../../core/exchange/work-context.ts';
 import { redact, type Environment } from '../../core/index.ts';
 import type { ToolSpec } from '../../core/workers/vendors.ts';
@@ -234,20 +234,26 @@ export class WorkSession {
     const loaded = await loadTeams(this.env).catch(() => undefined);
     let from: { from: string; remote: boolean; verified: boolean };
     let task: ExchangeTask | undefined;
+    let trusted: boolean;
+    let stranger = false;
+    const trust = await new Identities(this.env).trustByName();
     if (kind === 'task') {
       task = await this.board.get(channel, id);
       if (!same(task.owner, identity) || (task.state !== 'working' && task.state !== 'input-required')) {
         throw new ExchangeError(`${identity} is not working on task ${id} any more.`);
       }
       from = { from: task.from, remote: Boolean(task.remote), verified: Boolean(task.verified) };
+      trusted = trustOfWork(from, trust) !== undefined;
     } else {
-      const message = (await this.exchange.read(channel, id - 1, 1))[0];
-      if (message?.id !== id || !same(message.to, identity)) {
+      const messages = new Map((await allMessages(this.exchange, channel)).map((m) => [m.id, m]));
+      const message = messages.get(id);
+      if (!message || !same(message.to, identity)) {
         throw new ExchangeError(`Message ${id} is not addressed to ${identity}.`);
       }
       from = { from: message.from, remote: Boolean(message.remote), verified: Boolean(message.verified) };
+      trusted = trustOfMessage(message, messages, await this.board.list(channel), trust) !== undefined;
+      stranger = passesOnStrangers(message, messages, trust);
     }
-    const trusted = trustOfWork(from, await new Identities(this.env).trustByName()) !== undefined;
     const team = teamIn(loaded?.teams ?? [], channel, task?.project);
     const member = team && memberOf(team.effective, identity);
     const coordinator = member !== undefined && team!.effective.members[member]!.role === 'coordinator';
@@ -258,7 +264,7 @@ export class WorkSession {
       guarded: write || tools.includes('post_task'),
       trusted,
       vouch,
-      vouched: vouch.item(from),
+      vouched: vouch.item(from) && !stranger,
       ...(task ? { task } : {}),
       ...(team ? { team } : {}),
     };
@@ -384,8 +390,7 @@ export class WorkSession {
           ...((args.to ?? task.owner ?? task.to) ? { to: (args.to ?? task.owner ?? task.to) as string } : {}),
           ...((args.tier ?? task.tier) ? { tier: (args.tier ?? task.tier) as string } : {}),
         });
-        const max = state.team!.effective.escalation?.maxAttempts ?? 3;
-        if ((task.attempts ?? 1) >= 2 * max) {
+        if (!answerable(state.team!, task)) {
           throw new ExchangeError(
             `Task ${task.id} was tried ${task.attempts} times: the operator decides what happens now.`,
           );

@@ -326,9 +326,10 @@ Commands:
       --write              May edit files in the folder, for work you post yourself
       --from-remote        Also wake it for remote agents' work (read-only unless they are trusted)
   identity trust <name> <remote|peer|owner>
-                         How far its work over the live link is trusted (default remote). As peer
-                         or owner, work it posts wakes agents like yours, with write access where
-                         they have --write. A bound connector needs --confirm to go above remote
+                         How far work it posts is trusted (default remote: it runs read-only). As
+                         peer or owner, its work wakes agents like yours, with write access where
+                         they have --write; for a team's coordinator. Over the live link it must
+                         prove who it is. A bound connector needs --confirm to go above remote
   identity remove <name> Remove an identity
   runner                 Wake CLI agents for messages and tasks addressed to them (a preview unless --apply)
       --apply              Start the agents (they use your own plans)
