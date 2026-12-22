@@ -283,6 +283,7 @@ ul {
 code {
   font-family: ui-monospace, monospace;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 800px) {
@@ -1136,8 +1137,13 @@ label.inline {
   align-items: center;
 }
 
+.run-editor select {
+  max-width: 100%;
+}
+
 .run-editor {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 10px;
   padding: 10px;
