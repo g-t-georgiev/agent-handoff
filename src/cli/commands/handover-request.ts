@@ -157,6 +157,20 @@ export interface RunOptions {
   onLine?: (line: string) => void;
 }
 
+/**
+ * Arguments for spawn. Node joins them unquoted when it goes through cmd.exe (npm installs of
+ * codex and gemini are .cmd shims), so any with a space or a special character are quoted here.
+ */
+export function shellArgs(args: readonly string[], shell: boolean): string[] {
+  if (!shell) return [...args];
+  // cmd.exe has no safe way to pass these through a .cmd shim, so they are refused, not guessed at.
+  const unsafe = args.find((a) => /[\r\n]|%[^%]+%/.test(a) || (a.includes('"') && /[&|<>^]/.test(a)));
+  if (unsafe !== undefined) throw new Error('An argument cannot be passed safely through cmd.exe.');
+  return args.map((a) =>
+    /^[\w./:\\=@+-]+$/.test(a) ? a : `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`,
+  );
+}
+
 /** Runs a CLI agent and collects its standard output. */
 export function runCapture(
   command: string,
@@ -167,7 +181,7 @@ export function runCapture(
   options: RunOptions = {},
 ): Promise<{ exitCode: number; stdout: string; stderr?: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const child = spawn(command, shellArgs(args, shell), {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       shell,

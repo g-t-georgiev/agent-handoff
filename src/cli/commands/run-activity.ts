@@ -97,7 +97,7 @@ export function toolActivity(tool: ToolUse): string | undefined {
     case undefined:
       return undefined;
     default:
-      return `using ${tool.name}`;
+      return `using ${tool.name.replace(/^mcp__handoff-work__/, '')}`;
   }
 }
 

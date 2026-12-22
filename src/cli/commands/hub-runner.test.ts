@@ -249,7 +249,11 @@ describe('runner for a remote hub', () => {
     await board.post('game', { name: 'user' }, { title: 'Fix a typo', to: 'Codex', tier: 'light' });
     const result = await hubRunnerCommand(workerEnv, { key, apply: true }, fakeRun(), connect);
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.args.slice(0, 5)).toEqual(['exec', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort="high"']);
+    // The tools for the work come first; the key itself is on no command line.
+    expect(calls[0]!.args.slice(0, 2)).toEqual(['exec', '-c']);
+    expect(calls[0]!.args[2]).toMatch(/^mcp_servers\.handoff-work=.*'work','game','task','1','--hub'.*env_vars=/);
+    expect(calls[0]!.args.join(' ')).not.toContain(key);
+    expect(calls[0]!.args.slice(3, 7)).toEqual(['-m', 'gpt-5.5', '-c', 'model_reasoning_effort="high"']);
     expect(result.skipped[0]!.why).toMatch(/not routed: Worker may not run light tasks/);
     // The worker holds no team configuration: the routing log is on the hub, with the model from hub policy.
     expect(await readRouting(ex, 'game')).toMatchObject([

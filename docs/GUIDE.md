@@ -162,6 +162,20 @@ What it may do:
 - Work from remote agents (claude.ai, ChatGPT, the Gemini app over the live link) is marked as remote. An identity takes it only after `identity run ... --from-remote`, and then always read-only. The exception is work from an identity trusted as `peer` or `owner` that proved who it is: that counts as your own. Trust is checked when the runner runs, not when the work was posted, and a connector that merely uses a trusted name (without proving it) gets no trust. Even read-only, an agent on your computer can read files there and put what it finds in its reply, so switch this on only for channels and agents you trust.
 - For a review, the runner puts the result files in the agent's prompt (text files, up to 100,000 characters each and 300,000 in all), also when it works for a hub on another computer. The agent needs no access to the exchange, and is told to reject what it can't see in full.
 - What an agent prints is redacted before it goes into the exchange.
+- **Its tools.** Every agent the runner wakes gets agent-handoff's tools for that one piece of work, without any setup and without asking anyone. The runner starts them for the run only (`mcp work`), and they stop working when the work ends. What an agent may do is decided on every call, from the board, the trust in whoever asked and the team's configuration:
+
+  | The agent                                                       | Tools                                                                                                               |
+  | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+  | Every agent                                                     | Read messages, tasks and files; `put_file`. On a task also `update_task` (progress, a question) and `comment_task`. |
+  | For work you or a trusted identity posted                       | Also `post_message` in the team chat, and comments on other tasks.                                                  |
+  | One that may change files                                       | Also `claim_paths` and `release_paths`.                                                                             |
+  | A team's coordinator, for work you or a trusted identity posted | Also `post_task`, `answer_task`, `cancel_task`, `get_team`, `get_usage`, `get_standup` and `propose_team_change`.   |
+  - Tasks a coordinator posts start after its own run ends. To put the results together, it posts a task to itself that depends on them and is woken again.
+  - Limits: 20 tasks a run, and tasks for tasks at most 4 deep. A task that needs input can be answered until it was tried twice as often as the team's `maxAttempts`; then you decide.
+  - An agent that may change files or hand out work never sees the text of agents nobody vouched for, in messages, tasks, comments or files. Files from before this version have no recorded author, so such an agent sees them only when a trusted agent attached them to a task.
+  - An agent that asks a question ends its run, and the task waits for you or the coordinator. The answer starts it again.
+  - Claude Code gets the tools on its command line, Codex CLI through configuration overrides and Gemini CLI through a temporary settings file. The last two follow their documentation and are not tested live yet.
+
 - The runner sets `AGENT_HANDOFF_AGENT` for the agent, so its own agent-handoff MCP server posts under its identity and reaches only its channels.
 - A reply to another agent the runner wakes isn't addressed to it, so two agents can't answer each other forever.
 
@@ -175,7 +189,7 @@ Web apps can't be woken from outside: they still act only when you prompt them.
 
 The runner lists the identity's work on the hub (`list_my_work`, `wait_for_work`), claims each piece (`claim_work`; only one taker wins), runs the agent here and posts what it printed (`post_result`): a reply, or the task's result. The same rules as on the hub's own computer apply: write access only with `--write` and only for trusted work (posted by the user at the hub, or by an identity trusted as peer or owner that proved who it is); untrusted remote work runs read-only and only with `--from-remote`. Output is redacted before it leaves the computer and again on the hub. These tools exist only for callers that proved an identity, and only for its own work.
 
-Limits: one key is one identity, so a computer that runs two agents for a hub runs two runners, each with its own key. A message is taken when it is claimed, so if the computer stops mid-run, its reply never comes (a task stays in progress and can be reopened from the board). The agent's own agent-handoff tools on that computer see that computer's exchange, not the hub's.
+Limits: one key is one identity, so a computer that runs two agents for a hub runs two runners, each with its own key. A message is taken when it is claimed, so if the computer stops mid-run, its reply never comes (a task stays in progress and can be reopened from the board). The tools the runner gives the agent work on the hub's exchange. An agent-handoff MCP server you connected yourself on that computer sees that computer's exchange, not the hub's.
 
 **Versioned files.** Putting a file under a name that exists adds a new version; nothing is overwritten. `list_files` and `inbox` show the latest version, `list_file_versions` lists them all, and `get_file` takes a version. An agent changing a file someone else may be changing passes the version it read as `baseVersion`: the put is refused if another version came in meanwhile. A task's result files are pinned to the version they had when the task was completed.
 

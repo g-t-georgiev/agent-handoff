@@ -775,6 +775,25 @@ async function main(argv: string[]): Promise<number> {
           );
           return await new Promise<number>(() => {});
         }
+        if (sub === 'work') {
+          // For agents a runner wakes: their tools for one piece of work.
+          const [, channel, kind, id] = rest;
+          if (!channel || (kind !== 'task' && kind !== 'message') || !/^[1-9]\d*$/.test(id ?? '')) {
+            throw new UsageError(
+              'Runners start this: mcp work <channel> <task|message> <id> --as <identity> | --hub <url>',
+            );
+          }
+          const { serveWork } = await import('../mcp/work-server.ts');
+          await serveWork(env, VERSION, {
+            channel,
+            kind,
+            id: Number(id),
+            write: values.write,
+            ...(values.as ? { identity: values.as } : {}),
+            ...(values.hub ? { hub: values.hub } : {}),
+          });
+          return await new Promise<number>(() => {});
+        }
         if (sub === 'serve') {
           // Standard output carries the protocol, so nothing else may print to it.
           const { serveStdio } = await import('../mcp/stdio.ts');

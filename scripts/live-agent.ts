@@ -4,8 +4,9 @@
 //
 // Checks: message, task, read-only, write, review, hub (work and a review for a
 // runner on "another computer", over HTTP on this one) and fill (`handover fill`).
-// With Claude also: team-plan (a coordinator plans a goal through the MCP tools, the runner
-// works it off), team-review (a rejected result comes back better, a tier higher) and
+// Also tools (agent-handoff's own tools, in a run that may write and in one for a hub).
+// With Claude also: team-plan (a coordinator in a session of its own plans a goal, the runner
+// works it off), team-lead (the same with a coordinator the runner wakes), team-review (a rejected result comes back better, a tier higher) and
 // team-limits (a model fallback, a budget, a time limit).
 // Every check gets its own temporary home; the real one is never used by agent-handoff.
 
@@ -81,7 +82,8 @@ async function place(name: string, run?: string[]): Promise<Place> {
   return { home, repo, exchange, board: new TaskBoard(exchange) };
 }
 const wake = (home: string) => cli(home, ['runner', '--apply', '--timeout', '4']);
-const post = (home: string, title: string) => cli(home, ['task', 'post', CHANNEL, title, '--to', NAME]);
+const post = (home: string, title: string, text?: string) =>
+  cli(home, ['task', 'post', CHANNEL, title, '--to', NAME, ...(text ? ['--text', text] : [])]);
 const note = async (p: Place, id: number) => (await p.board.get(CHANNEL, id)).history.at(-1)?.note ?? '';
 
 /** A task another agent finished, waiting for Tester's review. */
@@ -113,6 +115,42 @@ async function freePort(): Promise<number> {
   const { port } = server.address() as net.AddressInfo;
   await new Promise((done) => server.close(done));
   return port;
+}
+
+/** A hub, and a runner's settings on "another computer"; `serve` runs the hub meanwhile. */
+async function twoComputers(name: string) {
+  const hub = await place(name);
+  const worker = await place(`${name}-worker`);
+  const keyFile = path.join(root, `${name}.key`);
+  await cli(hub.home, ['identity', 'add', NAME, '--channels', CHANNEL, '--key', '--key-file', keyFile]);
+  // Only ever in the runner's environment, never printed.
+  const key = { AGENT_HANDOFF_KEY: (await fs.readFile(keyFile, 'utf8')).trim() };
+  const serve = async (during: (key: Record<string, string>) => Promise<unknown>) => {
+    const port = await freePort();
+    const url = `http://127.0.0.1:${port}`;
+    const server = Bun.spawn([...program, '--home', hub.home, 'hub', 'serve', '--port', String(port)], {
+      stdin: 'ignore',
+      stdout: 'ignore',
+      stderr: 'ignore',
+    });
+    const up = () =>
+      fetch(`${url}/health`).then(
+        (r) => r.ok,
+        () => false,
+      );
+    try {
+      for (let i = 0; !(await up()); i++) {
+        assert.ok(i < 60, 'the hub did not start');
+        await Bun.sleep(250);
+      }
+      await cli(worker.home, ['runner', 'config', '--hub', url, '--run', agent, '--cwd', worker.repo]);
+      await during(key);
+    } finally {
+      server.kill();
+      await server.exited;
+    }
+  };
+  return { hub, worker, serve };
 }
 
 /** A team in channel "test", its members woken by the runner unless `run` is false. */
@@ -237,6 +275,27 @@ const teamChecks: Record<string, () => Promise<string>> = {
     assert.match(await cli(p.home, ['team', 'standup', 'demo']), /slogan/i);
     return `planned, proposed a change; the held task ran second and used its result (${kart})`;
   },
+  async 'team-lead'() {
+    const p = await team('team-lead', { Lead: { role: 'coordinator' }, Builder: {} }, { lead: 'Lead' });
+    const goal = [
+      'Hand out two subtasks to Builder, both on tier light: "Name one kart" (one invented name, nothing else), and "Write a slogan for the kart" (one sentence with the exact name), which depends on the first. Do not name the kart yourself.',
+      'Then post a task to yourself, "Announce the kart", that depends on the slogan: write one announcement with the name and the slogan.',
+      'Report your progress in 2 steps as you go.',
+    ].join('\n');
+    await cli(p.home, ['task', 'post', CHANNEL, 'Announce a new kart', '--to', 'Lead', '--text', goal]);
+    const all = () => p.board.list(CHANNEL);
+    await watch(p, async () => (await all()).filter((t) => t.state === 'completed').length >= 4, 170);
+    const tasks = await all();
+    const [first, second] = tasks.filter((t) => t.to === 'Builder');
+    const last = tasks.find((t) => t.to === 'Lead' && t.id !== 1);
+    assert.ok(first && second && last, 'the lead posted no three tasks');
+    assert.ok((tasks[0]!.progress?.length ?? 0) > 0, 'the lead reported no progress');
+    assert.deepEqual([first.parent, second.dependsOn, last.dependsOn], [1, [first.id], [second.id]]);
+    const kart = (await read(p, `task-${first.id}-result.md`)).replace(/[*_"`.]/g, '').trim();
+    const said = await read(p, `task-${last.id}-result.md`);
+    assert.ok(said.toLowerCase().includes(kart.toLowerCase()), `the announcement does not name "${kart}": ${said}`);
+    return `the woken lead planned, was woken again with the results, and announced ${kart}`;
+  },
   async 'team-review'() {
     const line = 'Checked for Monday';
     const p = await team(
@@ -334,40 +393,41 @@ const checks: Record<string, () => Promise<string>> = {
     return assertApproved(p);
   },
   async hub() {
-    const hub = await place('hub');
-    const worker = await place('hub-worker');
-    const keyFile = path.join(root, 'hub.key');
-    await cli(hub.home, ['identity', 'add', NAME, '--channels', CHANNEL, '--key', '--key-file', keyFile]);
-    // Only ever in the runner's environment, never printed.
-    const key = (await fs.readFile(keyFile, 'utf8')).trim();
+    const { hub, worker, serve } = await twoComputers('hub');
     await finishedTask(hub);
-    const port = await freePort();
-    const url = `http://127.0.0.1:${port}`;
-    const server = Bun.spawn([...program, '--home', hub.home, 'hub', 'serve', '--port', String(port)], {
-      stdin: 'ignore',
-      stdout: 'ignore',
-      stderr: 'ignore',
+    await serve(async (key) => {
+      await cli(worker.home, ['runner', 'hub', '--apply', '--timeout', '4'], key);
     });
-    try {
-      for (let i = 0; ; i++) {
-        if (
-          await fetch(`${url}/health`).then(
-            (r) => r.ok,
-            () => false,
-          )
-        )
-          break;
-        assert.ok(i < 60, 'the hub did not start');
-        await Bun.sleep(250);
-      }
-      await cli(worker.home, ['runner', 'config', '--hub', url, '--run', agent, '--cwd', worker.repo]);
-      await cli(worker.home, ['runner', 'hub', '--apply', '--timeout', '4'], { AGENT_HANDOFF_KEY: key });
-    } finally {
-      server.kill();
-      await server.exited;
-    }
     assert.deepEqual(await fs.readdir(worker.repo), ['README.md']);
     return assertApproved(hub);
+  },
+  async tools() {
+    const ask = (more: string) =>
+      `Use your handoff-work tools: report a plan of 2 steps with update_task, ${more} save a file proof.md with the text ${MARKER} with put_file, then report step 2. Answer with one word`;
+    const local = async () => {
+      const p = await place('tools-write', ['--write']);
+      await post(p.home, 'Test your tools', ask('claim the path src/kart.ts, write "kart" into src/kart.ts,'));
+      await wake(p.home);
+      assert.match(await fs.readFile(path.join(p.repo, 'src', 'kart.ts'), 'utf8'), /kart/);
+      return p;
+    };
+    const remote = async () => {
+      const { hub, worker, serve } = await twoComputers('tools-hub');
+      await post(hub.home, 'Test your tools', ask(''));
+      await serve((key) => cli(worker.home, ['runner', 'hub', '--apply', '--timeout', '4'], key));
+      return hub;
+    };
+    for (const p of await Promise.all([local(), remote()])) {
+      const task = await p.board.get(CHANNEL, 1);
+      assert.equal(task.state, 'completed', await note(p, 1));
+      assert.ok((task.progress?.length ?? 0) >= 2, `progress: ${JSON.stringify(task.progress)}`);
+      assert.ok(
+        task.files.some((f) => f.name === 'proof.md'),
+        'the file is not attached to the result',
+      );
+      assert.ok((await read(p, 'proof.md')).includes(MARKER));
+    }
+    return 'progress, a path claim and files, in a run that writes and in a read-only one for a hub';
   },
   async fill() {
     const p = await place('fill');

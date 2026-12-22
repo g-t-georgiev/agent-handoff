@@ -34,6 +34,29 @@ export function notesForNextAttempt(task: Pick<ExchangeTask, 'history'>): Array<
   return task.history.slice(last + 1).flatMap((e) => (e.note ? [{ by: e.by, text: e.note }] : []));
 }
 
+/** Whose words may direct an agent that changes files or gives others work. */
+export interface Vouch {
+  /** The user, an agent this computer runs, or an identity trusted as peer or owner. */
+  agent(name: string): boolean;
+  /** A message, task or file: written on this computer, or by a proven, trusted identity. */
+  item(item: { from: string; remote?: boolean; verified?: boolean }): boolean;
+  comment(comment: { by: string; remote?: boolean }): boolean;
+}
+
+export async function vouching(env: Environment): Promise<Vouch> {
+  const ids = new Identities(env);
+  const trust = await ids.trustByName();
+  const here = new Set((await ids.runnable()).map((i) => i.name.toLowerCase()));
+  const directs = (name: string) => directsWork(trust.get(name.toLowerCase()));
+  return {
+    agent: (name) => same(name, USER_NAME) || here.has(name.toLowerCase()) || directs(name),
+    item: (i) => !i.remote || (Boolean(i.verified) && directs(i.from)),
+    comment: (c) => !c.remote || directs(c.by),
+  };
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /** The context of a task as it is before it is claimed; undefined when there is none. */
 export async function taskContext(
   env: Environment,
@@ -46,14 +69,7 @@ export async function taskContext(
     const review = await filesToReview(exchange, channel, task);
     return review ? { review } : undefined;
   }
-  const ids = new Identities(env);
-  const trust = await ids.trustByName();
-  const here = new Set((await ids.runnable()).map((i) => i.name.toLowerCase()));
-  // The user, agents this computer runs, and identities trusted as peer or owner.
-  const trusted = (name: string) => {
-    const who = name.toLowerCase();
-    return who === USER_NAME.toLowerCase() || here.has(who) || directsWork(trust.get(who));
-  };
+  const vouch = await vouching(env);
   const room = { left: REVIEW_LIMITS.totalChars };
   const out: TaskContext = {};
 
@@ -74,7 +90,8 @@ export async function taskContext(
       by,
       ...(note ? { note } : {}),
       files,
-      ...(trusted(by) ? {} : { untrusted: true as const }),
+      // What a trusted agent made of an untrusted request may carry that request over.
+      ...(vouch.agent(by) && vouch.item(before) ? {} : { untrusted: true as const }),
     });
   }
 
@@ -83,7 +100,7 @@ export async function taskContext(
     out.comments = comments.map((c) => ({
       by: c.by,
       text: c.text,
-      ...(c.remote && !directsWork(trust.get(c.by.toLowerCase())) ? { untrusted: true as const } : {}),
+      ...(vouch.comment(c) ? {} : { untrusted: true as const }),
     }));
   }
   return Object.keys(out).length ? out : undefined;

@@ -29,6 +29,8 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
   - An A2A endpoint on the hub (`/.well-known/agent-card.json`, `POST /a2a` with `message/send`, `tasks/get` and `tasks/cancel`), `hub backup` under the exchange locks, operator keys (`hub operator-key`) and a remote hub for the app (`hub remote`, **Team setup → Hub**).
   - Outside agents as team members (`"kind": "a2a"` with `agent` and `keyEnv`): `agent-handoff a2a [--apply] [--watch]` and `hub serve --workers` send them their tasks and chat messages over A2A and follow each task (progress, questions answered from the card, results into review); **Team setup → Outside agents (A2A)** and **Outside agent (A2A)** in New team.
 
+- Agents the runner wakes get agent-handoff's own tools for the work they were woken for, on this computer and for a hub: they report progress, ask questions, comment, claim paths and save files. A team's coordinator can also post, answer and cancel tasks, read the roster, usage and standup, and propose team changes, so it can plan and hand out work without a session you start. API workers use the same tools.
+- Files in the exchange record who put each version there.
 - `bun run compile` writes to the folder in `AGENT_HANDOFF_BIN_DIR`, read from the environment or the repo's `.env` (see `.env.example`), and still defaults to `dist/bin`. A copy that agents are running is moved aside to `.old` instead of failing the build on Windows. `/bin/` is ignored by Git.
 
 ### Changed
@@ -43,6 +45,7 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 - Revoking an operator key also ends the live updates of an app that is still connected with it.
 - The app's live updates come back by themselves after a remote hub was down.
 - An agent that gets a task again now sees why it came back (the reviewer's notes, or the answer to its question) and its earlier result. Agents woken for a task also get the results of the tasks it builds on, and its comments. An agent that may change files gets no such text from remote agents you have not trusted.
+- On Windows, arguments with spaces reach Codex and Gemini CLI whole, from the runner and from `handover fill`.
 - On Windows, a state file read at the moment another process replaced it could count as empty, or the replacement could fail. Both are tried again now. A damaged identities, keys or sign-ins file is an error instead of "no rules".
 - Agents the runner wakes for a review could not open the result files. The runner now puts them in the prompt, also when it works for a hub on another computer.
 

@@ -16,7 +16,7 @@
 import { redact } from '../redact.ts';
 import { EXCHANGE_LIMITS, Exchange, type ExchangeMessage } from './exchange.ts';
 import { directsWork, mayUse, USER_NAME, type Trust } from './identities.ts';
-import { TaskBoard, type ExchangeTask, type Retry } from './tasks.ts';
+import { TASK_LIMITS, TaskBoard, type ExchangeTask, type Retry } from './tasks.ts';
 
 const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
 
@@ -189,7 +189,16 @@ export interface WorkOutcome {
  */
 export async function reportWork(
   exchange: Exchange,
-  job: { identity: string; agent: string; channel: string; kind: 'message' | 'task'; id: number; from: string },
+  job: {
+    identity: string;
+    agent: string;
+    channel: string;
+    kind: 'message' | 'task';
+    id: number;
+    from: string;
+    /** The agent ran on another computer: what it says is remote text of a proven identity. */
+    remote?: boolean;
+  },
   exitCode: number,
   printed: string,
   address: boolean,
@@ -201,6 +210,7 @@ export async function reportWork(
   const failed = exitCode !== 0;
   const task = job.kind === 'task' ? await board.get(job.channel, job.id) : undefined;
   if (task?.reviewOf !== undefined && !failed) return reportReview(exchange, job, task, output, retry);
+  const author = { name: job.identity, ...(job.remote ? { remote: true, verified: true } : {}) };
   const name =
     job.kind === 'task'
       ? `task-${job.id}-result.md`
@@ -208,10 +218,22 @@ export async function reportWork(
   // Long answers and task results go into a file; the message or note points at it.
   const needsFile = job.kind === 'task' ? Boolean(output) : output.length > EXCHANGE_LIMITS.messageChars - 500;
   const file = needsFile
-    ? (await exchange.put(job.channel, name, new TextEncoder().encode(`${output}\n`))).name
+    ? (await exchange.put(job.channel, name, new TextEncoder().encode(`${output}\n`), undefined, author)).name
     : undefined;
   const head = output.length > 500 ? `${output.slice(0, 500)}...` : output;
+  if (task && !failed && task.state === 'input-required') {
+    // The agent asked for input while it ran (update_task): its question stands.
+    return { exitCode, posted: 'task waits for an answer', ...(file ? { file } : {}) };
+  }
   if (job.kind === 'task') {
+    // Files the agent put in the channel for this attempt belong to its result.
+    const since = task?.history.findLast((e) => e.state === 'working' && same(e.by, job.identity))?.time;
+    const made = since
+      ? (await exchange.files(job.channel))
+          .filter((f) => same(f.by, job.identity) && f.time >= since && f.name !== file && !isReply(f.name))
+          .map((f) => f.name)
+      : [];
+    const files = [...(file ? [file] : []), ...made].slice(0, TASK_LIMITS.filesPerUpdate);
     const note = failed
       ? `${job.agent} stopped with exit code ${exitCode}. ${head}`.trim()
       : head || 'Done (no output).';
@@ -219,7 +241,7 @@ export async function reportWork(
     const after = await board.update(job.channel, { name: job.identity }, job.id, {
       state: failed ? 'failed' : 'completed',
       note: note.slice(0, 3900),
-      ...(file ? { files: [file] } : {}),
+      ...(files.length ? { files } : {}),
       ...(again ? { retry: again } : {}),
     });
     const posted = failed
@@ -241,10 +263,14 @@ export async function reportWork(
   const posted = await exchange.post(job.channel, job.identity, text, {
     replyTo: job.id,
     ...(address ? { to: job.from } : {}),
+    ...(job.remote ? { remote: true, verified: true } : {}),
   });
   await exchange.ack(job.channel, job.id, job.identity);
   return { exitCode, posted: `message ${posted.id}`, ...(file ? { file } : {}) };
 }
+
+/** Files the runner itself writes for replies and other tasks. */
+const isReply = (name: string) => /^(reply-\d+-|task-\d+-(result|review)\.md$)/.test(name);
 
 /** The line a reviewing agent ends its answer with, when the runner woke it. */
 const VERDICT = /^\s*VERDICT:\s*(APPROVE|REJECT)\b/gim;
@@ -252,7 +278,7 @@ const VERDICT = /^\s*VERDICT:\s*(APPROVE|REJECT)\b/gim;
 /** What a reviewing agent printed: its verdict, given on the task it reviews. */
 async function reportReview(
   exchange: Exchange,
-  job: { identity: string; agent: string; channel: string; id: number },
+  job: { identity: string; agent: string; channel: string; id: number; remote?: boolean },
   review: ExchangeTask,
   output: string,
   retry?: (task: ExchangeTask, after: 'failed' | 'rejected') => Retry | undefined,
@@ -260,7 +286,15 @@ async function reportReview(
   const board = new TaskBoard(exchange);
   const verdict = [...output.matchAll(VERDICT)].at(-1)?.[1]?.toUpperCase();
   const file = output
-    ? (await exchange.put(job.channel, `task-${job.id}-review.md`, new TextEncoder().encode(`${output}\n`))).name
+    ? (
+        await exchange.put(
+          job.channel,
+          `task-${job.id}-review.md`,
+          new TextEncoder().encode(`${output}\n`),
+          undefined,
+          { name: job.identity, ...(job.remote ? { remote: true, verified: true } : {}) },
+        )
+      ).name
     : undefined;
   const reasons = output.replace(VERDICT, '').trim();
   const note =

@@ -153,12 +153,14 @@ describe('API workers', () => {
       'list_files',
       'get_file',
       'put_file',
-      'report_progress',
+      'update_task',
+      'comment_task',
+      'post_message',
     ]);
 
     const task = await board.get('game', 1);
     expect(task.state).toBe('completed');
-    expect(task.files?.map((f) => f.name)).toEqual(['task-1-result.md']);
+    expect(task.files?.map((f) => f.name)).toEqual(['task-1-result.md', 'drift.md']);
     expect((await ex.get('game', 'drift.md')).text).toBe('Drift at 30 degrees.');
     expect(await readUsage(ex, 'game')).toEqual([
       expect.objectContaining({

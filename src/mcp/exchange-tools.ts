@@ -192,7 +192,7 @@ export function registerExchangeTools(
           throw new ExchangeError('base64 is not valid.');
         const data =
           text !== undefined ? new TextEncoder().encode(text) : new Uint8Array(Buffer.from(base64!, 'base64'));
-        return json(await exchange.put(allowed(name), file, data, baseVersion));
+        return json(await exchange.put(allowed(name), file, data, baseVersion, actor()));
       }),
   );
 

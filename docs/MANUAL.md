@@ -201,7 +201,7 @@ People on a team do not use this app. The operator invites them (section 6.7); t
 2. Give each agent an identity: `agent-handoff identity add Codex --channels racing-game`.
 3. Let the runner wake it in a folder: `agent-handoff identity run Codex --run codex --cwd C:\path\to\repo` (add `--write` to let it change files).
 4. Post a task: `agent-handoff task post racing-game "Fix the lap timer" --to Codex` (or **New task** on the board).
-5. Run `agent-handoff runner --apply --watch`. The agent wakes, works on the task and reports; the card moves on the board.
+5. Run `agent-handoff runner --apply --watch`. The agent wakes with agent-handoff's tools for that task, reports its steps, asks if it needs an answer, and posts the result; the card moves on the board.
 
 ### 6.6 Set up a team for a project
 
@@ -209,7 +209,7 @@ People on a team do not use this app. The operator invites them (section 6.7); t
 2. In **Teams**, press **New team** and fill in the project, channels, members (with kind and role), tiers, rules and reviewers. Or draft it with `agent-handoff team init --project racing-game --apply` and edit `.agent-handoff/team.json`.
 3. Check it: `agent-handoff team check .agent-handoff/team.json`. Fix any errors.
 4. Apply it: `agent-handoff team apply .agent-handoff/team.json --apply` (the wizard does this for you). Add `--goal "Ship the first track"` to give the lead a first job.
-5. Keep the runner going (`runner --apply --watch`); members now get their briefs, and tasks are routed to models by tier.
+5. Keep the runner going (`runner --apply --watch`); members now get their briefs, and tasks are routed to models by tier. Give the coordinator a goal as a task: it hands out the subtasks itself and is woken again to put the results together.
 6. Follow it in the room: the board, the standup, **team report** for usage, **team audit** for who did what.
 
 ### 6.7 Invite a person to the team

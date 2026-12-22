@@ -609,6 +609,43 @@ export class TaskBoard {
   }
 
   /**
+   * Answers a task that waits for input: it goes back to work with the answer, perhaps for
+   * another agent or on another tier. For coordinators; the caller checks who may do this.
+   */
+  async answer(
+    channel: string,
+    actor: Actor,
+    id: number,
+    input: { note: string; to?: string; tier?: string },
+  ): Promise<ExchangeTask> {
+    const text = input.note.trim();
+    if (!text) throw new ExchangeError('Give the answer.');
+    if (text.length > TASK_LIMITS.noteChars)
+      throw new ExchangeError(`Notes are limited to ${TASK_LIMITS.noteChars} characters.`);
+    const task = await this.exchange.withLock(channel, async () => {
+      const found = (await this.build(channel)).find((t) => t.id === id);
+      if (!found) throw new ExchangeError(`No task ${id} in ${channel}.`);
+      if (found.state !== 'input-required')
+        throw new ExchangeError(`Task ${id} is ${found.state}: it needs no answer.`);
+      if (input.to && same(input.to, found.reviewer))
+        throw new ExchangeError(`${input.to} reviews task ${id}, so it cannot do it.`);
+      await this.append(channel, {
+        kind: 'update',
+        id,
+        time: new Date().toISOString(),
+        by: actor.name.slice(0, 100),
+        state: 'submitted',
+        note: text,
+        ...(input.to ? { to: checkAgentName(input.to) } : {}),
+        ...(input.tier ? { tier: input.tier } : {}),
+      });
+      return this.get(channel, id);
+    });
+    await this.record(channel, actor, task, 'task.state', `#${id} answered, back to ${task.to ?? 'the board'}`);
+    return task;
+  }
+
+  /**
    * The reviewer's verdict on a task in review (give the task or its review subtask).
    * Approval completes the task; rejection needs a note and sends it back per `retry`.
    */
