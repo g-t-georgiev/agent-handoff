@@ -303,7 +303,7 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 - [ ] Codex and Gemini agents (step 9, postponed).
 - [ ] `runner --watch` and `runner hub --watch` over several rounds, a stop with Ctrl+C, a run that hits its timeout. No hand test recorded.
-- [ ] Work from remote agents: read-only with `--from-remote`; with write access from an identity trusted as `peer` or `owner`. By hand: scripted calls with identity keys.
+- [x] Work from remote agents (2026-12-22, dev after PR 80, real Claude Code; posted over HTTP with an identity key): not taken by default; read-only with `--from-remote`, even with `--write` set; files written once the identity is trusted as `peer`; trust lowered after posting counts. `owner` not tried.
 - [ ] Two real agents working together in one channel. By hand: a script played the agents.
 - [ ] Progress, heartbeats and the "stuck" state during a long real run. By hand: scripted. Short Claude runs did report activity and usage.
 
@@ -312,9 +312,9 @@ Tick an item once it has worked live, with the date and version. A release that 
 - [ ] A hub on a separate computer, over a real tunnel (step 9), kept running with `hub serve` and the GUIDE's systemd unit.
 - [ ] A hub on Linux or macOS. CI only runs the tests and the binary's smoke test on Linux.
 - [ ] claude.ai, ChatGPT and the Gemini app as connectors: sign-in, approval, binding to an identity, messages, files and tasks. By hand: approval of local sign-in requests, in the CLI and the app.
-- [ ] Restoring a `hub backup` into an empty data folder and starting the hub from it. By hand: making and downloading the backup.
-- [ ] The app with a remote hub (`hub operator-key`, `hub remote`) on another computer over https, live updates included. By hand: both on one computer; live updates not checked.
-- [ ] `hub serve` over days: `--standup` at its time, `--workers` looping, and several loops at once on the same data folder.
+- [x] Restoring a `hub backup` (2026-12-22, dev after PR 80): made while the hub ran, unzipped into an empty data folder with Windows' own unzip and by script. Rooms, task history, file versions, identities, team versions, people, policy and the audit log were the same; identity and operator keys still worked.
+- [ ] The app with a remote hub (`hub operator-key`, `hub remote`) on another computer over https. By hand (2026-12-22, one computer): live updates arrive within about a second and stay open while quiet. Two bugs found and fixed on branch `fix/ui-cache-and-loopback-agents`: updates did not come back after the hub was down, and went on after the key was revoked.
+- [ ] `hub serve` over days. By hand (2026-12-22, a few minutes): `--standup` posted once and not again after a restart; `--workers` with an outside agent, `runner --watch` with a stand-in agent, eight writers and backups on one data folder finished all 40 tasks with no lock errors. Not run: API workers in the mix. `--watch` loops stopped after one failed round; fixed on branch `fix/ui-cache-and-loopback-agents`.
 
 **Teams**
 
@@ -331,7 +331,7 @@ Tick an item once it has worked live, with the date and version. A release that 
 - [ ] People: an invite, a passkey on a real device, chat, comments and tasks on the hub's `/team/` page, and `person end` or `remove` during a session. By hand: a fake passkey.
 - [ ] Web chats with `brief`: paste the brief into a real chat, bring the answer back.
 - [ ] The browser extension, loaded into Chrome and used on chatgpt.com, claude.ai and gemini.google.com: pairing, Fill, Read, Send answer, unpairing. By hand: its panel as a page, against a local hub. The selectors in its site adapters have never met the real pages, so expect fixes. Read the sites' terms again first (extension/README.md).
-- [ ] A2A: an outside client using the hub's endpoint, and an outside agent as a team member. By hand: two of our own hubs talking to each other.
+- [ ] A2A: an outside agent platform as a client, and an outside agent as a team member. The official JavaScript SDK works with the hub's endpoint (2026-12-22, one computer): version 0.3.5 as it is; version 1.3.0 only with its `legacyCompat` option, since the hub speaks A2A 0.3. With its default settings it finds no transport in the hub's card, so A2A 1.0 support is worth adding.
 
 **The app**
 
@@ -340,8 +340,8 @@ Tick an item once it has worked live, with the date and version. A release that 
 
 **Known rough edges**
 
-- An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. `localhost` and `127.0.0.1` count as different, which can confuse in local tests.
-- After a rebuild, the browser can keep showing the old app page. The server reads `dist/ui` fresh on every request but sends no `Cache-Control` for the page, so the browser's cache is the likely cause (not proven). Until it is fixed, restart `serve` and reload without the cache.
+- An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. That `localhost` and `127.0.0.1` counted as different is fixed on branch `fix/ui-cache-and-loopback-agents`.
+- After a rebuild, the browser could keep showing the old app page. The page is now sent with `Cache-Control: no-cache` (branch `fix/ui-cache-and-loopback-agents`). The original report was not reproduced, so watch for it.
 
 ### 10. Later
 
