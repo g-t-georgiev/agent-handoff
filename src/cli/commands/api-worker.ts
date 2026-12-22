@@ -20,6 +20,7 @@ import { Identities } from '../../core/exchange/identities.ts';
 import { PulseStore } from '../../core/exchange/pulse.ts';
 import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
 import { reportWork, workFor, type WorkItem, type WorkOutcome } from '../../core/exchange/work.ts';
+import { taskContext } from '../../core/exchange/work-context.ts';
 import type { Environment } from '../../core/index.ts';
 import { briefsFor, briefText, loadTeams, memberOf, type LoadedTeam } from '../../core/team/brief.ts';
 import { logRouting, routeWork, type ModelChoice } from '../../core/team/route.ts';
@@ -281,12 +282,14 @@ export async function apiWorkerCommand(
         continue;
       }
     }
+    const context = await taskContext(env, exchange, job.channel, job.task).catch(() => undefined);
     const briefs = await briefsFor(env, job.identity, { channel: job.channel }).catch(() => []);
     const prompt = runnerPrompt(
       { ...job, remote: job.item.remote, ...(job.item.trust ? { trust: job.item.trust } : {}), write: false, cwd: '' },
       {
         text: job.text,
         ...(job.task ? { task: job.task } : {}),
+        ...(context ? { context } : {}),
         ...(briefs.length ? { brief: briefs.map(briefText).join('\n---\n\n') } : {}),
         where: WHERE,
       },

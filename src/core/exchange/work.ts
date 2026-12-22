@@ -126,6 +126,38 @@ export interface ReviewFile {
 /** How much of the files under review goes into a prompt. */
 export const REVIEW_LIMITS = { fileChars: 100_000, totalChars: 300_000 };
 
+/** The files on a task, each in its latest attached version. */
+export const latestFiles = (task: Pick<ExchangeTask, 'files'>): Map<string, number> =>
+  new Map(task.files.map((f) => [f.name, f.version]));
+
+/** Reads files of a channel for a prompt, taking what they use from `room.left` characters. */
+export async function readFiles(
+  exchange: Exchange,
+  channel: string,
+  files: Map<string, number>,
+  room: { left: number },
+): Promise<ReviewFile[]> {
+  const out: ReviewFile[] = [];
+  for (const [name, version] of files) {
+    const got = await exchange.get(channel, name, version).catch((error: Error) => error);
+    if (got instanceof Error) out.push({ name, version, note: 'could not be read' });
+    else if (got.text === undefined) out.push({ name, version, note: 'not a text file' });
+    else {
+      const text = got.text.slice(0, Math.min(REVIEW_LIMITS.fileChars, room.left));
+      room.left -= text.length;
+      out.push({
+        name,
+        version,
+        text,
+        ...(text.length < got.text.length
+          ? { note: `only the first ${text.length} of ${got.text.length} characters` }
+          : {}),
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * The files a review task is about, in the versions its owner attached. A runner puts
  * them in the prompt, because the agent it wakes may have no way to open them:
@@ -139,28 +171,7 @@ export async function filesToReview(
 ): Promise<ReviewFile[] | undefined> {
   if (task?.reviewOf === undefined) return undefined;
   const reviewed = await new TaskBoard(exchange).get(channel, task.reviewOf);
-  const latest = new Map(reviewed.files.map((f) => [f.name, f.version]));
-  const out: ReviewFile[] = [];
-  let left = REVIEW_LIMITS.totalChars;
-  for (const [name, version] of latest) {
-    const got = await exchange.get(channel, name, version).catch((error: Error) => error);
-    if (got instanceof Error) out.push({ name, version, note: 'could not be read' });
-    else if (got.text === undefined) out.push({ name, version, note: 'not a text file' });
-    else {
-      const room = Math.min(REVIEW_LIMITS.fileChars, left);
-      const text = got.text.slice(0, room);
-      left -= text.length;
-      out.push({
-        name,
-        version,
-        text,
-        ...(text.length < got.text.length
-          ? { note: `only the first ${text.length} of ${got.text.length} characters` }
-          : {}),
-      });
-    }
-  }
-  return out;
+  return readFiles(exchange, channel, latestFiles(reviewed), { left: REVIEW_LIMITS.totalChars });
 }
 
 /** What went back to the exchange for a piece of work. */

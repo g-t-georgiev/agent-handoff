@@ -34,7 +34,8 @@ import { Identities, mayUse, RUN_AGENTS, type RunAgent } from '../core/exchange/
 import { TaskBoard } from '../core/exchange/tasks.ts';
 import { PulseStore } from '../core/exchange/pulse.ts';
 import { sharedWatcher } from '../core/exchange/watch.ts';
-import { filesToReview, reportWork, workFor, type WorkItem } from '../core/exchange/work.ts';
+import { reportWork, workFor, type WorkItem } from '../core/exchange/work.ts';
+import { taskContext } from '../core/exchange/work-context.ts';
 import { loadTeams, memberOf, type LoadedTeam } from '../core/team/brief.ts';
 import { offeredTo, retryFor, teamIn } from '../core/team/tasks.ts';
 import { budgetChecker, recordUsage, usageEntry, type RunUsage } from '../core/team/usage.ts';
@@ -234,7 +235,7 @@ export function registerWorkTools(
     'claim_work',
     {
       title: 'Claim work',
-      description: `Takes one piece of ${me}'s work before starting it: acknowledges a message, or claims a task (it becomes working). claimed is false when it was taken already; then leave it. For a review, files holds the result files to check.`,
+      description: `Takes one piece of ${me}'s work before starting it: acknowledges a message, or claims a task (it becomes working). claimed is false when it was taken already; then leave it. context holds what the agent needs to read: the files to review, or the notes on an earlier attempt, the results of the tasks it builds on, and comments.`,
       inputSchema: {
         channel: z.string(),
         kind,
@@ -269,9 +270,9 @@ export function registerWorkTools(
         try {
           await board.claim(name, { name: me, remote: true, verified: true }, which, 'started by a runner');
           await started();
-          // A reviewer's runner is on another computer: it gets the files to check with the claim.
-          const files = await filesToReview(exchange, name, task).catch(() => undefined);
-          return text({ claimed: true, ...(files ? { files } : {}) });
+          // The runner is on another computer: it gets what the agent needs to read with the claim.
+          const context = await taskContext(env, exchange, name, task).catch(() => undefined);
+          return text({ claimed: true, ...(context ? { context } : {}) });
         } catch (error) {
           return text({ claimed: false, why: (error as Error).message });
         }

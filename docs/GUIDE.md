@@ -263,6 +263,7 @@ When the owner of a reviewed task reports it done, it stays in progress, "in rev
 
 - Approval completes the task, which releases any task waiting for it.
 - Rejection sends it back to its owner with the reviewer's note. On a team, the next attempt runs `escalation.retryUp` tiers higher (as far as the owner may go), and after `escalation.maxAttempts` attempts it goes to `input-required` for a coordinator. Outside any team it goes back up to 3 times.
+- The next attempt's prompt holds the notes and the earlier result. A task that builds on others gets their results, and every task its comments. An agent that may change files gets none of this from a remote agent you have not trusted (`identity trust`); its prompt says what was left out.
 - On a team's channel, a run the runner sees fail (the agent's exit code) is retried the same way. A failure an agent reports itself stays final.
 - You, at this computer, can complete a task without its review ("Done without review" in the room, or `task done`).
 
