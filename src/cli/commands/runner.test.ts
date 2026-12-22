@@ -8,7 +8,7 @@ import { TaskBoard } from '../../core/exchange/tasks.ts';
 import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import type { RunOptions } from './handover-request.ts';
 import { identityCommand } from './identities.ts';
-import { runnerCommand } from './runner.ts';
+import { agentSpec, reviewArgs, runnerCommand } from './runner.ts';
 import { parseTeam } from '../../core/team/check.ts';
 import { readRouting } from '../../core/team/route.ts';
 import { PulseStore } from '../../core/exchange/pulse.ts';
@@ -116,6 +116,18 @@ describe('runner', () => {
     expect(calls[0]!.input).toContain('a remote agent, over the live link');
   });
 
+  it('lets a read-only Claude open result files for reviews only', () => {
+    const args = [...agentSpec('claude', false).args];
+    const review = reviewArgs({ agent: 'claude', write: false, task: { reviewOf: 1 } }, args);
+    expect(review[review.indexOf('--allowedTools') + 1]).toBe(
+      'Read,Glob,Grep,mcp__agent-handoff__list_files,mcp__agent-handoff__get_file',
+    );
+    expect(reviewArgs({ agent: 'claude', write: false, task: { reviewOf: 1 } }, review)).toEqual(review);
+    expect(reviewArgs({ agent: 'claude', write: false, task: {} }, args)).toEqual(args);
+    expect(reviewArgs({ agent: 'claude', write: false }, args)).toEqual(args);
+    expect(reviewArgs({ agent: 'codex', write: false, task: { reviewOf: 1 } }, ['exec'])).toEqual(['exec']);
+  });
+
   it('says in the prompt that work comes from a trusted peer', async () => {
     await ids.add('Claude', { channels: ['game'] });
     await ids.add('Codex', { channels: ['game'] });
@@ -150,7 +162,10 @@ describe('runner', () => {
       ['Codex', 'task', 2, false],
     ]);
     // Read-only and write arguments, the identity in the environment, and the prompt.
-    expect(calls[0]!.args).toContain('--disallowedTools');
+    expect(calls[0]!.args).toContain('--restricted');
+    const denied = calls[0]!.args[calls[0]!.args.indexOf('--disallowedTools') + 1]!.split(',');
+    expect(denied).toEqual(expect.arrayContaining(['Bash', 'PowerShell', 'Edit', 'Write']));
+    expect(calls[0]!.args.join(' ')).not.toContain('Bash(');
     expect(calls[1]!.args).toContain('workspace-write');
     expect(calls[2]!.args).toContain('read-only');
     expect(calls.map((c) => c.options.env?.[AGENT_ENV])).toEqual(['Claude', 'Codex', 'Codex']);

@@ -35,6 +35,11 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 
 - A file put into the exchange under a name that exists becomes its next version (`notes@v2.md` on disk), no longer `notes-2.md`. `list_files` shows each name once, and `handover import exchange:<channel>` reads every version of the reply file.
 
+### Security
+
+- Read-only Claude Code runs (the runner without write access, and `handover request --via agent`) can no longer write files through a shell. Before, an allow rule for Bash or PowerShell in the user's settings let them. They now run with `--restricted` and only the read and search tools, inside their folder; `handover request` puts the repository's Git state and latest commits in the prompt instead. Needs a recent Claude Code. For reviews, the runner allows it to open the channel's result files.
+- `handover fill` with Claude Code also blocks PowerShell, not only Bash.
+
 ## [0.3.0] - 2026-12-20
 
 ### Changed

@@ -316,6 +316,24 @@ export function agentSpec(agent: RunAgent, write: boolean): { command: string; a
   return write ? WRITE_AGENTS[agent] : REQUEST_AGENTS[agent];
 }
 
+/** The tools of agent-handoff's own MCP server a reviewer reads result files with. */
+const REVIEW_TOOLS = ['mcp__agent-handoff__list_files', 'mcp__agent-handoff__get_file'];
+
+/**
+ * Lets a read-only Claude Code open the files it reviews: --restricted ignores the
+ * user's allow rules, so they are allowed here. Only for this computer's own runner,
+ * which names the identity (AGENT_ENV), so the tools reach only its channels.
+ */
+export function reviewArgs(
+  job: { agent: RunAgent; write: boolean; task?: Pick<ExchangeTask, 'reviewOf'> },
+  args: string[],
+): string[] {
+  if (job.agent !== 'claude' || job.write || job.task?.reviewOf === undefined) return args;
+  const at = args.indexOf('--allowedTools') + 1;
+  const allowed = (args[at] ?? '').split(',');
+  return args.with(at, [...new Set([...allowed, ...REVIEW_TOOLS])].join(','));
+}
+
 /**
  * Runs a job's agent on its routed model and, when the output says that model is not
  * available to the account, once more on each fallback in turn. Returns what ran.
@@ -421,7 +439,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
       }
       const decided = decideJob(identity.name, identity.run, item, route);
       if ('why' in decided) skipped.push(decided);
-      else jobs.push(decided);
+      else jobs.push({ ...decided, args: reviewArgs(decided, decided.args) });
     }
   }
 
@@ -505,7 +523,7 @@ export async function runnerCommand(env: Environment, input: RunnerInput, run = 
         run,
         job.agent,
         job.command,
-        args,
+        reviewArgs(job, args),
         job.cwd,
         process.platform === 'win32' && job.agent !== 'claude',
         prompt,

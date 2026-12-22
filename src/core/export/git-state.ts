@@ -72,6 +72,12 @@ export async function readGitState(folder: string, role?: string): Promise<GitSt
   };
 }
 
+/** The latest commits on the current branch, newest first: short SHA, date and subject, redacted. */
+export async function recentCommits(folder: string, count = 30): Promise<string[]> {
+  const log = await git(folder, ['log', `-${count}`, '--format=%h %cs %s']);
+  return log ? log.split('\n').map((line) => redact(line).text) : [];
+}
+
 /** GIT_STATE.md. */
 export function renderGitState(projectName: string, states: GitState[], generatedAt: string): string {
   const lines = [

@@ -309,10 +309,13 @@ const FILL_ARGS: Record<FillAgent, { command: string; args: (instruction: string
       instruction,
       '--permission-mode',
       'acceptEdits',
+      // --tools, so no other tool that runs commands is left (Claude Code has PowerShell on Windows).
+      '--tools',
+      'Read,Glob,Grep,Edit,Write',
       '--allowedTools',
       'Read,Glob,Grep,Edit,Write',
       '--disallowedTools',
-      'Bash,WebFetch,WebSearch',
+      'Bash,PowerShell,WebFetch,WebSearch',
     ],
   },
   codex: {
