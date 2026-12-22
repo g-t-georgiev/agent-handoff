@@ -51,7 +51,7 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 - `hub serve` ends at once after a stop signal.
 - Applying a team configuration makes its rooms. Before, **New team** without a goal ended on "No room".
 - `person end` and `person remove` refuse a name nobody signs in as, instead of reporting success.
-- The app's header and its forms fit narrow windows.
+- The app's header, forms and long session titles fit narrow windows.
 - Answering an outside agent's question with **Answer**, or through a coordinator, continues its task instead of canceling it and starting over.
 - After an update, the browser could keep showing the old app: the page is now sent with `Cache-Control: no-cache`, and its hashed files may be kept.
 - An outside A2A agent on this computer is accepted when its card says `127.0.0.1` and its address says `localhost` (or the other way round).

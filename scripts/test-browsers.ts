@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import puppeteer, { type Browser, type Page } from 'puppeteer-core';
+import puppeteer, { type LaunchOptions, type Browser, type Page } from 'puppeteer-core';
 import { resolveEnvironment } from '../src/core/env.ts';
 import { Exchange } from '../src/core/exchange/exchange.ts';
 import { Identities } from '../src/core/exchange/identities.ts';
@@ -465,7 +465,7 @@ async function test(name: string, executablePath: string): Promise<number> {
   try {
     const first = await server.stdout.getReader().read();
     const app = (JSON.parse(new TextDecoder().decode(first.value)) as { url: string }).url.replace(/\/$/, '');
-    browser = await puppeteer.launch({
+    const launch: LaunchOptions = {
       executablePath,
       browser: name === 'firefox' ? 'firefox' : 'chrome',
       headless: !process.argv.includes('--headed'),
@@ -473,6 +473,11 @@ async function test(name: string, executablePath: string): Promise<number> {
       ...(name === 'firefox' ? {} : { enableExtensions: true }),
       // GitHub's Linux runners do not allow Chromium's sandbox.
       args: process.env.CI && process.platform === 'linux' && name !== 'firefox' ? ['--no-sandbox'] : [],
+    };
+    // On a busy CI machine a browser now and then does not come up.
+    browser = await puppeteer.launch(launch).catch((error: Error) => {
+      console.log(`${name}: starting it again: ${error.message}`);
+      return puppeteer.launch(launch);
     });
     console.log(`${name}: ${await browser.version()}`);
     const chatgpt = await fs.readFile(path.join(REPO, 'tests', 'fixtures', 'extension', 'chatgpt.html'), 'utf8');

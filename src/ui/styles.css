@@ -152,6 +152,12 @@ ul {
   outline: 1px solid var(--accent);
 }
 
+/* Titles can hold a key or a URL, which has no place to break. */
+.name,
+.meta {
+  overflow-wrap: anywhere;
+}
+
 .name {
   font-weight: 600;
 }
