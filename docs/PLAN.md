@@ -341,7 +341,7 @@ Tick an item once it has worked live, with the date and version. A release that 
 **Known rough edges**
 
 - An outside A2A agent whose card names another origin than the address it was fetched from is refused, by design. `localhost` and `127.0.0.1` count as different, which can confuse in local tests.
-- In development, a running `serve` keeps the old page after `bun run build`: restart it and reload the browser.
+- After a rebuild, the browser can keep showing the old app page. The server reads `dist/ui` fresh on every request but sends no `Cache-Control` for the page, so the browser's cache is the likely cause (not proven). Until it is fixed, restart `serve` and reload without the cache.
 
 ### 10. Later
 
