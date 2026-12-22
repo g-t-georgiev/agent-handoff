@@ -428,6 +428,7 @@ A browser extension for the person's own signed-in chats on chatgpt.com, gemini.
   3. **Return:** the person clicks "send answer" when the reply is complete; the extension reads the last reply on the page and posts it to the hub as the task's result. The person can edit it in the panel first.
   4. **Fallback:** if a page has changed and the extension can't find the chat box or the reply, the panel offers a text box: paste in, paste out.
 - **What it never does:** send a message, open or reload a chat, run while the person isn't clicking, work in signed-out sessions, read other tabs or other parts of the page, or get past any prompt or check the site shows.
+- **From the notice to the brief.** A web-chat member names the person who runs its chat, `"runBy": "<person member>"`, a member of kind `person` who signs in to the hub with a passkey. When the hub has a public address, the brief notice (8a) links to the task on that person's `/team/` page, where Copy brief is; without `runBy` or a public address it names the command and the app, as in 8a. People with the extension act from its panel instead.
 - **Pairing.** `agent-handoff extension pair <member>` shows a one-time code; entered in the extension, it gets a token that can only list that member's waiting tasks, read their briefs and post results. The token is revocable (`extension unpair`), stored only as a hash on the hub, and expires after 30 days. No identity key or API key is ever in the extension.
 - **Permissions.** Only the three chat sites and the hub's address; no `tabs`, history, cookies or broad host access. Each site is a small adapter (where the chat box and the last reply are) that can be switched off on its own.
 - **Trust.** Answers arrive as `remote` work from that member, go through the redactor, and are reviewed like any other result.
@@ -441,6 +442,15 @@ A browser extension for the person's own signed-in chats on chatgpt.com, gemini.
 **Limits.** Web chats act only when a person prompts them, run on whatever model the person picks, report no usage, and have only the tools the vendor gives connectors. The extension's adapters break when a site changes its page; the paste panel is the fallback. A site's terms can rule out its adapter.
 
 **Done when** a web-chat member gets a notice, the person fills the brief with one click, sends it themselves and returns the answer with one click as the task's result; and the same works by paste on a site with its adapter switched off.
+
+**8d. Outside agents over A2A (members of kind `a2a`).** The endpoint in 8b lets a platform give the team work. 8d is the other direction: an agent that runs elsewhere and speaks only A2A becomes a team member that takes board tasks and talks in the team chat.
+
+- **In the configuration:** `"kind": "a2a"`, `"agent": "https://<its agent card or base address>"` and, when it needs one, `"keyEnv": "<the name of an environment variable on the hub>"` holding its bearer token. The token is read at run time only, like the API keys. Only an applied configuration counts, so the operator decides which outside agents receive team work.
+- **Taking work.** A2A agents never ask for work; they answer. So the hub is the client: `agent-handoff a2a --apply` (and `hub serve --workers`) claims each task waiting for an A2A member, or offered to its skills, sends its brief with `message/send`, and follows the outside task with `tasks/get` on every round. Working becomes progress on the card; input-required sets the card to needs input with the agent's question, and the next comment on the card goes back to the agent; completed saves its artifacts as result files and completes the task, so review runs as for any member; failed, rejected and canceled are reported the same way. Canceling the card cancels the outside task.
+- **The team chat.** A chat message addressed to an A2A member goes to its agent as an A2A message, in one conversation per channel (its `contextId`), and its answer is posted to the channel under the member's name. With its own identity key, the agent can also post and read through `/mcp` or `/a2a` whenever it likes.
+- **Limits.** Text sent out is redacted; work from remote posters outside the team is not sent out, as for API workers. The agent's JSON-RPC address must be on the same origin as its card, over https (localhost excepted), and the hub never fetches addresses an agent returns (file parts given by URI are noted, not downloaded). Streaming and push notifications are not used: the hub polls. **Done when** an outside A2A agent takes a board task, asks a question that a person answers on the card, and its result passes review.
+
+**Done when** an outside A2A agent takes a board task, asks a question that a person answers on the card, and its result passes review.
 
 ## 8. Who controls what
 
@@ -694,8 +704,9 @@ Each line is one pull request into `dev`, titled as its commit header.
 16. `feat(bridge): add standups, notifications, area claims and an audit log`
 17. `feat(bridge): add people to teams with invites, comments and live chat`
 18. `feat(bridge): prepare briefs and notices for web-chat members`
-19. `feat(extension): add a click-driven browser relay for web chats`
-20. `feat(bridge): add an A2A endpoint`
+19. `feat(extension): add a click-driven browser relay for web chats` (with the notice link to the task on the hub's `/team/` page)
+20. `feat(bridge): add an A2A endpoint` (with `hub backup`, the operator key `hub operator-key` and the app's **Team setup → Hub** for a remote hub, from phase 1, which earlier steps left out)
+21. `feat(bridge): let outside A2A agents take tasks and join the team chat` (8d)
 
 Each pull request that adds a command also adds its screen or its part of the team room (section 9.6), so the app never falls behind the CLI.
 

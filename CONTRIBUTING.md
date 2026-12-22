@@ -36,7 +36,7 @@ Name work branches `<type>/<description>`:
 ```
 
 - **Types:** `feat` (minor), `fix` (patch), `perf` (patch), `revert` (patch), `docs`, `style`, `refactor`, `test`, `build`, `ci`, `chore`.
-- **Scopes** name the area touched: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `deps`.
+- **Scopes** name the area touched: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `extension` (the browser extension in `extension/`), `deps`.
 - **Header:** imperative ("add", not "added"), lowercase first letter, no trailing period, at most 72 characters.
 - **Breaking changes:** `!` before the colon (`feat(cli)!: rename --out to --dest`) and a `BREAKING CHANGE:` footer that says how to migrate.
 - One logical change per commit. Never commit `.env` files, credentials or build output.

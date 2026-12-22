@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "models": {
+      "default": {},
+      "description": "Model aliases projects name in their tiers",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "enum": ["claude", "openai", "google"]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The vendor's model id"
+          },
+          "fallback": {
+            "description": "Alias to use when this model is not available to the account",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "effort": {
+            "description": "Reasoning effort, where the CLI or API offers it",
+            "type": "string",
+            "enum": ["low", "medium", "high"]
+          },
+          "price": {
+            "description": "US dollars per million tokens, to estimate cost where the CLI reports tokens but no cost; keep it up to date",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "cacheRead": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "cacheWrite": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            },
+            "required": ["input", "output"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["vendor", "id"],
+        "additionalProperties": false
+      }
+    },
+    "allow": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "vendors": {
+          "description": "Vendors projects may use; all when left out",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["claude", "openai", "google"]
+          }
+        },
+        "aliases": {
+          "description": "Aliases projects may use; all defined ones when left out",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ceilings": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "daily": {
+          "description": "The largest daily budget a project may set",
+          "type": "object",
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000
+            }
+          },
+          "required": ["tokens"],
+          "additionalProperties": false
+        },
+        "perTask": {
+          "description": "The largest per-task budget for any tier",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000
+        }
+      },
+      "additionalProperties": false
+    },
+    "defaultTrust": {
+      "default": "remote",
+      "description": "Trust for new identities; owner is never a default",
+      "type": "string",
+      "enum": ["remote", "peer"]
+    },
+    "notify": {
+      "default": [],
+      "description": "Webhooks told when work needs the operator: a task id and title, never contents",
+      "maxItems": 10,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "A name for the target, shown instead of its address",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "url": {
+            "description": "The webhook address; it may hold a token, so prefer urlEnv",
+            "type": "string",
+            "format": "uri"
+          },
+          "urlEnv": {
+            "description": "The environment variable the webhook address is read from at send time",
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "format": {
+            "default": "json",
+            "description": "json: {text, event, project, channel, task}; slack: {text}; discord: {content}; ntfy: plain text",
+            "type": "string",
+            "enum": ["json", "slack", "discord", "ntfy"]
+          },
+          "events": {
+            "description": "Only these events; all when left out",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["input-required", "budget", "sign-in", "standup", "brief"]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["version"],
+  "additionalProperties": false,
+  "$id": "https://github.com/g-t-georgiev/agent-handoff/schema/hub.schema.json",
+  "title": "agent-handoff hub policy"
+}

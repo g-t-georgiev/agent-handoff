@@ -20,13 +20,13 @@ export default defineConfig({
   },
   fmt: {
     // .claude/skills holds shared skill files kept identical to their source.
-    ignorePatterns: ['dist/**', 'tests/fixtures/**', '.claude/**'],
+    ignorePatterns: ['dist/**', 'extension/dist/**', 'tests/fixtures/**', '.claude/**'],
     printWidth: 120,
     singleQuote: true,
     semi: true,
   },
   lint: {
-    ignorePatterns: ['dist/**', 'tests/fixtures/**'],
+    ignorePatterns: ['dist/**', 'extension/dist/**', 'tests/fixtures/**'],
     options: {
       typeAware: true,
       typeCheck: true,
@@ -34,7 +34,7 @@ export default defineConfig({
   },
   test: {
     root: '.',
-    include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'tests/**/*.test.ts', 'extension/**/*.test.ts'],
     // Windows CI runners are slow to spawn processes and touch files: tests that
     // run the CLI, a stdio MCP server or many file writes passed in 2-5 s and
     // sometimes timed out at the 5 s default there.

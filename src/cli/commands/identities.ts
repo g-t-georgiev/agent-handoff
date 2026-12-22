@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ExchangeError } from '../../core/exchange/exchange.ts';
 import { Identities, type IdentityView, type UnboundPolicy } from '../../core/exchange/identities.ts';
 import type { Environment } from '../../core/index.ts';
+import { readPolicy } from '../../core/team/store.ts';
 import { httpStateDir } from '../../mcp/http.ts';
 import { OAuthServer } from '../../mcp/oauth.ts';
 import { UsageError } from './errors.ts';
@@ -22,6 +23,8 @@ const IDENTITY_USAGE = [
   '  agent-handoff identity unbind <name> --client <id>',
   '  agent-handoff identity run <name> --run <claude|codex|gemini> --cwd <folder> [--write] [--from-remote]',
   '                                                           (a CLI agent the runner wakes; --run none stops it)',
+  '  agent-handoff identity trust <name> <remote|peer|owner> [--confirm]',
+  '                                                           (how far its live-link work is trusted)',
   '  agent-handoff identity remove <name>',
   '  agent-handoff identity policy --unbound <all|none>         (what connectors without an identity reach)',
 ].join('\n');
@@ -40,6 +43,9 @@ export interface IdentityInput {
   cwd?: string;
   write?: boolean;
   fromRemote?: boolean;
+  /** identity trust: the level, and confirmation for a connector raised above remote */
+  trust?: string;
+  confirm?: boolean;
 }
 
 export interface IdentityResult {
@@ -91,8 +97,11 @@ export async function identityCommand(env: Environment, input: IdentityInput): P
       case 'add': {
         const name = needName();
         if (input.keyFile && !input.key) throw new UsageError('--key-file needs --key.');
+        // Hub policy may start new identities as peer; an invalid or missing policy means remote.
+        const trust = (await readPolicy(env)).policy?.defaultTrust ?? 'remote';
         const added = await store.add(name, {
           channels: splitChannels(input.channels),
+          trust,
           ...(input.key ? { key: true } : {}),
           ...(input.client ? { clients: [input.client] } : {}),
         });
@@ -124,6 +133,11 @@ export async function identityCommand(env: Environment, input: IdentityInput): P
           throw new UsageError(`No folder ${config.cwd}.`);
         }
         return { action, identity: await store.setRun(name, config) };
+      }
+      case 'trust': {
+        const name = needName();
+        if (!input.trust) throw new UsageError(`Give the level: remote, peer or owner.\n${IDENTITY_USAGE}`);
+        return { action, identity: await store.setTrust(name, input.trust, Boolean(input.confirm)) };
       }
       case 'policy':
         if (!input.unbound) throw new UsageError(`Give --unbound all or --unbound none.\n${IDENTITY_USAGE}`);

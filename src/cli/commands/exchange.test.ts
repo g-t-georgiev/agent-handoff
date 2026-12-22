@@ -8,6 +8,7 @@ import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import { cloudflaredUrl, findExecutable, installHint, tailscaleUrl } from './tunnel.ts';
 import { inboxCommand, sendCommand, shareCommand } from './exchange.ts';
 import { taskCommand } from './tasks.ts';
+import { TaskBoard } from '../../core/exchange/tasks.ts';
 import { UsageError } from './errors.ts';
 
 let home: string;
@@ -55,6 +56,52 @@ describe('send, inbox and share', () => {
       UsageError,
     );
     await expect(taskCommand(env, { action: 'show', channel: 'game', args: [] })).rejects.toThrow(/task id/);
+  });
+
+  it('posts a plan with criteria and dependencies, shows its tree, and reviews as the user', async () => {
+    const plan = await taskCommand(env, { action: 'post', channel: 'game', args: ['Build', 'the', 'HUD'] });
+    expect(plan).toMatchObject({ task: { id: 1 } });
+    await taskCommand(env, {
+      action: 'post',
+      channel: 'game',
+      args: ['Layout'],
+      parent: '1',
+      to: 'Codex',
+      reviewer: 'Gemini',
+      criteria: ['Fits 720p'],
+    });
+    const speed = await taskCommand(env, {
+      action: 'post',
+      channel: 'game',
+      args: ['Speed'],
+      parent: '#1',
+      dependsOn: '2',
+      to: 'Codex',
+    });
+    expect(speed).toMatchObject({ task: { parent: 1, dependsOn: [2], held: [2] } });
+    const tree = await taskCommand(env, { action: 'tree', channel: 'game', args: ['1'] });
+    expect('tasks' in tree && tree.tasks.map((t) => t.id)).toEqual([1, 2, 3]);
+    await expect(taskCommand(env, { action: 'post', channel: 'game', args: ['X'], dependsOn: '9' })).rejects.toThrow(
+      /No task 9/,
+    );
+
+    const board = new TaskBoard(new Exchange(env));
+    await board.claim('game', { name: 'Codex' }, 2);
+    await board.update('game', { name: 'Codex' }, 2, { state: 'completed' });
+    await expect(taskCommand(env, { action: 'review', channel: 'game', args: ['2'] })).rejects.toThrow(
+      /--approve or --reject/,
+    );
+    await expect(taskCommand(env, { action: 'review', channel: 'game', args: ['2'], reject: true })).rejects.toThrow(
+      /needs a note/,
+    );
+    const back = await taskCommand(env, {
+      action: 'review',
+      channel: 'game',
+      args: ['2'],
+      reject: true,
+      note: 'Too wide',
+    });
+    expect(back).toMatchObject({ task: { state: 'submitted', to: 'Codex' } });
   });
 
   it('shares text redacted, a bundle as a zip, and refuses other folders', async () => {

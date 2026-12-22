@@ -68,8 +68,13 @@ export interface ExchangeMessage {
   replyTo?: number;
   /** The agent it is addressed to; the local runner wakes that agent. */
   to?: string;
-  /** Posted over the live link by a remote agent. The runner never gives such work write access. */
+  /**
+   * Posted over the live link by a remote agent. The runner gives such work write access only
+   * when it is verified and the sender's identity is trusted (peer or owner).
+   */
   remote?: true;
+  /** The sender proved an identity (its key, or a connector bound to it). */
+  verified?: true;
   /** Who acknowledged it. */
   ackedBy?: string[];
 }
@@ -94,6 +99,8 @@ export interface PostOptions {
   to?: string;
   /** Set by `mcp serve --http`: the sender is a remote agent. */
   remote?: boolean;
+  /** Set by `mcp serve --http`: the sender proved an identity. */
+  verified?: boolean;
 }
 
 interface MessageLine {
@@ -105,6 +112,7 @@ interface MessageLine {
   replyTo?: number;
   to?: string;
   remote?: true;
+  verified?: true;
 }
 interface AckLine {
   kind: 'ack';
@@ -236,9 +244,12 @@ async function fileLocked<T>(dir: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Serialises writes per channel: in this process by a promise chain, across processes by a lock file. */
+/**
+ * Serialises writes per channel: in this process by a promise chain, across processes by a lock file.
+ * Also used for other small state files that several processes change (pending sign-ins).
+ */
 const locks = new Map<string, Promise<unknown>>();
-function locked<T>(dir: string, run: () => Promise<T>): Promise<T> {
+export function locked<T>(dir: string, run: () => Promise<T>): Promise<T> {
   const previous = locks.get(dir) ?? Promise.resolve();
   const guarded = () => fileLocked(dir, run);
   const next = previous.then(guarded, guarded);
@@ -251,8 +262,11 @@ function locked<T>(dir: string, run: () => Promise<T>): Promise<T> {
 
 export class Exchange {
   readonly root: string;
+  /** agent-handoff's data folder: the audit trail and hub policy live there. */
+  readonly dataDir: string;
   constructor(env: Environment, root = exchangeDir(env)) {
     this.root = path.resolve(root);
+    this.dataDir = env.dataDir;
   }
 
   /** The folder of a channel (checked; it may not exist yet). */
@@ -340,6 +354,7 @@ export class Exchange {
       ...(replyTo !== undefined ? { replyTo } : {}),
       ...(to !== undefined ? { to } : {}),
       ...(options.remote ? { remote: true as const } : {}),
+      ...(options.remote && options.verified ? { verified: true as const } : {}),
     };
     await this.append(channel, line);
     const { kind: _kind, ...message } = line;
@@ -362,12 +377,29 @@ export class Exchange {
         ...(l.replyTo !== undefined ? { replyTo: l.replyTo } : {}),
         ...(l.to !== undefined ? { to: l.to } : {}),
         ...(l.remote ? { remote: true as const } : {}),
+        ...(l.verified ? { verified: true as const } : {}),
         ...(acks.get(l.id) ? { ackedBy: [...new Set(acks.get(l.id))] } : {}),
       }));
   }
 
   ack(channel: string, id: number, by: string): Promise<void> {
     return locked(this.channelDir(channel), () => this.ackNow(channel, id, by));
+  }
+
+  /**
+   * Takes a message addressed to `by` as its work: acknowledges it unless `by` did already.
+   * True for the first taker only, so two runners for one identity never both answer it.
+   */
+  claim(channel: string, id: number, by: string): Promise<boolean> {
+    return locked(this.channelDir(channel), async () => {
+      const lines = await this.lines(channel);
+      const message = lines.find((l): l is MessageLine => l.kind === 'message' && l.id === id);
+      if (!message) throw new ExchangeError(`No message ${id} in ${channel}.`);
+      const lower = by.toLowerCase();
+      if (lines.some((l) => l.kind === 'ack' && l.id === id && l.by.toLowerCase() === lower)) return false;
+      await this.append(channel, { kind: 'ack', id, by: by.slice(0, 100), time: new Date().toISOString() });
+      return true;
+    });
   }
 
   private async ackNow(channel: string, id: number, by: string): Promise<void> {

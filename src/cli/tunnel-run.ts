@@ -96,9 +96,9 @@ async function startServerNow(options: TunnelRunOptions, publicUrl: string) {
     ...(options.allowRedirectHosts?.length ? { allowRedirectHosts: options.allowRedirectHosts } : {}),
     onApprovalRequest: (r) =>
       say(
-        `\nSign-in request from "${r.clientName}" (returns to ${r.redirectHost}).\n` +
+        `\nSign-in request ${r.label} from "${r.clientName}" (returns to ${r.redirectHost}).\n` +
           `If you started it, type this code on the approval page: ${r.code}\n` +
-          'If you did not, ignore it: nothing is granted without the code.\n',
+          `(or run agent-handoff mcp approve ${r.label}). If you did not, ignore it: nothing is granted without approval.\n`,
       ),
   });
 }

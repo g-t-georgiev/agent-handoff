@@ -9,6 +9,11 @@ import { resolveEnvironment, type Environment } from '../../core/index.ts';
 import type { RunOptions } from './handover-request.ts';
 import { identityCommand } from './identities.ts';
 import { runnerCommand } from './runner.ts';
+import { parseTeam } from '../../core/team/check.ts';
+import { readRouting } from '../../core/team/route.ts';
+import { PulseStore } from '../../core/exchange/pulse.ts';
+import { readUsage } from '../../core/team/usage.ts';
+import { policyFile, TeamStore } from '../../core/team/store.ts';
 
 let home: string;
 let repo: string;
@@ -27,7 +32,12 @@ interface Call {
 let calls: Call[];
 /** A fake CLI agent: records how it was started and prints a canned answer. */
 const fakeRun =
-  (answer: (call: Call) => { exitCode: number; stdout: string } = () => ({ exitCode: 0, stdout: 'All done.' })) =>
+  (
+    answer: (call: Call) => { exitCode: number; stdout: string; stderr?: string } = () => ({
+      exitCode: 0,
+      stdout: 'All done.',
+    }),
+  ) =>
   async (command: string, args: string[], cwd: string, _shell: boolean, input: string, options: RunOptions = {}) => {
     const call = { command, args, cwd, input, options };
     calls.push(call);
@@ -64,6 +74,58 @@ describe('runner', () => {
     ]);
     expect(preview.jobs[0]!.args).toContain('acceptEdits');
     expect(preview.skipped).toEqual([expect.objectContaining({ id: 2, why: expect.stringContaining('remote agent') })]);
+  });
+
+  it("treats verified work from a trusted peer like the user's own, checking trust when it runs", async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await ids.add('Codex', { channels: ['game'], key: true });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo, write: true });
+    // Verified: posted after proving the Codex identity. The second line claims the name without proof.
+    await ex.post('game', 'Codex', 'Refactor the physics loop', { to: 'Claude', remote: true, verified: true });
+    await ex.post('game', 'Codex', 'Same name, no proof', { to: 'Claude', remote: true });
+    await board.post('game', { name: 'Codex', remote: true, verified: true }, { title: 'Write tests', to: 'Claude' });
+
+    // Codex is remote (the default): nothing runs, Claude takes no remote work.
+    expect((await runnerCommand(env, {}, fakeRun())).jobs).toEqual([]);
+
+    await identityCommand(env, { action: 'trust', name: 'Codex', trust: 'peer' });
+    const trusted = await runnerCommand(env, {}, fakeRun());
+    expect(trusted.jobs).toEqual([
+      expect.objectContaining({ kind: 'message', id: 1, trust: 'peer', write: true, remote: true }),
+      expect.objectContaining({ kind: 'task', id: 1, trust: 'peer', write: true }),
+    ]);
+    expect(trusted.skipped).toEqual([expect.objectContaining({ kind: 'message', id: 2 })]);
+
+    // Opted in to remote work: the unproven line runs, but read-only.
+    await identityCommand(env, {
+      action: 'run',
+      name: 'Claude',
+      run: 'claude',
+      cwd: repo,
+      write: true,
+      fromRemote: true,
+    });
+    const opted = await runnerCommand(env, {}, fakeRun());
+    expect(opted.jobs.find((j) => j.kind === 'message' && j.id === 2)).toMatchObject({ write: false });
+    expect(opted.jobs.find((j) => j.kind === 'message' && j.id === 2)?.trust).toBeUndefined();
+
+    // Lowered: the same verified work is plain remote work again, at once.
+    await identityCommand(env, { action: 'trust', name: 'Codex', trust: 'remote' });
+    const lowered = await runnerCommand(env, { apply: true }, fakeRun());
+    expect(lowered.jobs.every((j) => !j.write && !j.trust)).toBe(true);
+    expect(calls[0]!.input).toContain('a remote agent, over the live link');
+  });
+
+  it('says in the prompt that work comes from a trusted peer', async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await ids.add('Codex', { channels: ['game'] });
+    await ids.setTrust('Codex', 'owner');
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await ex.post('game', 'Codex', 'Review the diff', { to: 'Claude', remote: true, verified: true });
+    const run = await runnerCommand(env, { apply: true }, fakeRun());
+    // Trusted, but Claude has no --write: still read-only.
+    expect(run.jobs).toEqual([expect.objectContaining({ trust: 'owner', write: false })]);
+    expect(calls[0]!.input).toContain('Codex (a trusted owner agent, over the live link)');
   });
 
   it('wakes agents, posts replies and task results, and does not run the same work twice', async () => {
@@ -146,5 +208,182 @@ describe('runner', () => {
     expect((await identityCommand(env, { action: 'run', name: 'Gemini', run: 'none' })).identity?.run).toBeUndefined();
     expect((await runnerCommand(env, {}, fakeRun())).next).toMatch(/No identity has a run config/);
     await expect(runnerCommand(env, { max: 0 }, fakeRun())).rejects.toThrow(/--max/);
+  });
+
+  it("puts the member's brief at the top of the prompt when it is on a team in the channel", async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await new TeamStore(env).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        rules: { all: ['Always write a test first.'], files: [] },
+        members: {
+          Lead: { identity: 'Planner', kind: 'connector', role: 'coordinator' },
+          Worker: { identity: 'Claude', rules: ['Worker rule.'] },
+        },
+      }).config!,
+      { hash: 'h' },
+    );
+    await ex.post('game', 'user', 'Fix the lap timer', { to: 'Claude' });
+    await ex.post('other', 'user', 'Not a team channel', { to: 'Claude' });
+    await ids.setChannels('Claude', ['game', 'other']);
+    await runnerCommand(env, { apply: true }, fakeRun());
+    const [inTeam, outside] = [
+      calls.find((c) => c.input.includes('lap timer'))!,
+      calls.find((c) => c.input.includes('Not a team'))!,
+    ];
+    expect(inTeam.input.startsWith('# Brief: Worker on game')).toBe(true);
+    expect(inTeam.input).toContain('Worker rule. (for you)');
+    expect(inTeam.input.indexOf('# Brief')).toBeLessThan(inTeam.input.indexOf('Fix the lap timer'));
+    expect(outside.input.startsWith('You are Claude')).toBe(true);
+  });
+
+  it("starts the model a task's tier routes to, refuses tiers the member may not run, and falls back", async () => {
+    await fs.mkdir(env.dataDir, { recursive: true });
+    await fs.writeFile(
+      policyFile(env),
+      JSON.stringify({
+        version: 1,
+        models: {
+          'claude-medium': { vendor: 'claude', id: 'claude-sonnet-5-5' },
+          'claude-large': { vendor: 'claude', id: 'claude-opus-5-5', fallback: 'claude-medium' },
+          'gpt-small': { vendor: 'openai', id: 'gpt-5.5-mini' },
+          'gpt-large': { vendor: 'openai', id: 'gpt-5.5', effort: 'high' },
+        },
+      }),
+    );
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await new TeamStore(env).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        tiers: { light: { openai: 'gpt-small' }, heavy: { claude: 'claude-large', openai: 'gpt-large' } },
+        members: { Worker: { identity: 'Claude', tiers: ['heavy'] } },
+      }).config!,
+      { hash: 'h' },
+    );
+    await board.post('game', { name: 'user' }, { title: 'Redesign the physics', to: 'Claude', tier: 'heavy' });
+    await board.post('game', { name: 'user' }, { title: 'Rename a variable', to: 'Claude', tier: 'light' });
+    const preview = await runnerCommand(env, {}, fakeRun());
+    expect(preview.jobs).toHaveLength(1);
+    expect(preview.jobs[0]!.args.slice(0, 2)).toEqual(['--model', 'claude-opus-5-5']);
+    expect(preview.jobs[0]!.routing).toMatchObject({ tier: 'heavy', choice: { alias: 'claude-large' } });
+    expect(preview.skipped[0]!.why).toMatch(/not routed: Worker may not run light tasks in game/);
+
+    // The large model is not on this account: the runner tries the fallback once, and logs it.
+    await runnerCommand(
+      env,
+      { apply: true },
+      fakeRun((call) =>
+        call.args.includes('claude-opus-5-5')
+          ? { exitCode: 1, stdout: '', stderr: 'Error: model claude-opus-5-5 is not available' }
+          : { exitCode: 0, stdout: 'Done on the fallback.' },
+      ),
+    );
+    expect(calls.map((c) => c.args[1])).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5']);
+    expect((await board.get('game', 1)).state).toBe('completed');
+    const [logged] = await readRouting(ex, 'game');
+    expect(logged).toMatchObject({
+      tier: 'heavy',
+      alias: 'claude-medium',
+      model: 'claude-sonnet-5-5',
+      fellBackFrom: 'claude-large',
+      attempts: 2,
+      outcome: 'done',
+    });
+    // The light task was refused, never run on another tier.
+    expect((await board.get('game', 2)).state).toBe('submitted');
+  });
+
+  it('beats while a Claude run streams its events, shows what it does, and posts its answer', async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await board.post('game', { name: 'user' }, { title: 'Fix the HUD', to: 'Claude' });
+    const events = [
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'src/Hud.tsx' } }] },
+      },
+      { type: 'result', result: 'Fixed the HUD.' },
+    ].map((e) => JSON.stringify(e));
+    await runnerCommand(
+      env,
+      { apply: true },
+      fakeRun((call) => {
+        for (const line of events) call.options.onLine?.(line);
+        return { exitCode: 0, stdout: events.join('\n') };
+      }),
+    );
+    expect(calls[0]!.args).toContain('stream-json');
+    const task = await board.get('game', 1);
+    expect(task.state).toBe('completed');
+    expect(task.history.at(-1)!.note).toBe('Fixed the HUD.');
+    const pulse = await new PulseStore(ex).read('game');
+    expect(pulse.runs['task 1']).toMatchObject({ identity: 'Claude', agent: 'claude', exitCode: 0 });
+    expect(pulse.runs['task 1']!.activity.map((a) => a.text)).toEqual(['editing src/Hud.tsx']);
+    expect(pulse.seen.claude).toBeDefined();
+  });
+
+  it('records what each run used, and stops waking a member over its daily budget', async () => {
+    await ids.add('Claude', { channels: ['game'] });
+    await identityCommand(env, { action: 'run', name: 'Claude', run: 'claude', cwd: repo });
+    await new TeamStore(env).apply(
+      parseTeam({
+        version: 1,
+        project: 'game',
+        channels: ['game'],
+        members: { Builder: { identity: 'Claude', budget: { daily: { tokens: 1000 } } } },
+      }).config!,
+      { hash: 'h' },
+    );
+    await board.post('game', { name: 'user' }, { title: 'One', to: 'Claude' });
+    await board.post('game', { name: 'user' }, { title: 'Two', to: 'Claude' });
+    const result = JSON.stringify({
+      type: 'result',
+      result: 'Done.',
+      usage: { input_tokens: 800, output_tokens: 300, cache_read_input_tokens: 5000 },
+      total_cost_usd: 0.02,
+    });
+    const run = await runnerCommand(
+      env,
+      { apply: true },
+      fakeRun((call) => {
+        call.options.onLine?.(result);
+        return { exitCode: 0, stdout: result };
+      }),
+    );
+    expect(calls).toHaveLength(1);
+    expect(run.skipped).toEqual([
+      expect.objectContaining({ id: 2, why: expect.stringMatching(/^over budget: Builder used its daily budget/) }),
+    ]);
+    expect(await readUsage(ex, 'game')).toEqual([
+      expect.objectContaining({
+        id: 1,
+        identity: 'Claude',
+        member: 'Builder',
+        project: 'game',
+        input: 800,
+        output: 300,
+        cacheRead: 5000,
+        tokens: 1100,
+        cost: 0.02,
+      }),
+    ]);
+    // A preview tells nobody; not woken on the next round either, and the user hears once.
+    await runnerCommand(env, {}, fakeRun());
+    await runnerCommand(env, { apply: true }, fakeRun());
+    expect(calls).toHaveLength(1);
+    const notices = (await ex.read('game')).filter((m) => m.from === 'agent-handoff');
+    expect(notices).toEqual([
+      expect.objectContaining({
+        to: 'user',
+        text: expect.stringContaining('Task #2 (Two) for Claude was not started'),
+      }),
+    ]);
+    expect((await board.get('game', 2)).state).toBe('submitted');
   });
 });

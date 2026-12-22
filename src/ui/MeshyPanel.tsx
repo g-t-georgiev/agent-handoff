@@ -46,7 +46,7 @@ export function MeshyPanel() {
   };
 
   return (
-    <section className="detail meshy">
+    <section className="detail meshy" data-tour="meshy-panel">
       <h2>Meshy</h2>
       <p className="meta">
         Reads your Meshy account through its API with the key in the <code>MESHY_API_KEY</code> environment variable of

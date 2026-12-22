@@ -265,6 +265,22 @@ describe('agent-handoff CLI', () => {
     }
   });
 
+  it('keeps its own data in the folder --data-dir names', async () => {
+    const data = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-handoff-data-'));
+    try {
+      const created = cli('--data-dir', data, 'room', 'create', 'hub-room', '--json');
+      expect(created.code).toBe(0);
+      expect((await fs.stat(path.join(data, 'exchange', 'hub-room'))).isDirectory()).toBe(true);
+      const rooms = JSON.parse(cli('--data-dir', data, 'room', '--json').stdout) as {
+        rooms: Array<{ channel: string }>;
+      };
+      expect(rooms.rooms.map((r) => r.channel)).toEqual(['hub-room']);
+      await expect(fs.stat(path.join(HOME, '.agent-handoff', 'exchange', 'hub-room'))).rejects.toThrow();
+    } finally {
+      await fs.rm(data, { recursive: true, force: true });
+    }
+  });
+
   it('uses exit codes for bad usage and unknown ids', () => {
     expect(cli('frobnicate').code).toBe(2);
     expect(cli('export').code).toBe(2);
