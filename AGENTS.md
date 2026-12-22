@@ -5,14 +5,14 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 ## Branches and pull requests
 
 - Permanent branches: `dev` (integration, default) and `main` (releases).
-- Start every work branch from `origin/dev` as `<type>/<description>` (`feat/`, `fix/`, `chore/`; `hotfix/` from `main` only). Never use `claude/` or other agent prefixes.
+- Start every work branch from `origin/dev` as `<type>/<description>` (`feat/`, `fix/`, `docs/`, `chore/`; `hotfix/` from `main` only). Never use `claude/` or other agent prefixes.
 - Pull requests target `dev`, are titled like a Conventional Commit header, and are squash-merged with a blank body.
 - `dev` reaches `main` only through a `chore: merge dev into main` pull request with a merge commit.
 - Write review comments in Conventional Comments format.
 
 ## Commits
 
-Conventional Commits. Scopes in use: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `deps`.
+Conventional Commits. Scopes in use: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `extension`, `deps`.
 
 ## Code rules
 
@@ -28,6 +28,7 @@ Conventional Commits. Scopes in use: `core`, `adapters`, `export`, `cli`, `serve
 bun install
 bun run check     # format, lint and type check (Vite+)
 bun run test      # unit and end-to-end tests (Vite+ / Vitest)
+bun run test:browsers   # the app in the installed Chrome, Edge and Firefox (scratch data)
 bun run cli -- --help
 ```
 

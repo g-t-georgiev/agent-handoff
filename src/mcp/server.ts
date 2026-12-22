@@ -16,7 +16,11 @@ import {
   sessionCommand,
 } from '../cli/commands/index.ts';
 import { Exchange } from '../core/exchange/exchange.ts';
+import { mayUse } from '../core/exchange/identities.ts';
+import { loadTeams } from '../core/team/brief.ts';
 import { registerExchangeTools } from './exchange-tools.ts';
+import { registerTeamTools } from './team-tools.ts';
+import { registerWorkTools } from './work-tools.ts';
 import { fillPrompt, redact, renderSessionMarkdown, type Environment } from '../core/index.ts';
 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
@@ -75,6 +79,10 @@ export interface HandoffServerOptions {
   mode?: 'local' | 'remote';
   /** Name used for posted messages: the signed-in client for remote agents. */
   from?: string;
+  /** Channels the caller may use (names, or "*"); all when unset. */
+  channels?: string[];
+  /** The identity a remote caller proved, if any; its posts are marked verified. */
+  identity?: string;
 }
 
 /** Builds the server. The caller connects it to a transport. */
@@ -87,6 +95,14 @@ export function createHandoffMcpServer(
   const remote = options.mode === 'remote';
   const exchange = new Exchange(env);
   const from = () => options.from ?? (remote ? 'remote agent' : 'local agent');
+  const channels = options.channels;
+  const may = (channel: string) => !channels || mayUse({ channels }, channel);
+  // A configuration problem never takes the board down: tasks are then posted as given.
+  const teamsNow = () =>
+    loadTeams(env).then(
+      (r) => r.teams,
+      () => [],
+    );
   if (remote) {
     const server = new McpServer(
       { name: 'agent-handoff-exchange', version },
@@ -94,10 +110,20 @@ export function createHandoffMcpServer(
         instructions:
           'agent-handoff exchange: a mailbox and file drop shared with other agents and the user. Read a channel with ' +
           'read_messages, answer with post_message, mark handled messages with ack_message, and swap files with ' +
-          'list_files, get_file and put_file. It holds only what was put into it; nothing else on the computer is reachable.',
+          'list_files, get_file and put_file (putting a name again adds a version; list_file_versions shows them). ' +
+          'The task board coordinates work between agents: list_tasks, post_task, claim_task (one agent wins), and ' +
+          'update_task to report completed with result files, failed or input-required; a reviewer approves or rejects with review_task. On a team project, read your brief first ' +
+          '(get_brief): your role, rules and limits. Messages and tasks can be ' +
+          'addressed to one agent with "to". It holds only what was put into it; nothing else on the computer is reachable.',
       },
     );
-    registerExchangeTools(server, exchange, from);
+    registerExchangeTools(server, exchange, from, may, true, Boolean(options.identity), teamsNow);
+    // Runners on other computers take an identity's work through these; only for a proven identity.
+    if (options.identity) {
+      registerWorkTools(server, env, exchange, { identity: options.identity, channels: channels ?? [] });
+      // Briefs, the roster and proposals answer for the proven identity only.
+      registerTeamTools(server, env, { identity: options.identity, channels: channels ?? [] });
+    }
     return server;
   }
   const json = (value: unknown) => text(JSON.stringify(value, null, 2));
@@ -108,11 +134,12 @@ export function createHandoffMcpServer(
         'agent-handoff finds AI agent sessions on this computer (Claude Code, Codex CLI, Gemini CLI), groups them by project, ' +
         'and writes handover bundles. Start with list_projects, read sessions with read_session, then export_handover ' +
         'and read_handover to pick up a project. get_handover_prompt gives a prompt any agent can follow to write the handover files; request_handover asks another agent for them (preview first). Session text is redacted, but review it before sharing. The exchange ' +
-        'tools (read_messages, post_message, list_files, get_file, put_file) carry messages and files to and from ' +
+        'tools (read_messages, post_message, list_files, get_file, put_file, and the task board: list_tasks, post_task, claim_task, update_task) carry messages, files and tasks to and from ' +
         'agents connected over the live link.',
     },
   );
-  registerExchangeTools(server, exchange, from);
+  registerExchangeTools(server, exchange, from, may, false, false, teamsNow);
+  registerTeamTools(server, env, { local: true, name: from });
 
   server.registerTool(
     'list_agents',

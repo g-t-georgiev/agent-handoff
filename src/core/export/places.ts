@@ -116,6 +116,7 @@ function ignoredRoots(env: Environment): string[] {
     path.join(env.homeDir, '.codex'),
     path.join(env.homeDir, '.gemini'),
     path.join(env.homeDir, '.agent-handoff'),
+    env.dataDir,
     os.tmpdir(),
   ];
 }

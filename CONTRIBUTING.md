@@ -13,12 +13,13 @@ Never commit directly to `dev` or `main`.
 
 Name work branches `<type>/<description>`:
 
-| Type                  | For                                                   | Base   |
-| --------------------- | ----------------------------------------------------- | ------ |
-| `feat/` or `feature/` | New features                                          | `dev`  |
-| `fix/` or `bugfix/`   | Bug fixes                                             | `dev`  |
-| `chore/`              | Maintenance, dependencies, docs, tooling, refactoring | `dev`  |
-| `hotfix/`             | Urgent fixes to a release                             | `main` |
+| Type                  | For                                             | Base   |
+| --------------------- | ----------------------------------------------- | ------ |
+| `feat/` or `feature/` | New features                                    | `dev`  |
+| `fix/` or `bugfix/`   | Bug fixes                                       | `dev`  |
+| `docs/`               | Documentation and design documents only         | `dev`  |
+| `chore/`              | Maintenance, dependencies, tooling, refactoring | `dev`  |
+| `hotfix/`             | Urgent fixes to a release                       | `main` |
 
 - The description uses lowercase letters, numbers and hyphens only, 3 to 5 words, with an issue number right after the slash when there is one: `fix/42-null-session-title`.
 - Do not use `release/` or agent prefixes such as `claude/`. Rename such a branch before its first push.
@@ -35,7 +36,7 @@ Name work branches `<type>/<description>`:
 ```
 
 - **Types:** `feat` (minor), `fix` (patch), `perf` (patch), `revert` (patch), `docs`, `style`, `refactor`, `test`, `build`, `ci`, `chore`.
-- **Scopes** name the area touched: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `deps`.
+- **Scopes** name the area touched: `core`, `adapters`, `export`, `cli`, `server`, `ui`, `bridge`, `extension` (the browser extension in `extension/`), `deps`.
 - **Header:** imperative ("add", not "added"), lowercase first letter, no trailing period, at most 72 characters.
 - **Breaking changes:** `!` before the colon (`feat(cli)!: rename --out to --dest`) and a `BREAKING CHANGE:` footer that says how to migrate.
 - One logical change per commit. Never commit `.env` files, credentials or build output.
@@ -47,7 +48,8 @@ Name work branches `<type>/<description>`:
 - **Release PRs** go from `dev` into `main`, are titled `chore: merge dev into main`, and use a **merge commit** with a blank body.
 - **Hotfixes** branch from `main`, merge into `main` with a merge commit titled `chore: merge <branch> into main`, and are then merged back into `dev`.
 - The PR description says what changed, why, and how it was verified.
-- `bun run check` and `bun run test` must pass before review.
+- `bun run check` and `bun run test` must pass before review; for changes to the app or the extension, `bun run test:browsers` too.
+- For changes to how agents are started or prompted, also run `bun scripts/live-agent.ts --agent claude|codex|gemini` (add `--binary <path>` for a compiled build). It starts the real agent on your plan, about eight short runs and, with Claude, a dozen more for its team checks (`--only` picks checks), in temporary homes.
 - Prefer small PRs.
 
 ## Branch protection

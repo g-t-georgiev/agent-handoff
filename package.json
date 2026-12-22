@@ -1,6 +1,6 @@
 {
   "name": "agent-handoff",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Discover AI agent sessions and projects, export handover bundles, and bridge agents over MCP",
   "bin": {
@@ -14,13 +14,16 @@
     "dev:server": "bun --watch src/cli/main.ts serve --port 4317",
     "dev:ui": "vp dev",
     "build": "vp build",
+    "build:extension": "vp build extension && vp build extension --mode content",
     "compile": "vp build && bun scripts/compile.ts",
     "compile:all": "vp build && bun scripts/compile.ts --all",
     "smoke:binary": "bun scripts/smoke-binary.ts",
     "check": "vp check",
     "fmt": "vp fmt",
     "lint": "vp lint",
-    "test": "vp test run"
+    "test": "vp test run",
+    "test:browsers": "vp build && bun run build:extension && bun scripts/test-browsers.ts",
+    "schemas": "bun scripts/schemas.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -35,6 +38,8 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "^21.0.4",
+    "puppeteer-core": "^26.3.0",
     "typescript": "^7.1.2",
     "vite-plus": "^1.11.1"
   },

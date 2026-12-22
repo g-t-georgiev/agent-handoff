@@ -42,8 +42,14 @@ try {
     const reader = server.stdout.getReader();
     const { value } = await reader.read();
     const { url } = JSON.parse(new TextDecoder().decode(value)) as { url: string };
-    const page = await (await fetch(url)).text();
+    const index = await fetch(url);
+    const page = await index.text();
     assert.match(page, /<div id="root">/, 'the embedded UI was not served');
+    assert.equal(index.headers.get('cache-control'), 'no-cache', 'browsers would keep an old app after an update');
+    const asset = await fetch(new URL(/src="([^"]+)"/.exec(page)![1]!, url));
+    assert.match(asset.headers.get('cache-control') ?? '', /immutable/);
+    const gone = await fetch(new URL('/assets/index-00000000.js', url));
+    assert.equal(gone.headers.get('cache-control'), 'no-cache');
     const status = await fetch(new URL('/api/mcp/status', url));
     assert.equal(status.status, 200);
     console.log(`serve: UI and API answer at ${url}`);

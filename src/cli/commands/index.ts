@@ -70,7 +70,7 @@ import type { MeshyClient } from '../../core/meshy/client.ts';
 import { exportMeshyCatalog } from '../../core/meshy/export.ts';
 import { NotFoundError, UsageError } from './errors.ts';
 import { meshyFromEnv, taskFilters } from './meshy.ts';
-import { readExchangeReplies } from './handover-request.ts';
+import { readExchangeReplies, shellArgs } from './handover-request.ts';
 
 export { NotFoundError, UsageError } from './errors.ts';
 export * from './meshy.ts';
@@ -309,10 +309,13 @@ const FILL_ARGS: Record<FillAgent, { command: string; args: (instruction: string
       instruction,
       '--permission-mode',
       'acceptEdits',
+      // --tools, so no other tool that runs commands is left (Claude Code has PowerShell on Windows).
+      '--tools',
+      'Read,Glob,Grep,Edit,Write',
       '--allowedTools',
       'Read,Glob,Grep,Edit,Write',
       '--disallowedTools',
-      'Bash,WebFetch,WebSearch',
+      'Bash,PowerShell,WebFetch,WebSearch',
     ],
   },
   codex: {
@@ -375,7 +378,7 @@ export async function handoverFillCommand(plan: HandoverFillPlan): Promise<Hando
   let exitCode: number;
   try {
     exitCode = await new Promise<number>((resolve, reject) => {
-      const child = spawn(plan.command, plan.args, {
+      const child = spawn(plan.command, shellArgs(plan.args, plan.shell), {
         cwd: plan.dir,
         stdio: ['ignore', 'inherit', 'inherit'],
         shell: plan.shell,

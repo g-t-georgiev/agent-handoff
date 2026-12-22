@@ -11,9 +11,13 @@
 //     8707); refresh tokens rotate on every use.
 //
 // Approval is the security boundary: the authorize page is reachable through
-// the tunnel, so it never approves anything by itself. Each request gets a
-// one-time code that is printed only in the terminal running agent-handoff;
-// whoever approves must type it in. Wrong codes count against the request.
+// the tunnel, so it never approves anything by itself. Each request (kept in
+// pending.ts) is approved one of two ways:
+//
+//   - the one-time code printed only where agent-handoff runs is typed on the
+//     page (wrong codes count against the request), or
+//   - the operator approves the request's label with `mcp approve <label>` or
+//     in the app, while the page waits and then carries on.
 //
 // Tokens are random and stored only as SHA-256 hashes, in a file readable by
 // the user alone (mode 0600) in agent-handoff's data folder, never in git.
@@ -21,6 +25,8 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { normalizeCode, PendingSignIns, viewOf, type PendingClient, type PendingRecord } from './pending.ts';
+import { readState, replaceFile } from '../core/state-file.ts';
 
 /** Hosts whose redirect URIs are accepted without --allow-redirect-host. */
 export const KNOWN_REDIRECT_HOSTS = [
@@ -36,17 +42,18 @@ const KNOWN_CLIENT_ID_HOSTS = ['claude.ai', 'claude.com', 'anthropic.com', 'chat
 const ACCESS_TTL_S = 60 * 60;
 const REFRESH_TTL_S = 30 * 24 * 60 * 60;
 const CODE_TTL_MS = 5 * 60 * 1000;
-const APPROVAL_TTL_MS = 10 * 60 * 1000;
-const APPROVAL_ATTEMPTS = 5;
 const MAX_CLIENTS = 50;
-const MAX_PENDING = 20;
+/** Seconds between checks while the sign-in page waits for the operator. */
+const WAIT_REFRESH_S = 3;
 
-/** A request waiting for the user to type the terminal code. */
+/** A new sign-in request, for whoever runs the server. */
 export interface ApprovalRequest {
   id: string;
+  /** Shown on the sign-in page; `mcp approve <label>` approves it. Not a secret. */
+  label: string;
   clientName: string;
   redirectHost: string;
-  /** The code to print in the terminal. Never shown on the page. */
+  /** The code to print in the terminal. Never shown on the page, never stored. */
   code: string;
 }
 
@@ -59,22 +66,15 @@ export interface OAuthOptions {
   stateFile: string;
   /** Extra redirect hosts to accept (exact host names). */
   extraRedirectHosts?: string[];
-  /** Called with each new authorization request; print the code to the terminal. */
+  /** Called with each new authorization request; print the code to the terminal (or only the label). */
   onApprovalRequest: (request: ApprovalRequest) => void;
   /** Fetch for client ID metadata documents (tests pass their own). */
   fetch?: (input: URL | string, init?: RequestInit) => Promise<Response>;
   now?: () => number;
 }
 
-interface Client {
-  client_id: string;
-  client_name?: string;
-  redirect_uris: string[];
-  token_endpoint_auth_method: 'none' | 'client_secret_post' | 'client_secret_basic';
-  /** SHA-256 of the client secret, for confidential clients. */
-  secret_hash?: string;
-  created_at: number;
-}
+/** A registered client; `secret_hash` is the SHA-256 of a confidential client's secret. */
+type Client = PendingClient;
 
 interface TokenRecord {
   kind: 'access' | 'refresh';
@@ -87,19 +87,6 @@ interface TokenRecord {
 interface State {
   clients: Record<string, Client>;
   tokens: Record<string, TokenRecord>;
-}
-
-interface Pending {
-  id: string;
-  client: Client;
-  redirect_uri: string;
-  state?: string;
-  code_challenge: string;
-  scope: string;
-  resource: string;
-  code: string;
-  attempts: number;
-  expires_at: number;
 }
 
 interface IssuedCode {
@@ -136,14 +123,6 @@ function sameSecret(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** A code that is easy to type from a terminal: 8 characters without look-alikes. */
-function approvalCode(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = randomBytes(8);
-  const chars = [...bytes].map((b) => alphabet[b % alphabet.length]);
-  return `${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`;
-}
-
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -156,12 +135,13 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const oauthError = (error: string, description: string, status = 400) =>
   json({ error, error_description: description }, status);
 
-function page(title: string, body: string, status = 200): Response {
+function page(title: string, body: string, status = 200, refreshS?: number): Response {
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+      (refreshS ? `<meta http-equiv="refresh" content="${refreshS}">` : '') +
       `<title>${escapeHtml(title)}</title><style>body{font:16px system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.5}` +
       `input{font:inherit;font-size:1.3rem;letter-spacing:.15em;padding:.4rem;width:12rem;text-transform:uppercase}button{font:inherit;padding:.4rem 1rem;margin-right:.5rem}` +
-      `.warn{background:#fff4e5;padding:.6rem .8rem;border-radius:6px}</style></head><body>${body}</body></html>`,
+      `.warn{background:#fff4e5;padding:.6rem .8rem;border-radius:6px}.label{font:600 1.4rem ui-monospace,monospace;letter-spacing:.15em}</style></head><body>${body}</body></html>`,
     {
       status,
       headers: {
@@ -180,7 +160,8 @@ function page(title: string, body: string, status = 200): Response {
 export class OAuthServer {
   private state: State = { clients: {}, tokens: {} };
   private loaded = false;
-  private readonly pending = new Map<string, Pending>();
+  /** Sign-in requests waiting for a decision, shared with the CLI and the app. */
+  readonly pending: PendingSignIns;
   private readonly codes = new Map<string, IssuedCode>();
   private readonly redirectHosts: Set<string>;
   private readonly now: () => number;
@@ -188,6 +169,7 @@ export class OAuthServer {
   constructor(private readonly options: OAuthOptions) {
     this.redirectHosts = new Set([...KNOWN_REDIRECT_HOSTS, ...(options.extraRedirectHosts ?? [])]);
     this.now = options.now ?? Date.now;
+    this.pending = new PendingSignIns(path.join(path.dirname(options.stateFile), 'pending.json'), this.now);
   }
 
   /** RFC 9728 metadata, also linked from 401 responses. */
@@ -197,12 +179,8 @@ export class OAuthServer {
 
   private async load(): Promise<void> {
     if (this.loaded) return;
-    try {
-      const parsed = JSON.parse(await fs.readFile(this.options.stateFile, 'utf8')) as Partial<State>;
-      this.state = { clients: parsed.clients ?? {}, tokens: parsed.tokens ?? {} };
-    } catch {
-      this.state = { clients: {}, tokens: {} };
-    }
+    const parsed = ((await readState(this.options.stateFile)) ?? {}) as Partial<State>;
+    this.state = { clients: parsed.clients ?? {}, tokens: parsed.tokens ?? {} };
     this.loaded = true;
     this.prune();
   }
@@ -213,7 +191,6 @@ export class OAuthServer {
       if (record.expires_at <= nowS) delete this.state.tokens[hash];
     }
     const nowMs = this.now();
-    for (const [id, p] of this.pending) if (p.expires_at <= nowMs) this.pending.delete(id);
     for (const [code, c] of this.codes) if (c.expires_at <= nowMs) this.codes.delete(code);
   }
 
@@ -221,7 +198,7 @@ export class OAuthServer {
     await fs.mkdir(path.dirname(this.options.stateFile), { recursive: true, mode: 0o700 });
     const temp = `${this.options.stateFile}.${process.pid}.tmp`;
     await fs.writeFile(temp, JSON.stringify(this.state, null, 2), { mode: 0o600 });
-    await fs.rename(temp, this.options.stateFile);
+    await replaceFile(temp, this.options.stateFile);
     // On POSIX, also tighten a file created by an older version.
     await fs.chmod(this.options.stateFile, 0o600).catch(() => {});
   }
@@ -242,11 +219,30 @@ export class OAuthServer {
     };
   }
 
+  /** The registered clients, newest first: id, name and when it registered. */
+  async clients(): Promise<Array<{ clientId: string; clientName: string; created: string; signedIn: boolean }>> {
+    await this.load();
+    const nowS = this.now() / 1000;
+    const active = new Set(
+      Object.values(this.state.tokens)
+        .filter((t) => t.expires_at > nowS)
+        .map((t) => t.client_id),
+    );
+    return Object.values(this.state.clients)
+      .sort((a, b) => b.created_at - a.created_at)
+      .map((c) => ({
+        clientId: c.client_id,
+        clientName: c.client_name ?? c.client_id,
+        created: new Date(c.created_at * 1000).toISOString(),
+        signedIn: active.has(c.client_id),
+      }));
+  }
+
   /** Forgets every client and token: all connectors must sign in again. */
   async revokeAll(): Promise<void> {
     await this.load();
     this.state = { clients: {}, tokens: {} };
-    this.pending.clear();
+    await this.pending.clear();
     this.codes.clear();
     await this.save();
   }
@@ -285,6 +281,7 @@ export class OAuthServer {
     if (route === '/register' && request.method === 'POST') return this.register(request);
     if (route === '/authorize' && request.method === 'GET') return this.authorize(url);
     if (route === '/authorize' && request.method === 'POST') return this.approve(request);
+    if (route === '/authorize/wait' && request.method === 'GET') return this.wait(url);
     if (route === '/token' && request.method === 'POST') return this.token(request);
     return undefined;
   }
@@ -431,73 +428,109 @@ export class OAuthServer {
     }
     const resource = q.get('resource') ?? this.options.resource;
     if (resource !== this.options.resource) return back('invalid_target', 'Unknown resource.');
-    if (this.pending.size >= MAX_PENDING) return back('temporarily_unavailable', 'Too many open sign-in requests.');
-
-    const pending: Pending = {
-      id: token(24),
+    const opened = await this.pending.open({
       client,
       redirect_uri: redirectUri,
       ...(q.get('state') ? { state: q.get('state')! } : {}),
       code_challenge: challenge,
       scope: 'mcp',
       resource,
-      code: approvalCode(),
-      attempts: 0,
-      expires_at: this.now() + APPROVAL_TTL_MS,
-    };
-    this.pending.set(pending.id, pending);
-    const name = client.client_name ?? client.client_id;
-    const redirectHost = new URL(redirectUri).hostname;
-    this.options.onApprovalRequest({ id: pending.id, clientName: name, redirectHost, code: pending.code });
-    return this.approvalPage(pending);
+    });
+    if (!opened) return back('temporarily_unavailable', 'Too many open sign-in requests.');
+    const { record, code } = opened;
+    const view = viewOf(record);
+    this.options.onApprovalRequest({
+      id: record.id,
+      label: record.label,
+      clientName: view.clientName,
+      redirectHost: view.redirectHost,
+      code,
+    });
+    return this.approvalPage(record);
   }
 
-  private approvalPage(pending: Pending, message?: string): Response {
+  private approvalPage(pending: PendingRecord, message?: string): Response {
     const name = pending.client.client_name ?? pending.client.client_id;
     const host = new URL(pending.redirect_uri).hostname;
+    const id = escapeHtml(pending.id);
     return page(
       'Connect to agent-handoff',
       `<h1>Connect ${escapeHtml(name)} to agent-handoff?</h1>` +
         `<p>${escapeHtml(name)} (returning to <b>${escapeHtml(host)}</b>) asks to use the agent-handoff exchange: read and post messages, and get and put files in the exchange folder. It cannot reach any other file on the computer.</p>` +
-        `<p class="warn">Only approve if you started this connection yourself. Type the code shown in the terminal where <code>agent-handoff mcp serve --http</code> runs.</p>` +
+        `<p class="warn">Only approve if you started this connection yourself.</p>` +
         (message ? `<p><b>${escapeHtml(message)}</b></p>` : '') +
-        `<form method="post" action="/authorize"><input type="hidden" name="request" value="${escapeHtml(pending.id)}">` +
+        `<p>Type the code shown where agent-handoff runs:</p>` +
+        `<form method="post" action="/authorize"><input type="hidden" name="request" value="${id}">` +
         `<p><input name="code" autocomplete="off" autofocus required maxlength="9" placeholder="ABCD-1234"></p>` +
-        `<button name="decision" value="approve">Approve</button><button name="decision" value="deny" formnovalidate>Deny</button></form>`,
+        `<button name="decision" value="approve">Approve</button><button name="decision" value="deny" formnovalidate>Deny</button></form>` +
+        `<p>Or ask whoever runs it to approve request <span class="label">${escapeHtml(pending.label)}</span> (<code>agent-handoff mcp approve ${escapeHtml(pending.label)}</code>, or Team setup in the app), then:</p>` +
+        `<form method="get" action="/authorize/wait"><input type="hidden" name="request" value="${id}"><button>Wait for approval</button></form>`,
     );
+  }
+
+  /** The page shown while the operator decides; it checks again every few seconds. */
+  private waitingPage(pending: PendingRecord): Response {
+    return page(
+      'Waiting for approval',
+      `<h1>Waiting for approval</h1><p>Request <span class="label">${escapeHtml(pending.label)}</span> is waiting for whoever runs agent-handoff to approve it. This page checks again every ${WAIT_REFRESH_S} seconds; the request expires 10 minutes after it started.</p>` +
+        `<form method="post" action="/authorize"><input type="hidden" name="request" value="${escapeHtml(pending.id)}">` +
+        `<button name="decision" value="code">I have the code</button><button name="decision" value="deny">Cancel</button></form>`,
+      200,
+      WAIT_REFRESH_S,
+    );
+  }
+
+  private back(pending: PendingRecord, params: Record<string, string>): Response {
+    const target = new URL(pending.redirect_uri);
+    for (const [k, v] of Object.entries(params)) target.searchParams.set(k, v);
+    if (pending.state) target.searchParams.set('state', pending.state);
+    target.searchParams.set('iss', this.options.issuer);
+    return Response.redirect(target.toString(), 302);
+  }
+
+  private expired(): Response {
+    return page('Expired', '<h1>This request has expired</h1><p>Start the connection again.</p>', 400);
+  }
+
+  /** GET /authorize/wait: carries on once the operator decided, or keeps waiting. */
+  private async wait(url: URL): Promise<Response> {
+    const pending = await this.pending.get(url.searchParams.get('request') ?? '');
+    if (!pending) return this.expired();
+    if (pending.decision === 'denied') {
+      await this.pending.remove(pending.id);
+      return this.back(pending, { error: 'access_denied', error_description: 'The request was denied.' });
+    }
+    if (pending.decision === 'approved') return this.finish(pending);
+    return this.waitingPage(pending);
   }
 
   private async approve(request: Request): Promise<Response> {
     this.prune();
     const form = await request.formData().catch(() => undefined);
     const id = field(form, 'request');
-    const pending = this.pending.get(id);
-    if (!pending) return page('Expired', '<h1>This request has expired</h1><p>Start the connection again.</p>', 400);
-    const redirect = (params: Record<string, string>) => {
-      const target = new URL(pending.redirect_uri);
-      for (const [k, v] of Object.entries(params)) target.searchParams.set(k, v);
-      if (pending.state) target.searchParams.set('state', pending.state);
-      target.searchParams.set('iss', this.options.issuer);
-      return Response.redirect(target.toString(), 302);
-    };
-    if (field(form, 'decision') === 'deny') {
-      this.pending.delete(id);
-      return redirect({ error: 'access_denied', error_description: 'The user denied the request.' });
+    const pending = await this.pending.get(id);
+    if (!pending) return this.expired();
+    const decision = field(form, 'decision');
+    if (decision === 'deny' || pending.decision === 'denied') {
+      await this.pending.remove(id);
+      return this.back(pending, { error: 'access_denied', error_description: 'The request was denied.' });
     }
-    const typed = field(form, 'code')
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '');
-    const expected = pending.code.replace('-', '');
-    if (typed.length !== expected.length || !sameSecret(typed, expected)) {
-      pending.attempts++;
-      if (pending.attempts >= APPROVAL_ATTEMPTS) {
-        this.pending.delete(id);
-        return redirect({ error: 'access_denied', error_description: 'Too many wrong codes.' });
-      }
-      return this.approvalPage(pending, `Wrong code. ${APPROVAL_ATTEMPTS - pending.attempts} tries left.`);
+    if (decision === 'code') return this.approvalPage(pending);
+    // Approved by the operator meanwhile: no code needed.
+    if (pending.decision === 'approved') return this.finish(pending);
+    const checked = await this.pending.checkCode(id, normalizeCode(field(form, 'code')));
+    if (!checked.ok) {
+      if (!checked.left)
+        return this.back(pending, { error: 'access_denied', error_description: 'Too many wrong codes.' });
+      return this.approvalPage(checked.record ?? pending, `Wrong code. ${checked.left} tries left.`);
     }
-    this.pending.delete(id);
+    return this.finish(checked.record);
+  }
+
+  /** Ends an approved request: a one-time authorization code back to the client. */
+  private async finish(request: PendingRecord): Promise<Response> {
+    const pending = await this.pending.take(request.id);
+    if (!pending) return this.expired();
     const code = token(32);
     this.codes.set(sha256(code), {
       client_id: pending.client.client_id,
@@ -512,7 +545,7 @@ export class OAuthServer {
       this.state.clients[pending.client.client_id] = pending.client;
       await this.save();
     }
-    return redirect({ code });
+    return this.back(pending, { code });
   }
 
   /** Authenticates the client at the token endpoint. Returns the client id or an error response. */

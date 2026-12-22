@@ -66,7 +66,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('the PROJECT_HANDOVER layout', () => {
@@ -266,7 +266,8 @@ describe('prompts and fill', () => {
     const plan = await handoverFillPlan(bundle.dir);
     expect(plan.command).toBe('claude');
     expect(plan.args).toContain('acceptEdits');
-    expect(plan.args.join(' ')).toContain('--disallowedTools Bash,WebFetch,WebSearch');
+    expect(plan.args.join(' ')).toContain('--disallowedTools Bash,PowerShell,WebFetch,WebSearch');
+    expect(plan.args.join(' ')).toContain('--tools Read,Glob,Grep,Edit,Write ');
     expect(plan.sessions).toBe(2);
     expect((await handoverFillPlan(bundle.dir, 'gemini')).args).toContain('auto_edit');
     await expect(handoverFillPlan(bundle.dir, 'nope')).rejects.toThrow();
@@ -346,7 +347,12 @@ describe('handover request', () => {
     const preview = await handoverRequestCommand(env, { via: 'agent', cwd: repo, bundle: bundle.dir });
     expect(preview.applied).toBe(false);
     expect(preview.command).toBe('claude');
-    expect(preview.args!.join(' ')).toContain('--disallowedTools Edit,Write');
+    // Read and search only, whatever the user's or the repository's settings allow.
+    expect(preview.args).toContain('--restricted');
+    expect(preview.args!.join(' ')).toContain('--tools Read,Glob,Grep --allowedTools Read,Glob,Grep --disallowedTools');
+    // Without a shell of its own, it gets the Git state in the prompt.
+    expect(preview.prompt).toContain('read by agent-handoff');
+    expect(preview.prompt).toContain('# Git state: ');
     expect(preview.args!.join(' ')).not.toContain('MASTER_CONTEXT');
 
     let seen: { cwd: string; input: string } | undefined;

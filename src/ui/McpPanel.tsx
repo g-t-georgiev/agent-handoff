@@ -71,7 +71,7 @@ export function McpPanel({ agents, onChanged }: { agents: AgentInfo[]; onChanged
   const writable = preview?.changes.some((c) => ['add', 'create', 'update', 'remove'].includes(c.status));
 
   return (
-    <section className="detail mcp">
+    <section className="detail mcp" data-tour="mcp-panel">
       <h2>MCP servers per agent</h2>
       {states ? (
         <ul className="mcp-states">

@@ -30,7 +30,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await client.close();
-  await fs.rm(outDir, { recursive: true, force: true });
+  await fs.rm(outDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('agent-handoff MCP server', () => {
@@ -38,23 +38,44 @@ describe('agent-handoff MCP server', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'ack_message',
+      'claim_paths',
+      'claim_task',
+      'comment_task',
       'export_handover',
+      'get_brief',
       'get_file',
       'get_handover_prompt',
+      'get_standup',
+      'get_team',
+      'get_usage',
       'list_agents',
       'list_channels',
+      'list_file_versions',
       'list_files',
       'list_projects',
+      'list_tasks',
       'post_message',
+      'post_task',
+      'propose_team_change',
       'put_file',
       'read_handover',
       'read_messages',
       'read_session',
+      'release_paths',
       'request_handover',
+      'review_task',
+      'update_task',
       'write_handover',
     ]);
     const prompt = await client.getPrompt({ name: 'handover', arguments: { dir: '/tmp/x' } });
     expect(JSON.stringify(prompt.messages)).toContain('write_handover');
+  });
+
+  it('asks a local agent which member it works as before giving a brief', async () => {
+    const unnamed = await call('get_brief', {});
+    expect(unnamed.isError).toBe(true);
+    const named = await call('get_brief', { member: 'Codex' });
+    expect(named.content[0]!.text).toBe('Codex is not a member of any team on this hub.');
   });
 
   it('lists projects across agents with redacted titles', async () => {

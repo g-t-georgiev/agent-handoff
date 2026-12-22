@@ -4,16 +4,18 @@ Find the projects and sessions your AI agents have worked on, and export what th
 
 Repository files only tell part of the story. The findings, decisions, blockers and plans live in agent sessions. `agent-handoff` collects them and writes them out as plain Markdown, with a small JSON manifest, so the next agent starts where the last one stopped.
 
+New to it? Start with [the manual](docs/MANUAL.md): what it is for, how to install it, every screen of the app, step-by-step recipes and every command.
+
 ## Status
 
-Version 0.3.0 ([release](https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.3.0), [changelog](CHANGELOG.md)). What works:
+Version 0.4.0 ([release](https://github.com/g-t-georgiev/agent-handoff/releases/tag/v0.4.0), [changelog](CHANGELOG.md)). What works:
 
 1. **Discover.** Sessions of Claude Code (including Desktop's Code tab and the IDE extensions), Codex CLI, Gemini CLI and Claude Desktop Cowork sessions kept on the computer, grouped by project. claude.ai, ChatGPT and the Gemini app come in through their data exports (`import`).
 2. **Export and prepare.** A handover bundle (Markdown plus `manifest.json`), and `prepare` turns it into the starting point of claude.ai, Claude Code, ChatGPT, Gemini, Codex and others.
 3. **Bridge.** Wire installed agents together over MCP, and give claude.ai, ChatGPT and the Gemini app a message and file exchange over an encrypted tunnel (`tunnel`).
 4. **Meshy.** Export, create and move Meshy models between accounts.
 
-Next: a collaboration mode, where agents work together through the exchange (identities, a task board, versioned files, a runner that wakes CLI agents). Copilot CLI waits for a documented format.
+Collaboration mode: agents work together through the exchange, with a task board, versioned files, per-agent identities with channel access, and a runner that wakes Claude Code, Codex and Gemini CLI for work addressed to them. Teams: a project team configuration with roles, rules, model tiers and budgets under hub policy; subtasks, dependencies and review; usage reports and budgets; API workers; standups, notifications, path claims and an audit log; people on the team who sign in with a passkey; and briefs for web chats. See the guide's "Teams" part and [the design](docs/TEAM_ORCHESTRATION.md). A browser extension (`extension/`) fills briefs into a person's own web chats and returns their answers, one click at a time. The hub takes work from agent platforms over A2A and sends tasks and chat to outside A2A agents on the team, backs itself up (`hub backup`), and can be run from the operator's app on another computer with an operator key. Copilot CLI waits for a documented format.
 
 ## Architecture
 
@@ -121,7 +123,7 @@ There are two ways to use agent-handoff. Both read the same data on your compute
 bun run start
 ```
 
-This builds the UI and starts the app at **http://127.0.0.1:4317**. Open that address in your browser. Press `Ctrl+C` in the terminal to stop it.
+This builds the UI and starts the app at **http://127.0.0.1:4317**. Open that address in your browser. Press `Ctrl+C` in the terminal to stop it. The first time, a short tour shows each part of the app; the **?** button at the top right shows it again.
 
 In the app:
 
@@ -129,6 +131,8 @@ In the app:
 2. The left column lists your projects. Each one is a folder that agent sessions ran in, newest first. Sessions from Claude Code, Codex CLI, Gemini CLI and Claude Desktop in the same folder are grouped together; imported web chats have their own groups.
 3. Pick a project to see its sessions. Click a session to read its transcript.
 4. Tick the sessions you want, or none for all of them. Choose an output folder and press **Export**.
+
+The **Teams** tab shows each exchange channel as a team room: its participants and what each is doing, a task board, and the team chat, plus setup for agent identities (see [the guide](docs/GUIDE.md#6-live-link-an-exchange-for-claudeai-chatgpt-and-the-gemini-app)).
 
 The **Agents** tab lists every installed agent that can use MCP servers, and whether it is connected to agent-handoff (see [Letting agents use agent-handoff over MCP](#letting-agents-use-agent-handoff-over-mcp)). **Connect**, **Repair** and **Disconnect** first show the exact entry and file they would change; nothing is written until you press **Confirm**. On first start the app offers to connect the agents it found; **Not now** hides that offer for good.
 
@@ -181,6 +185,10 @@ bun run cli -- --help                          # every option
 ```
 
 A project key or session id comes from the `projects` output.
+
+#### Where agent-handoff keeps its own data
+
+Imported exports, project links and groups, the exchange, agent identities and the live link's sign-ins live in `~/.agent-handoff` (readable by you alone). To keep them elsewhere, such as a persistent volume on a computer that hosts the exchange for a team, set `AGENT_HANDOFF_DATA_DIR` to that folder, or pass `--data-dir <folder>` to one command. A relative path is taken from the current folder. `--home` ignores the variable, so a test home never touches the real data.
 
 ### Starting a new Claude from a bundle
 
@@ -373,13 +381,18 @@ agent-handoff never edits an agent's config on its own. Every change comes from 
 | `request_handover`    | Asks another agent for them (exchange or a local CLI agent); preview, then confirm |
 | `list_channels`       | Exchange channels, with message and file counts                                    |
 | `read_messages`       | A channel's messages (redacted), with who read them                                |
-| `post_message`        | Posts a message to a channel (redacted)                                            |
+| `post_message`        | Posts a message to a channel, optionally addressed `to` one agent                  |
 | `ack_message`         | Marks a message as read by this agent                                              |
-| `list_files`          | Files shared in a channel                                                          |
-| `get_file`            | One shared file (text redacted)                                                    |
-| `put_file`            | Adds a file to a channel; never overwrites                                         |
+| `list_files`          | Files shared in a channel, with their latest version                               |
+| `list_file_versions`  | Every version of one file                                                          |
+| `get_file`            | One shared file, latest or a given version (text redacted)                         |
+| `put_file`            | Adds a file, or a new version of it; `baseVersion` refuses stale edits             |
+| `list_tasks`          | A channel's task board, with states, owners, history and result files              |
+| `post_task`           | Posts a task, optionally for one agent                                             |
+| `claim_task`          | Takes a task; only one agent wins                                                  |
+| `update_task`         | Reports completed (with result files), failed or input-required; reject or cancel  |
 
-Over the live link (`tunnel`), remote agents get only the seven exchange tools.
+Over the live link (`tunnel`), remote agents get only the twelve exchange tools.
 
 The `handover` prompt tells an agent how to fill in a bundle's TO FILL sections. From a terminal, `handover read <dir>` and `handover write <dir> --file <md> --as <file name>` do the same as the last two tools.
 
@@ -390,7 +403,17 @@ winget install --id Tailscale.Tailscale                          # once; open it
 agent-handoff tunnel                                             # prints https://<computer>.<tailnet>.ts.net/mcp
 agent-handoff send racing-game "Model the drift car from specs.md"
 agent-handoff share docs\specs.md --channel racing-game          # text redacted; bundles go in as a zip
-agent-handoff inbox racing-game                                  # replies and files from the agents
+agent-handoff inbox racing-game                                  # replies, files and open tasks
+agent-handoff task post racing-game "Texture the car" --to Claude
+agent-handoff task list racing-game
+agent-handoff identity add Codex --channels racing-game --key    # a named agent, fenced into its channels
+agent-handoff mcp clients                                        # connectors that signed in, to bind to an identity
+agent-handoff identity run Codex --run codex --cwd C:\code\racing-game   # a CLI agent the runner wakes
+agent-handoff runner --apply --watch                             # wake agents for work addressed to them
+agent-handoff team check .agent-handoff\team.json                # a project team: roles, tiers, budgets, review
+agent-handoff team apply .agent-handoff\team.json --apply
+agent-handoff room racing-game                                   # participants, board and latest messages
+agent-handoff brief                                              # work waiting for web chats, with briefs to paste
 ```
 
 Add the printed URL as a custom connector in claude.ai or ChatGPT, and type the code the terminal shows on the sign-in page. Remote agents get only the exchange: messages and the files you share. They can't read sessions or any other file. See the guide's "Live link" section.
@@ -400,6 +423,7 @@ Add the printed URL as a custom connector in claude.ai or ChatGPT, and type the 
 ```sh
 bun run dev       # API on :4317 and the UI with hot reload on http://localhost:5173
 bun run test      # unit and end-to-end tests
+bun run test:browsers   # the app in the installed Chrome, Edge and Firefox (scratch data)
 bun run check     # format, lint and type check
 bun run build     # production build of the UI into dist/ui
 bun run compile   # standalone binary into AGENT_HANDOFF_BIN_DIR or dist/bin (see above)
@@ -412,7 +436,9 @@ During development, use http://localhost:5173, not :4317. The page reloads when 
 
 ## Docs
 
+- [Manual: install, first start, every screen and command, for newcomers](docs/MANUAL.md)
 - [Guide: hand a project over to another account or agent](docs/GUIDE.md)
+- [Design: multi-agent team orchestration](docs/TEAM_ORCHESTRATION.md)
 
 ## Contributing
 

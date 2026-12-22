@@ -11,6 +11,8 @@ import {
   type ExchangeFile,
   type ExchangeMessage,
 } from '../../core/exchange/exchange.ts';
+import { USER_NAME } from '../../core/exchange/identities.ts';
+import { TaskBoard, type ExchangeTask } from '../../core/exchange/tasks.ts';
 import { zipFolder } from '../../core/export/zip.ts';
 import { redact, type Environment } from '../../core/index.ts';
 import { UsageError } from './errors.ts';
@@ -20,10 +22,18 @@ const usage = <T>(run: () => Promise<T>) =>
     throw error instanceof ExchangeError ? new UsageError(error.message) : error;
   });
 
-/** `send <channel> <text>`: posts a message as the user. */
-export function sendCommand(env: Environment, input: { channel?: string; text?: string; replyTo?: number }) {
+/** `send <channel> <text>`: posts a message as the user, optionally addressed to one agent. */
+export function sendCommand(
+  env: Environment,
+  input: { channel?: string; text?: string; replyTo?: number; to?: string },
+) {
   if (!input.channel || !input.text) throw new UsageError('Use: agent-handoff send <channel> "<message>"');
-  return usage(() => new Exchange(env).post(input.channel!, 'user', input.text!, input.replyTo));
+  return usage(() =>
+    new Exchange(env).post(input.channel!, 'user', input.text!, {
+      ...(input.replyTo !== undefined ? { replyTo: input.replyTo } : {}),
+      ...(input.to !== undefined ? { to: input.to } : {}),
+    }),
+  );
 }
 
 export interface InboxResult {
@@ -31,6 +41,8 @@ export interface InboxResult {
   channel?: string;
   messages?: ExchangeMessage[];
   files?: ExchangeFile[];
+  /** Tasks still open on the channel's board. */
+  tasks?: ExchangeTask[];
 }
 
 /** `inbox [channel]`: the channels, or one channel's messages and files. */
@@ -42,6 +54,7 @@ export function inboxCommand(env: Environment, input: { channel?: string; since?
       channel: input.channel,
       messages: await exchange.read(input.channel, input.since ?? 0),
       files: await exchange.files(input.channel),
+      tasks: await new TaskBoard(exchange).list(input.channel, { open: true }),
     };
   });
 }
@@ -64,6 +77,7 @@ export async function shareCommand(
   const info = await fs.stat(source).catch(() => undefined);
   if (!info) throw new UsageError(`${source} does not exist.`);
   const exchange = new Exchange(env);
+  const me = { name: USER_NAME };
   if (info.isDirectory()) {
     const manifest = await fs.readFile(path.join(source, 'manifest.json'), 'utf8').catch(() => '');
     if (!manifest.includes('"agent-handoff"')) {
@@ -74,7 +88,10 @@ export async function shareCommand(
     const zip = await zipFolder(source);
     try {
       const data = new Uint8Array(await fs.readFile(zip));
-      return { channel: input.channel, ...(await usage(() => exchange.put(input.channel!, path.basename(zip), data))) };
+      return {
+        channel: input.channel,
+        ...(await usage(() => exchange.put(input.channel!, path.basename(zip), data, undefined, me))),
+      };
     } finally {
       await fs.rm(zip, { force: true });
     }
@@ -83,10 +100,12 @@ export async function shareCommand(
   const raw = new Uint8Array(await fs.readFile(source));
   if (isTextFile(name)) {
     const cleaned = redact(new TextDecoder().decode(raw));
-    const put = await usage(() => exchange.put(input.channel!, name, new TextEncoder().encode(cleaned.text)));
+    const put = await usage(() =>
+      exchange.put(input.channel!, name, new TextEncoder().encode(cleaned.text), undefined, me),
+    );
     return { channel: input.channel, ...put, redacted: Object.values(cleaned.counts).reduce((a, b) => a + b, 0) };
   }
-  const put = await usage(() => exchange.put(input.channel!, name, raw));
+  const put = await usage(() => exchange.put(input.channel!, name, raw, undefined, me));
   return {
     channel: input.channel,
     ...put,

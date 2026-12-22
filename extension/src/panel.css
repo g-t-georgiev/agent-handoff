@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light dark;
+  font:
+    13px/1.45 system-ui,
+    sans-serif;
+}
+body {
+  margin: 0;
+  padding: 12px;
+}
+h1 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+h2 {
+  font-size: 13px;
+  margin: 16px 0 6px;
+}
+.meta {
+  opacity: 0.75;
+}
+.error {
+  color: #c0392b;
+}
+.ok {
+  color: #1e8449;
+}
+label {
+  display: block;
+  margin: 6px 0;
+}
+input[type='text'],
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+textarea {
+  min-height: 9em;
+}
+button {
+  font: inherit;
+  margin: 4px 6px 4px 0;
+}
+button.primary {
+  font-weight: 600;
+}
+ul.tasks {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+ul.tasks li button {
+  width: 100%;
+  text-align: left;
+  margin: 2px 0;
+}
+ul.tasks li.selected button {
+  outline: 2px solid currentColor;
+}
+.site {
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  padding: 6px 0;
+}
+.site label {
+  display: inline-block;
+  margin-right: 12px;
+}
+details summary {
+  cursor: pointer;
+}
