@@ -331,7 +331,7 @@ Tick an item once it has worked live, with the date and version. A release that 
 - [ ] People: an invite, a passkey on a real device, chat, comments and tasks on the hub's `/team/` page, and `person end` or `remove` during a session. By hand: a fake passkey.
 - [ ] Web chats with `brief`: paste the brief into a real chat, bring the answer back.
 - [ ] The browser extension, loaded into Chrome and used on chatgpt.com, claude.ai and gemini.google.com: pairing, Fill, Read, Send answer, unpairing. By hand: its panel as a page, against a local hub. The selectors in its site adapters have never met the real pages, so expect fixes. Read the sites' terms again first (extension/README.md).
-- [ ] A2A: an outside agent platform as a client, and an outside agent as a team member. The official JavaScript SDK works with the hub's endpoint (2026-12-22, one computer): version 0.3.5 as it is; version 1.3.0 only with its `legacyCompat` option, since the hub speaks A2A 0.3. With its default settings it finds no transport in the hub's card, so A2A 1.0 support is worth adding.
+- [ ] A2A: an outside agent platform as a client, and an outside agent as a team member. The official JavaScript SDK works with the hub's endpoint (2026-12-22, one computer): version 0.3.5 (A2A 0.3) and version 1.3.0 (A2A 1.0), both with their default settings, including streams. As a team member, only a fake outside agent was tried, in both versions.
 
 **The app**
 

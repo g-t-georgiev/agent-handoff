@@ -412,12 +412,25 @@ In the app, each team room lists the configuration of the teams working in it: m
 
 With a remote hub set, the app's local server sends those screens' requests to the hub's operator API (`/op/api/`), signed with the key; sessions, exports, agents, MCP servers, the runner and tunnels stay on your computer. The operator API takes no request from a browser (any `Origin` header is refused), acts as the operator, and records every change it makes in the audit trail (`operator.call`, with the key's label).
 
-**Agent platforms over A2A.** The hub is also an Agent2Agent (A2A, protocol 0.3) server, so a platform that speaks A2A can give the team work and follow it:
+**Agent platforms over A2A.** The hub is also an Agent2Agent (A2A) server, in protocol versions 1.0 and 0.3, so a platform that speaks A2A can give the team work and follow it:
 
 - `GET /.well-known/agent-card.json` is the hub's agent card. It is public, as A2A expects, and names no projects or channels.
-- `POST /a2a` takes JSON-RPC: `message/send` posts a task (the first line of the text is the title, the rest the details; `metadata` may give `to`, `tier`, `skill`, `criteria` and `reviewer`). The message's `contextId` is the channel, and task ids are `<channel>/<number>`. `tasks/get` reports the task in A2A's states (which are the board's own), with the result files as artifacts once it is completed; `tasks/cancel` cancels it for whoever posted it. A message with a `taskId` adds a comment to that task's thread.
+- `POST /a2a` takes JSON-RPC. The `A2A-Version` header picks the version; without it the hub answers as 0.3, as the protocol asks.
+
+  | 1.0                    | 0.3                 | What it does                                                      |
+  | ---------------------- | ------------------- | ----------------------------------------------------------------- |
+  | `SendMessage`          | `message/send`      | posts a task, or adds to the thread of the task named by `taskId` |
+  | `SendStreamingMessage` | `message/stream`    | the same, then streams what happens to the task                   |
+  | `GetTask`              | `tasks/get`         | one task, with its result files once it is completed              |
+  | `ListTasks`            |                     | the tasks on the caller's channels, newest change first           |
+  | `CancelTask`           | `tasks/cancel`      | cancels a task, for whoever posted it                             |
+  | `SubscribeToTask`      | `tasks/resubscribe` | streams a task that is under way                                  |
+
+- **Sending** posts a task (the first line of the text is the title, the rest the details; `metadata` may give `to`, `tier`, `skill`, `criteria` and `reviewer`). The message's `contextId` is the channel, and task ids are `<channel>/<number>`. The states are the board's own. Data parts become JSON in the text, and files that come with their bytes go on the channel; the hub downloads nothing, so a file given by address is refused.
+- **Answering.** A message with a `taskId` adds a comment to that task's thread. When the task needs input and the message is from whoever posted it, that is the answer: the task goes back to its agent.
+- **Waiting.** In 1.0, `SendMessage` waits for the task to finish or to ask something, unless `returnImmediately` is set (in 0.3, only with `blocking`). The hub waits at most 50 seconds, then returns the task as it is, since proxies cut longer calls; follow it as a stream or with `GetTask`. A client may follow 20 tasks at once.
 - The caller signs in as on `/mcp` (an identity key, a signed-in connector or the static token) and has the same rights: its channels only, and what it posts is remote work, so it never wakes a write-enabled agent unless you raised its trust (`identity trust`).
-- Not offered: streaming (`message/stream`) and push notifications. A client polls `tasks/get`.
+- Not offered: push notifications, since the hub would have to call an address the client names.
 
 **Outside agents as team members (kind `a2a`).** The other direction: an agent that runs somewhere else and speaks A2A joins the team, takes its tasks and talks in the team chat.
 
@@ -430,9 +443,9 @@ With a remote hub set, the app's local server sends those screens' requests to t
   `agent` is its agent card's address, or the base address it serves `/.well-known/agent-card.json` under; https only, except on this computer. The card must point to the address it was read from (`localhost` and `127.0.0.1` count as the same); any other is refused. `keyEnv` names the environment variable on the hub that holds its bearer token, if it needs one; the hub reads it at run time and never stores or shows it. Add the identity too (`identity add partner --channels <channel>`), and give it a key if the agent should also call the hub itself.
 
 - **Run it:** `agent-handoff a2a` previews what would go out (each token only as set or missing); `--apply` sends it and follows what was sent, `--apply --watch` keeps going. On the hub, `hub serve --workers` does both every round. In the app, **Team setup → Outside agents (A2A)** shows the members, their tokens, what waits and what is out, with **Send and check now**.
-- **Tasks.** A2A agents only answer, so the hub is their client. Each task waiting for an A2A member, or offered to its skills, is claimed for it and its brief (with the text of the task's small files) is sent with `message/send`. On each round the hub asks for the outside task:
+- **Tasks.** A2A agents only answer, so the hub is their client. Each task waiting for an A2A member, or offered to its skills, is claimed for it and its brief (with the text of the task's small files) is sent to it, in A2A 1.0 or 0.3, whichever its card offers first. On each round the hub asks for the outside task:
   - working: its status message becomes progress on the card;
-  - input-required: the card goes to **needs input** with "<agent> asks: ...". Answer with a comment on the card; the next round sends the comment to the agent and the card is working again;
+  - input-required: the card goes to **needs input** with "<agent> asks: ...". Answer with a comment on the card; the next round sends the comment to the agent and the card is working again. **Answer** in the app and a coordinator's answer work too;
   - completed: its artifacts become the result (`task-<id>-result.md`, plus files that came with their bytes), and review runs as for any member. For a review task, the agent's answer ends with `VERDICT: APPROVE` or `VERDICT: REJECT`;
   - failed, rejected or canceled: the card fails, with retries as the team configures.
     Canceling or reassigning the card cancels the outside task.
