@@ -227,7 +227,13 @@ async function fileLocked<T>(dir: string, run: () => Promise<T>): Promise<T> {
       await handle.close();
       break;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      // Windows answers EPERM for a moment while the last holder's lock is being removed.
+      if (code === 'EPERM' && Date.now() - started < 1000) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        continue;
+      }
+      if (code !== 'EEXIST') throw error;
       const info = await fs.lstat(lock).catch(() => undefined);
       if (info && Date.now() - info.mtimeMs > STALE_LOCK_MS) {
         await fs.rm(lock, { force: true });

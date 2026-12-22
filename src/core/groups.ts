@@ -7,6 +7,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Environment } from './env.ts';
+import { replaceFile } from './state-file.ts';
 
 /** One folder of a group, with an optional role such as `core`, `unreal` or `reference`. */
 export interface GroupFolder {
@@ -68,7 +69,7 @@ async function writeGroups(env: Environment, groups: ProjectGroupDefinition[]): 
   const file = groupsFile(env);
   const tmp = `${file}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify({ groups: body }, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, file);
+  await replaceFile(tmp, file);
 }
 
 const sameFolder = (a: string, b: string) =>

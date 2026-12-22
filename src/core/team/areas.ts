@@ -22,6 +22,7 @@ import { ExchangeError, type Exchange } from '../exchange/exchange.ts';
 import { TaskBoard } from '../exchange/tasks.ts';
 import { memberOf, type LoadedTeam } from './brief.ts';
 import { teamIn } from './tasks.ts';
+import { readState, replaceFile } from '../state-file.ts';
 
 export interface AreaClaim {
   identity: string;
@@ -73,19 +74,15 @@ export function inside(claimed: string, allowed: string): boolean {
 const file = (exchange: Exchange, channel: string) => path.join(exchange.channelDir(channel), 'areas.json');
 
 async function stored(exchange: Exchange, channel: string): Promise<AreaClaim[]> {
-  try {
-    const value = JSON.parse(await fs.readFile(file(exchange, channel), 'utf8')) as { claims?: AreaClaim[] };
-    return Array.isArray(value.claims) ? value.claims : [];
-  } catch {
-    return [];
-  }
+  const value = ((await readState(file(exchange, channel))) ?? {}) as { claims?: AreaClaim[] };
+  return Array.isArray(value.claims) ? value.claims : [];
 }
 
 async function save(exchange: Exchange, channel: string, claims: AreaClaim[]) {
   const target = file(exchange, channel);
   const temp = `${target}.${process.pid}.tmp`;
   await fs.writeFile(temp, `${JSON.stringify({ claims }, null, 1)}\n`, { mode: 0o600 });
-  await fs.rename(temp, target);
+  await replaceFile(temp, target);
 }
 
 /** The claims that still hold in some channels: their task is being worked on by the claimant. */

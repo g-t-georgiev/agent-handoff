@@ -26,6 +26,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { normalizeCode, PendingSignIns, viewOf, type PendingClient, type PendingRecord } from './pending.ts';
+import { readState, replaceFile } from '../core/state-file.ts';
 
 /** Hosts whose redirect URIs are accepted without --allow-redirect-host. */
 export const KNOWN_REDIRECT_HOSTS = [
@@ -178,12 +179,8 @@ export class OAuthServer {
 
   private async load(): Promise<void> {
     if (this.loaded) return;
-    try {
-      const parsed = JSON.parse(await fs.readFile(this.options.stateFile, 'utf8')) as Partial<State>;
-      this.state = { clients: parsed.clients ?? {}, tokens: parsed.tokens ?? {} };
-    } catch {
-      this.state = { clients: {}, tokens: {} };
-    }
+    const parsed = ((await readState(this.options.stateFile)) ?? {}) as Partial<State>;
+    this.state = { clients: parsed.clients ?? {}, tokens: parsed.tokens ?? {} };
     this.loaded = true;
     this.prune();
   }
@@ -201,7 +198,7 @@ export class OAuthServer {
     await fs.mkdir(path.dirname(this.options.stateFile), { recursive: true, mode: 0o700 });
     const temp = `${this.options.stateFile}.${process.pid}.tmp`;
     await fs.writeFile(temp, JSON.stringify(this.state, null, 2), { mode: 0o600 });
-    await fs.rename(temp, this.options.stateFile);
+    await replaceFile(temp, this.options.stateFile);
     // On POSIX, also tighten a file created by an older version.
     await fs.chmod(this.options.stateFile, 0o600).catch(() => {});
   }

@@ -411,7 +411,10 @@ export function createHttpMcpHandler(options: HttpServerOptions) {
               // A stream outlives the check above: end it once the key is revoked.
               const revoked = new AbortController();
               const timer = setInterval(() => {
-                void operatorKeys.has(key.id).then((there) => there || revoked.abort());
+                void operatorKeys.has(key.id).then(
+                  (there) => there || revoked.abort(),
+                  () => revoked.abort(),
+                );
               }, options.operatorCheckMs ?? 5000);
               (timer as { unref?: () => void }).unref?.();
               return eventStreamResponse(watcher, {

@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Environment } from '../env.ts';
 import { locked } from '../exchange/exchange.ts';
+import { readState, replaceFile } from '../state-file.ts';
 
 export interface A2ALink {
   identity: string;
@@ -42,12 +43,8 @@ const MAX_LINKS = 500;
 const file = (env: Environment) => path.join(env.dataDir, 'a2a-links.json');
 
 async function load(env: Environment): Promise<State> {
-  try {
-    const value = JSON.parse(await fs.readFile(file(env), 'utf8')) as Partial<State>;
-    return { links: value.links ?? [], contexts: value.contexts ?? {} };
-  } catch {
-    return { links: [], contexts: {} };
-  }
+  const value = ((await readState(file(env))) ?? {}) as Partial<State>;
+  return { links: value.links ?? [], contexts: value.contexts ?? {} };
 }
 
 export const contextKey = (identity: string, channel: string) => `${identity.toLowerCase()}|${channel}`;
@@ -68,7 +65,7 @@ export class A2ALinks {
       await fs.mkdir(this.env.dataDir, { recursive: true, mode: 0o700 });
       const temp = `${file(this.env)}.${process.pid}.tmp`;
       await fs.writeFile(temp, `${JSON.stringify(state, null, 1)}\n`, { mode: 0o600 });
-      await fs.rename(temp, file(this.env));
+      await replaceFile(temp, file(this.env));
       return result;
     });
   }

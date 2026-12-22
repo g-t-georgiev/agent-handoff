@@ -13,6 +13,7 @@ import path from 'node:path';
 import type { Environment } from '../env.ts';
 import { audit } from '../exchange/audit.ts';
 import { locked } from '../exchange/exchange.ts';
+import { readState, replaceFile } from '../state-file.ts';
 
 const MAX_KEYS = 20;
 
@@ -45,12 +46,8 @@ export class OperatorKeys {
   }
 
   private async load(): Promise<StoredKey[]> {
-    try {
-      const value = JSON.parse(await fs.readFile(this.file, 'utf8')) as { keys?: StoredKey[] };
-      return value.keys ?? [];
-    } catch {
-      return [];
-    }
+    const value = ((await readState(this.file)) ?? {}) as { keys?: StoredKey[] };
+    return value.keys ?? [];
   }
 
   private change<T>(run: (keys: StoredKey[]) => T): Promise<T> {
@@ -60,7 +57,7 @@ export class OperatorKeys {
       await fs.mkdir(this.env.dataDir, { recursive: true, mode: 0o700 });
       const temp = `${this.file}.${process.pid}.tmp`;
       await fs.writeFile(temp, `${JSON.stringify({ keys }, null, 1)}\n`, { mode: 0o600 });
-      await fs.rename(temp, this.file);
+      await replaceFile(temp, this.file);
       return result;
     });
   }

@@ -16,6 +16,7 @@ import type { Environment } from '../env.ts';
 import { audit } from '../exchange/audit.ts';
 import { locked } from '../exchange/exchange.ts';
 import { loadTeams, memberOf } from './brief.ts';
+import { readState, replaceFile } from '../state-file.ts';
 
 export const PAIR_CODE_MINUTES = 10;
 export const PAIR_TOKEN_DAYS = 30;
@@ -83,12 +84,8 @@ export class ExtensionStore {
   }
 
   private async load(): Promise<State> {
-    try {
-      const value = JSON.parse(await fs.readFile(this.file, 'utf8')) as Partial<State>;
-      return { pairings: value.pairings ?? [] };
-    } catch {
-      return { pairings: [] };
-    }
+    const value = ((await readState(this.file)) ?? {}) as Partial<State>;
+    return { pairings: value.pairings ?? [] };
   }
 
   private change<T>(run: (state: State) => Promise<T> | T): Promise<T> {
@@ -100,7 +97,7 @@ export class ExtensionStore {
       await fs.mkdir(this.env.dataDir, { recursive: true, mode: 0o700 });
       const temp = `${this.file}.${process.pid}.tmp`;
       await fs.writeFile(temp, `${JSON.stringify(state, null, 1)}\n`, { mode: 0o600 });
-      await fs.rename(temp, this.file);
+      await replaceFile(temp, this.file);
       return result;
     });
   }

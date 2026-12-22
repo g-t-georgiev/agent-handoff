@@ -43,6 +43,7 @@ All notable changes, grouped by release. The format follows [Keep a Changelog](h
 - Revoking an operator key also ends the live updates of an app that is still connected with it.
 - The app's live updates come back by themselves after a remote hub was down.
 - An agent that gets a task again now sees why it came back (the reviewer's notes, or the answer to its question) and its earlier result. Agents woken for a task also get the results of the tasks it builds on, and its comments. An agent that may change files gets no such text from remote agents you have not trusted.
+- On Windows, a state file read at the moment another process replaced it could count as empty, or the replacement could fail. Both are tried again now. A damaged identities, keys or sign-ins file is an error instead of "no rules".
 - Agents the runner wakes for a review could not open the result files. The runner now puts them in the prompt, also when it works for a hub on another computer.
 
 ### Security
